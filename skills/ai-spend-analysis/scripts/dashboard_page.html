@@ -455,6 +455,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     </section>
 
     <section class="tabpanel" role="tabpanel" id="spend" aria-labelledby="tab-spend" hidden>
+      <p class="empty" id="spend-nothing" hidden></p>
+      <div class="stack" id="spend-body">
       <p class="lead" id="spend-lead" hidden></p>
 
       <section class="panel" aria-labelledby="teams-heading">
@@ -489,9 +491,12 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
           <div class="table-wrap"><table id="vendors-table"></table></div>
         </section>
       </div>
+      </div>
     </section>
 
     <section class="tabpanel" role="tabpanel" id="forecast" aria-labelledby="tab-forecast" hidden>
+      <p class="empty" id="forecast-nothing" hidden></p>
+      <div class="stack" id="forecast-body">
       <p class="empty" id="forecast-unready" hidden>No forecast for the months ahead yet. It's made from whole months of saved spend, and the next refresh makes it once there is one.</p>
       <section class="kpis" id="forecast-kpis" aria-label="The months ahead in four numbers"></section>
 
@@ -568,6 +573,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         </details>
       </section>
       <p class="aside" id="forecast-made"></p>
+      </div>
     </section>
 
     <section class="tabpanel" role="tabpanel" id="savings" aria-labelledby="tab-savings" hidden>
@@ -944,7 +950,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     if (!isNumber(row.on_pace_for_cents)) return track;
     track.setAttribute("role", "img");
     const compared = comparedOf(row);
-    const hasForecast = isNumber(row.forecast_cents) && isNumber(compared);
+    const hasForecast = isNumber(row.forecast_cents) && isNumber(compared) && row.standing !== "not in forecast";
     const leftOut = hasForecast ? leftOutOf(row) : row.standing === "not in forecast" ? row.on_pace_for_cents : 0;
     const solid = hasForecast ? compared : row.on_pace_for_cents - leftOut;
     track.setAttribute("aria-label", "On pace for " + money(row.on_pace_for_cents)
@@ -990,6 +996,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // Nothing to show and something still missing: a stage, or a second month of use to judge by.
   const savingsWaiting = !opportunities.length && !checkIns.length && (savingsNeeds.length > 0 || Boolean(notReady));
   const waitingValue = savingsNeeds.length ? NOT_SET_UP : "Not ready yet";
+  const waitingWhy = notReady.startsWith(NOT_SET_UP + ": ") ? sentence(notReady.slice(NOT_SET_UP.length + 2)) : notReady;
   const noSavings = () => make("li", "empty", notReady ? notReady + (savingsNeeds.length ? " Ask Claude to continue setup." : "") : savingsNeeds.length ? NOT_SET_UP + ". " + needsWords(savingsNeeds)
     : "None right now. The rules check seats and extra usage every refresh.");
   const savingsTotal = () => (savings.at_most ? "up to " : "") + money(savings.monthly_cents) + "/mo";
@@ -1004,7 +1011,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       const label = make("span", "setup-label", words(stage.label));
       label.append(" ", make("span", "setup-state", stage.done ? "· done" : stage === next ? "· next" : "· not set up yet"));
       li.append(mark, label);
-      if (!stage.done) li.appendChild(make("span", "setup-adds", "Adds: " + words(stage.adds).replace(/^./, (letter) => letter.toLowerCase())));
+      if (!stage.done) li.appendChild(make("span", "setup-adds", "Adds: " + words(stage.adds)));
       container.appendChild(li);
     });
     countEl.textContent = stages.filter((stage) => stage.done).length + " of " + stages.length + " steps done";
@@ -1033,7 +1040,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     setupList(byId("setup-list"), byId("setup-count"));
   }
 
-  byId("on-pace").textContent = money(headline.on_pace_for_cents);
+  // A month with nothing saved has no pace: a $0 here would read as "we'll spend nothing".
+  const nothingSaved = !headline.through && !headline.so_far_cents && !headline.on_pace_for_cents;
+  byId("on-pace").textContent = nothingSaved ? DASH : money(headline.on_pace_for_cents);
   const gap = headline.vs_forecast ? part(headline.vs_forecast) : null;
   const forecastNow = headline.forecast ? part(headline.forecast) : null;
   const chip = byId("pace-chip");
@@ -1053,6 +1062,15 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // open the Spend tab; what a partial forecast leaves out, and the spend types, are said here.
   const elsewhere = gap ? ["pace", "team", "api-key"] : ["team", "api-key"];
   byId("why").textContent = verdict.filter((each) => !elsewhere.includes(each.id)).map((each) => words(each.text)).filter(Boolean).join(" ");
+  if (nothingSaved) {
+    const nothing = "Nothing is saved for " + thisMonth + " yet. Ask Claude to refresh the dashboard.";
+    byId("why").textContent = nothing;
+    ["spend", "forecast"].forEach((tab) => {
+      byId(tab + "-nothing").hidden = false;
+      byId(tab + "-nothing").textContent = nothing;
+      byId(tab + "-body").hidden = true;
+    });
+  }
   byId("why").hidden = !byId("why").textContent;
 
   const mixBar = byId("mix-bar");
@@ -1085,7 +1103,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const lastMonth = headline.last_month ? part(headline.last_month) : null;
   const perEmployee = part(headline.per_employee);
   const dayRange = shortMonth(month) + " 1–" + dayOfMonth(headline.through);
-  kpi(kpis, "Spent so far", money(headline.so_far_cents), headline.through ? dayRange : "");
+  kpi(kpis, "Spent so far", nothingSaved ? DASH : money(headline.so_far_cents), headline.through ? dayRange : "");
   kpi(kpis, "Per employee", money(perEmployee.on_pace_for_cents),
     isNumber(perEmployee.employees) ? plural(perEmployee.employees, "employee", "employees")
       + (lastMonth && isNumber(perEmployee.last_month_cents) ? " · " + money(perEmployee.last_month_cents) + " in " + shortMonth(lastMonth.month) : "") : "No people list saved");
@@ -1096,7 +1114,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     kpi(kpis, "On pace vs. last month", DASH, "No earlier month saved");
   }
   if (savingsWaiting) {
-    kpi(kpis, "Savings opportunities", waitingValue, notReady || "Needs " + listOf(savingsNeeds.map(stageLabel)), "unset");
+    kpi(kpis, "Savings opportunities", waitingValue, waitingWhy || "Needs " + listOf(savingsNeeds.map(stageLabel)), "unset");
   } else {
     kpi(kpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
       + (savings.saved_cents ? " · " + money(savings.saved_cents) + " saved so far" : ""), "save");
@@ -1244,7 +1262,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     each.append(make("span", teamNameClass(row), words(row.team)), paceTrack(row, teamScale, "div", "track"), make("span", "num pace", money(row.on_pace_for_cents)), value);
     ovTeams.appendChild(each);
   });
-  if (teams.total) {
+  if (!teamRows.length) ovTeams.replaceChildren(make("p", "empty", "No spend is saved for " + thisMonth + " yet."));
+  else if (teams.total) {
     const total = part(teams.total);
     const each = make("div", "trow total");
     const value = gapWords(total, false);
@@ -1272,7 +1291,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const barHeading = { cls: "l hide-sm bar-cell", node: make("span", "sr", "On pace against forecast") };
   const teamCells = (row, name) => {
     const value = gapWords(row, true);
-    return [name, money(row.so_far_cents), money(row.on_pace_for_cents), money(row.forecast_cents),
+    return [name, money(row.so_far_cents), money(row.on_pace_for_cents), row.standing === "not in forecast" ? DASH : money(row.forecast_cents),
       row.kind === undefined ? "" : paceTrack(row, teamScale, "span", "track inline"), { value, cls: value.className }, money(row.last_month_cents)];
   };
   table(byId("teams-table"),
@@ -1334,9 +1353,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       more.hidden = rows.length <= PEOPLE_SHOWN;
       more.textContent = showAll ? "Show the top " + PEOPLE_SHOWN : "Show all " + count(rows.length) + " people";
       more.setAttribute("aria-expanded", String(showAll));
-      byId("people-foot").textContent = (showAll || rows.length <= PEOPLE_SHOWN ? "" : "Top " + PEOPLE_SHOWN + " of ") + plural(people.count, "person", "people") + ": "
-        + plural(people.employees, "employee", "employees") + (people.others > 0 ? " and " + count(people.others) + " not on Ramp's people list" : "")
-        + ". The median person costs " + money(people.median_total_cents) + " this month.";
+      // A median over people whose seats or extra usage aren't counted yet would understate what a person costs.
+      const wholeCost = !notDone("seat_prices") && !notDone("usage_export") && !notDone("roster");
+      byId("people-foot").textContent = (showAll || rows.length <= PEOPLE_SHOWN ? "" : "Top " + PEOPLE_SHOWN + " of ") + plural(people.count, "person", "people")
+        + (isNumber(people.employees) ? ": " + plural(people.employees, "employee", "employees") + (people.others > 0 ? " and " + count(people.others) + " not on Ramp's people list" : "") : "")
+        + "." + (wholeCost && isNumber(people.median_total_cents) ? " The median person costs " + money(people.median_total_cents) + " this month." : "");
     }
     more.addEventListener("click", () => { showAll = !showAll; drawPeople(); });
     byId("people-note").textContent = thisMonth + " so far, biggest first";
@@ -1373,7 +1394,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   kpi(forecastKpis, nextName + " forecast", money(next.total_cents),
     isNumber(versusNow.cents) ? signed(versusNow.cents) + (isNumber(versusNow.percent) ? " (" + percent(versusNow.percent) + ")" : "") + " vs. " + thisMonth + " on pace" : "");
   kpi(forecastKpis, "Next three months", money(ahead.three_month_total_cents), months.length ? shortMonth(next.month) + "–" + shortMonth(part(months[months.length - 1]).month) : "");
-  kpi(forecastKpis, "At " + nextName + "'s rate", money(ahead.yearly_rate_cents), "a year");
+  kpi(forecastKpis, "At " + (monthName(next.month) || "next month") + "'s rate", money(ahead.yearly_rate_cents), "a year");
   const toDate = part(part(ahead.to_date).year);
   const quarter = part(part(ahead.to_date).quarter);
   kpi(forecastKpis, "Spent since " + (shortMonth(toDate.from) || "the start"), money(toDate.total_cents),
@@ -1508,7 +1529,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const savingsKpis = byId("savings-kpis");
   const made = list(savings.already_made);
   if (savingsWaiting) {
-    kpi(savingsKpis, "Savings opportunities", waitingValue, notReady || needsWords(savingsNeeds), "unset");
+    kpi(savingsKpis, "Savings opportunities", waitingValue, waitingWhy || needsWords(savingsNeeds), "unset");
   } else {
     kpi(savingsKpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
       + " · " + money(savings.yearly_cents) + " a year", "save");
@@ -1625,7 +1646,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // ---- Settings: what the last refresh read. The live refresh status and Ramp's sign-in are in
   // the page's database, which this page doesn't read yet; these come from the data it was built with.
   const settingsKpis = byId("settings-kpis");
-  kpi(settingsKpis, "Last refresh", dayName(checks.made_on), "Data through " + dayName(checks.data_through));
+  kpi(settingsKpis, "Last refresh", dayName(checks.made_on), checks.data_through ? "Data through " + dayName(checks.data_through) : "No data saved yet");
   Object.entries(part(checks.through_by_source)).slice(0, 3).forEach(([source, through]) => kpi(settingsKpis, words(source), through ? "Through " + dayName(through) : "Nothing saved yet", ""));
   settingsKpis.className = "kpis" + (settingsKpis.children.length === 3 ? " three" : settingsKpis.children.length === 2 ? " two-up" : "");
   if (stages.length) setupList(byId("settings-setup-list"), byId("settings-setup-count"));
@@ -1636,8 +1657,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const bills = part(checks.bills);
   const billMonths = list(bills.months);
   const billWords = (row) => monthName(row.month) + " bills: " + [row.off > 0 ? count(row.off) + " off" : "", count(row.match) + (row.match === 1 ? " matches" : " match"),
-    row.not_judged > 0 ? count(row.not_judged) + " not judged yet" : "", row.not_checked > 0 ? count(row.not_checked) + " not checked until setup reaches them" : ""].filter(Boolean).join(", ");
-  const summary = ["Data through " + dayName(checks.data_through),
+    row.not_judged > 0 ? count(row.not_judged) + " not judged yet" : "", row.not_checked > 0 ? count(row.not_checked) + " not checked yet" : ""].filter(Boolean).join(", ");
+  const summary = [checks.data_through ? "Data through " + dayName(checks.data_through) : "No data saved yet",
     list(bills.needs).length ? "Bills not set up yet" : billMonths.length ? billWords(billMonths[0]) : "",
     toFix.length ? plural(toFix.length, "thing", "things") + " to fix" : "nothing to fix"].filter(Boolean);
   byId("data-line").hidden = false;

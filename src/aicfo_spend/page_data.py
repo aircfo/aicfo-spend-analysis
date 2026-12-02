@@ -51,7 +51,17 @@ from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, other_ai_spend
 from aicfo_spend.outlook import TOOLS, MonthBuilder, forecast_accuracy, months_ahead, spent_to_date
 from aicfo_spend.pace import Pace
 from aicfo_spend.raw_store import RAMP_API_KEYS, RAMP_PEOPLE, saved_files, snapshot_for
-from aicfo_spend.recommendations import BUNDLES, CHECK_IN, DOWNGRADE, RECLAIM, UPGRADE, Outcome, Recommendation
+from aicfo_spend.recommendations import (
+    BUNDLES,
+    CHECK_IN,
+    DOWNGRADE,
+    MONTHS_NEEDED,
+    RECLAIM,
+    UPGRADE,
+    Outcome,
+    Recommendation,
+)
+from aicfo_spend.recommendations import VENDOR as RECOMMENDATIONS_VENDOR
 from aicfo_spend.report import ZERO, MonthSpend
 from aicfo_spend.settings import Settings
 from aicfo_spend.setup_state import BILLS, RAMP, ROSTER, SEAT_PRICES, USAGE_EXPORT
@@ -90,6 +100,12 @@ MIN_PEOPLE_TO_NAME = 3
 RULE_KEY_NEEDS_OWNER = "api-key-needs-owner"
 RULE_MOSTLY_ONE_MODEL = "extra-usage-mostly-one-model"
 RULE_TEAM_OVER_FORECAST = "team-over-forecast"
+
+# No forecast is saved for the month, or it holds no amount for this row to be held against.
+NO_FORECAST = "no forecast"
+# A forecast is saved, and this row's spend is of a kind it doesn't cover.
+NOT_IN_FORECAST = "not in forecast"
+NOT_SET_UP = "not set up"
 
 OWNED = "owned"
 NO_OWNER = "no owner"
@@ -151,7 +167,7 @@ def percent_of(part: int, whole: int) -> int | None:
 
 def standing(gap: int | None) -> str:
     if gap is None:
-        return "no forecast"
+        return NO_FORECAST
     if abs(gap) < ON_FORECAST_WITHIN_CENTS:
         return "on"
     return "over" if gap > 0 else "under"
@@ -180,37 +196,55 @@ def page_sections(context: Context) -> Json:
 
 def _spend_types(context: Context) -> list[Json]:
     """Seats, extra usage and API, then company-wide tools when settings name any: so far, on
-    pace, the forecast and the gap. A type whose setup stage isn't done has no numbers."""
+    pace, the forecast and the gap. A type whose setup stage isn't done has no numbers.
+
+    The saved forecast may cover only some spend types, because setup is staged. A type it
+    doesn't cover has no forecast and no gap, and its on-pace amount is given as not in the
+    forecast, so nothing is ever held against a forecast that never included it.
+    """
     pace = context.pace
-    forecast = pace.plan.by_product if pace.plan is not None else {}
+    plan = pace.plan
+    forecast = plan.by_product if plan is not None else {}
     types: list[Json] = []
     for product in PRODUCTS:
         row: Json = {"type": product, "label": TYPE_LABELS[product], "needs": context.needs(TYPE_NEEDS[product])}
         if product in context.not_set_up:
-            types.append({**row, "so_far_cents": None, "on_pace_for_cents": None, "forecast_cents": None,
-                          "vs_forecast_cents": None, "vs_forecast_percent": None, "standing": "not set up"})
+            types.append({**row, "so_far_cents": None, "on_pace_for_cents": None, "in_forecast": False, "compared_cents": None,
+                          "forecast_cents": None, "vs_forecast_cents": None, "vs_forecast_percent": None,
+                          "standing": NOT_SET_UP, "not_in_forecast_cents": None})
             continue
         so_far = sum(cents(cells.get(product, ZERO)) for cells in pace.so_far_cells.values())
         on_pace = sum(cents(cells.get(product, ZERO)) for cells in pace.projected_cells.values())
-        expected = cents(forecast[product]) if product in forecast else None
+        covered = plan is not None and product in plan.covers
+        # A forecast saved before forecasts kept their split covers the type but has no amount for it.
+        expected = cents(forecast[product]) if covered and product in forecast else None
         gap = None if expected is None else on_pace - expected
-        types.append({**row, "so_far_cents": so_far, "on_pace_for_cents": on_pace, "forecast_cents": expected,
-                      "vs_forecast_cents": gap, "vs_forecast_percent": None if gap is None or expected is None else percent_of(gap, expected),
-                      "standing": standing(gap)})
+        types.append({
+            **row, "so_far_cents": so_far, "on_pace_for_cents": on_pace, "in_forecast": covered,
+            "compared_cents": on_pace if covered else None,
+            "forecast_cents": expected, "vs_forecast_cents": gap,
+            "vs_forecast_percent": None if gap is None or expected is None else percent_of(gap, expected),
+            "standing": NOT_IN_FORECAST if plan is not None and not covered else standing(gap),
+            "not_in_forecast_cents": None if plan is None else (0 if covered else on_pace),
+        })
     if pace.tools is not None:
         tools = pace.tools.vendors
-        covered = [tool for tool in tools if tool.forecast is not None and pace.plan is not None]
-        expected = sum(cents(tool.forecast or ZERO) for tool in covered) if covered else None
-        gap = sum(cents(tool.on_pace) - cents(tool.forecast or ZERO) for tool in covered) if covered else None
+        covered_tools = [tool for tool in tools if tool.forecast is not None and plan is not None]
+        on_pace = sum(cents(tool.on_pace) for tool in tools)
+        compared = sum(cents(tool.on_pace) for tool in covered_tools)
+        expected = sum(cents(tool.forecast or ZERO) for tool in covered_tools) if covered_tools else None
+        gap = None if expected is None else compared - expected
         types.append({
             "type": TOOLS, "label": TYPE_LABELS[TOOLS], "needs": [],
             "so_far_cents": sum(cents(tool.so_far) for tool in tools),
-            "on_pace_for_cents": sum(cents(tool.on_pace) for tool in tools),
+            "on_pace_for_cents": on_pace,
+            "in_forecast": bool(covered_tools),
+            "compared_cents": compared if covered_tools else None,
             "forecast_cents": expected, "vs_forecast_cents": gap,
             "vs_forecast_percent": None if gap is None or expected is None else percent_of(gap, expected),
-            "standing": standing(gap),
-            # On pace for the vendors the forecast didn't cover, which the gap leaves out.
-            "not_in_forecast_cents": sum(cents(tool.on_pace) for tool in tools if tool not in covered),
+            "standing": NOT_IN_FORECAST if plan is not None and not covered_tools else standing(gap),
+            # On pace for the vendors the forecast has no amount for, which the gap leaves out.
+            "not_in_forecast_cents": None if plan is None else on_pace - compared,
         })
     return types
 
@@ -231,12 +265,20 @@ def _headline(context: Context, types: list[Json], teams: list[Json]) -> Json:
         # The teams' forecasts and the tools' add up to the forecast; so do the spend types',
         # for every forecast saved since forecasts kept their split.
         total = sum(_amount(row, "forecast_cents") for row in teams)
-        not_covered = sum(_amount(row, "not_in_forecast_cents") for row in types)
-        difference = on_pace - not_covered - total
-        forecast = {"total_cents": total, "made_as_of": pace.plan.made_as_of.isoformat(),
-                    "saved_on": pace.plan.saved_on.isoformat()}
+        # Like against like: on pace for just what the forecast covers.
+        compared = sum(_amount(row, "compared_cents") for row in teams)
+        difference = compared - total
+        left_out = [row for row in types if _amount(row, "not_in_forecast_cents")]
+        forecast = {
+            "total_cents": total, "made_as_of": pace.plan.made_as_of.isoformat(), "saved_on": pace.plan.saved_on.isoformat(),
+            # The spend types it holds an amount for, and those with spend this month that it doesn't.
+            "covers": [row["type"] for row in types if row["in_forecast"]],
+            "not_covered": [row["type"] for row in left_out],
+            "partial": bool(left_out),
+            "not_covered_text": _not_covered_text(left_out, on_pace - compared),
+        }
         gap = {"cents": difference, "percent": percent_of(difference, total), "standing": standing(difference),
-               "not_in_forecast_cents": not_covered}
+               "compared_cents": compared, "not_in_forecast_cents": on_pace - compared}
     last_month = _month_total(context, context.previous)
     employees = employee_count(context)
     return {
@@ -263,6 +305,28 @@ def _headline(context: Context, types: list[Json], teams: list[Json]) -> Json:
     }
 
 
+def _type_names(rows: list[Json], first_capital: bool) -> str:
+    """"Seats and extra usage", "API": spend types as a sentence names them. Tools the forecast
+    covers only some of are "some company-wide tools"."""
+    names = []
+    for row in rows:
+        name = str(row["label"])
+        if row["type"] == TOOLS and row["in_forecast"] and _amount(row, "not_in_forecast_cents"):
+            name = "some company-wide tools"
+        names.append(name if name == "API" else name[0].lower() + name[1:])
+    if first_capital and names:
+        names[0] = names[0][0].upper() + names[0][1:]
+    return _listed(names)
+
+
+def _not_covered_text(left_out: list[Json], amount: int) -> str | None:
+    """What the saved forecast leaves out, in one fixed sentence, or None when it covers everything."""
+    if not left_out:
+        return None
+    return (f"The forecast doesn't cover {_type_names(left_out, first_capital=False)}, so the {cents_as_dollars(amount)} "
+            "on pace there is left out of the comparison.")
+
+
 def _month_total(context: Context, spend: MonthSpend) -> Json | None:
     """A past month's total with its company-wide tools, or None when no usage is saved for it."""
     if not spend.coverage:
@@ -284,18 +348,34 @@ def _month_total(context: Context, spend: MonthSpend) -> Json | None:
 
 def _team_rows(context: Context) -> list[Json]:
     """Every group with so far, on pace, the forecast, the gap and last month: teams furthest
-    from forecast first, then company-wide tools, then what's on no team."""
+    from forecast first, then company-wide tools, then what's on no team.
+
+    A group's forecast holds only the spend types the saved forecast covers, so its gap is
+    measured on those alone (`compared_cents`), and the rest of its pace is `not_in_forecast_cents`.
+    """
     pace = context.pace
-    has_forecast = pace.plan is not None
+    plan = pace.plan
+    covered_types = plan.covers if plan is not None else ()
     last_month: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
     for row in context.previous_rows:
         last_month[row.team][row.product] += row.amount_usd
+
+    def against_forecast(on_pace: int, compared: int | None, expected: int | None) -> Json:
+        gap = None if compared is None or expected is None else compared - expected
+        left_out = None if compared is None else on_pace - compared
+        nothing_to_compare = plan is not None and not compared and not expected and bool(left_out)
+        return {
+            "on_pace_for_cents": on_pace, "compared_cents": compared, "forecast_cents": expected,
+            "vs_forecast_cents": None if nothing_to_compare else gap,
+            "vs_forecast_percent": None if gap is None or expected is None or nothing_to_compare else percent_of(gap, expected),
+            "standing": NOT_IN_FORECAST if nothing_to_compare else standing(gap),
+            "not_in_forecast_cents": left_out,
+        }
+
     rows: list[Json] = []
     for team in sorted({*pace.projected_cells, *context.forecast_by_team}):
         so_far_cells = pace.so_far_cells.get(team, {})
-        on_pace = sum(cents(amount) for amount in pace.projected_cells.get(team, {}).values())
-        expected = cents(context.forecast_by_team.get(team, ZERO)) if has_forecast else None
-        gap = None if expected is None else on_pace - expected
+        on_pace_cells = pace.projected_cells.get(team, {})
         rows.append({
             "team": NOT_ON_A_TEAM if team == UNASSIGNED else team,
             "kind": KIND_NOT_ON_A_TEAM if team == UNASSIGNED else KIND_TEAM,
@@ -303,11 +383,11 @@ def _team_rows(context: Context) -> list[Json]:
                for product in PRODUCTS},
             "company_wide_tools_cents": None,
             "so_far_cents": sum(cents(amount) for amount in so_far_cells.values()),
-            "on_pace_for_cents": on_pace,
-            "forecast_cents": expected,
-            "vs_forecast_cents": gap,
-            "vs_forecast_percent": None if gap is None or expected is None else percent_of(gap, expected),
-            "standing": standing(gap),
+            **against_forecast(
+                sum(cents(amount) for amount in on_pace_cells.values()),
+                None if plan is None else sum(cents(amount) for product, amount in on_pace_cells.items() if product in covered_types),
+                None if plan is None else cents(context.forecast_by_team.get(team, ZERO)),
+            ),
             "last_month_cents": sum(cents(amount) for amount in last_month[team].values()) if context.previous.coverage else None,
         })
     teams = sorted((row for row in rows if row["kind"] == KIND_TEAM),
@@ -315,9 +395,7 @@ def _team_rows(context: Context) -> list[Json]:
     pinned: list[Json] = []
     if pace.tools is not None:
         tools = pace.tools.vendors
-        covered = [tool for tool in tools if tool.forecast is not None and has_forecast]
-        expected = sum(cents(tool.forecast or ZERO) for tool in covered) if covered else None
-        gap = sum(cents(tool.on_pace) - cents(tool.forecast or ZERO) for tool in covered) if covered else None
+        covered = [tool for tool in tools if tool.forecast is not None and plan is not None]
         before = other_ai_spend(context.workspace, context.previous.month, context.settings)
         so_far = sum(cents(tool.so_far) for tool in tools)
         pinned.append({
@@ -325,10 +403,11 @@ def _team_rows(context: Context) -> list[Json]:
             **{f"{product.replace(' ', '_')}_cents": None for product in PRODUCTS},
             "company_wide_tools_cents": so_far,
             "so_far_cents": so_far,
-            "on_pace_for_cents": sum(cents(tool.on_pace) for tool in tools),
-            "forecast_cents": expected, "vs_forecast_cents": gap,
-            "vs_forecast_percent": None if gap is None or expected is None else percent_of(gap, expected),
-            "standing": standing(gap),
+            **against_forecast(
+                sum(cents(tool.on_pace) for tool in tools),
+                None if plan is None else sum(cents(tool.on_pace) for tool in covered),
+                None if plan is None else sum(cents(tool.forecast or ZERO) for tool in covered),
+            ),
             "last_month_cents": sum(cents(amount) for _, amount in before.vendors) if before and before.through else None,
         })
     return teams + pinned + [row for row in rows if row["kind"] == KIND_NOT_ON_A_TEAM]
@@ -340,11 +419,14 @@ def _teams_section(context: Context, teams: list[Json]) -> Json:
         return sum(value for value in values if isinstance(value, int)) if values else None
 
     expected, on_pace = column("forecast_cents"), column("on_pace_for_cents") or 0
-    gap = column("vs_forecast_cents")
+    compared = column("compared_cents")
+    gap = None if compared is None or expected is None else compared - expected
     total: Json = {
-        "so_far_cents": column("so_far_cents") or 0, "on_pace_for_cents": on_pace, "forecast_cents": expected,
+        "so_far_cents": column("so_far_cents") or 0, "on_pace_for_cents": on_pace, "compared_cents": compared,
+        "forecast_cents": expected,
         "vs_forecast_cents": gap, "vs_forecast_percent": None if gap is None or expected is None else percent_of(gap, expected),
-        "standing": standing(gap), "last_month_cents": column("last_month_cents"),
+        "standing": standing(gap), "not_in_forecast_cents": None if compared is None else on_pace - compared,
+        "last_month_cents": column("last_month_cents"),
     }
     section: Json = {
         "rows": teams,
@@ -459,13 +541,20 @@ def _verdict(context: Context, headline: Json, types: list[Json], teams: list[Js
     if isinstance(forecast, dict) and isinstance(gap, dict) and context.pace.plan is not None:
         expected = cents_as_dollars(_amount(forecast, "total_cents"))
         made = short_day(context.pace.plan.made_as_of)
-        if gap["standing"] == "on":
-            text = f"{month} is on pace for {on_pace}, on the {expected} forecast made {made}."
+        share = f" ({gap['percent']}%)" if gap["percent"] is not None else ""
+        against = (f"on the {expected} forecast made {made}" if gap["standing"] == "on" else
+                   f"{cents_as_dollars(abs(_amount(gap, 'cents')))}{share} {gap['standing']} the {expected} forecast made {made}")
+        if forecast["partial"]:
+            # Never the whole month's pace against a forecast for part of it.
+            covered = _type_names([row for row in types if row["in_forecast"]], first_capital=False)
+            compared = cents_as_dollars(_amount(gap, "compared_cents"))
+            sentences.append({"id": "pace", "text": (
+                f"{month} is on pace for {on_pace}. The forecast covers {covered}, which {'are' if _plural(types) else 'is'} "
+                f"on pace for {compared}, {against}."
+            )})
+            sentences.append({"id": "not-covered", "text": forecast["not_covered_text"]})
         else:
-            share = f" ({gap['percent']}%)" if gap["percent"] is not None else ""
-            text = (f"{month} is on pace for {on_pace}, {cents_as_dollars(abs(_amount(gap, 'cents')))}{share} "
-                    f"{gap['standing']} the {expected} forecast made {made}.")
-        sentences.append({"id": "pace", "text": text})
+            sentences.append({"id": "pace", "text": f"{month} is on pace for {on_pace}, {against}."})
     else:
         sentences.append({"id": "pace", "text": f"{month} is on pace for {on_pace}. No forecast is saved for it yet, so there's nothing to compare it with."})
 
@@ -507,6 +596,11 @@ def _verdict(context: Context, headline: Json, types: list[Json], teams: list[Js
             f"on the same days of {month_name(context.previous.month)}."
         )})
     return {"sentences": sentences, "drivers": drivers}
+
+
+def _plural(types: list[Json]) -> bool:
+    covered = [row for row in types if row["in_forecast"]]
+    return len(covered) > 1 or any(row["type"] in PLURAL_TYPES for row in covered)
 
 
 def _listed(items: list[str]) -> str:
@@ -605,9 +699,11 @@ def _teams_over_forecast(context: Context, teams: list[Json]) -> list[Json]:
             continue
         if expected and Decimal(gap) * 100 < over_percent * expected:
             continue
-        on_pace = cents_as_dollars(_amount(row, "on_pace_for_cents"))
-        detail = (f"It's on pace for {on_pace}, {cents_as_dollars(gap)} ({row['vs_forecast_percent']}%) over its "
-                  f"{cents_as_dollars(expected)} forecast.") if expected else f"It's on pace for {on_pace} and had no forecast."
+        # The pace for what its forecast covers, which is all of it once every spend type is in the forecast.
+        on_pace = cents_as_dollars(_amount(row, "compared_cents"))
+        start = "On what its forecast covers, it's" if _amount(row, "not_in_forecast_cents") else "It's"
+        detail = (f"{start} on pace for {on_pace}, {cents_as_dollars(gap)} ({row['vs_forecast_percent']}%) over its "
+                  f"{cents_as_dollars(expected)} forecast.") if expected else f"{start} on pace for {on_pace} and had no forecast."
         actions.append({
             "title": f"Ask {short_name(str(row['team']), 'this team')} what's behind its spend",
             "detail": detail, "amount_cents": gap, "amount_label": "over its forecast",
@@ -781,10 +877,13 @@ def _who(context: Context, person: str) -> str:
     return short_name(context.people_names.get(person, ""), "this person")
 
 
-def savings_extras(context: Context, open_items: list[Recommendation], history: Callable[[str], list[Json]], results: list[Outcome]) -> Json:
+def savings_extras(
+    context: Context, open_items: list[Recommendation], history: Callable[[str], list[Json]], results: list[Outcome],
+    not_ready: str, months_saved: int,
+) -> Json:
     """Real savings apart from check-ins, with seats assigned to nobody counted, the total a month
     and a year, what's already been saved and since when, and when seats renew."""
-    needs = context.needs(USAGE_EXPORT, SEAT_PRICES, ROSTER)
+    needs = _savings_needs(context, not_ready, months_saved)
     prices = {(vendor, seat_type): plan.price_usd for vendor, plans in context.settings.seats.items() for seat_type, plan in plans.items()}
     opportunities: list[Json] = []
     check_ins: list[Json] = []
@@ -846,6 +945,20 @@ def savings_extras(context: Context, open_items: list[Recommendation], history: 
             for vendor, day in sorted(context.settings.seat_renewals.items())
         ],
     }
+
+
+def _savings_needs(context: Context, not_ready: str, months_saved: int) -> list[str]:
+    """The setup stage `savings.not_ready` is waiting on, so the two never disagree: empty when
+    the seat rules can run, and when all they lack is a second month of the export."""
+    if not not_ready:
+        return []
+    if USAGE_EXPORT not in context.done:
+        return [USAGE_EXPORT]
+    if months_saved < MONTHS_NEEDED:
+        return []
+    if not context.settings.seats.get(RECOMMENDATIONS_VENDOR):
+        return [SEAT_PRICES]
+    return [ROSTER]
 
 
 def _rows(value: object) -> list[Json]:
@@ -948,7 +1061,8 @@ def _forecast_ahead(context: Context, headline: Json, teams: list[Json]) -> Json
     group's change into next month, and how past forecasts did."""
     forecast, settings, month = context.forecast, context.settings, context.month
     months: list[Json] = []
-    for ahead in months_ahead(forecast, settings):
+    # With no whole month to project from there's no forecast yet, and a row of $0 would read as one.
+    for ahead in months_ahead(forecast, settings) if forecast.ready else []:
         amounts = {kind: cents(amount) for kind, amount in ahead.by_type.items()}
         months.append({
             "month": ahead.month.label,
@@ -957,7 +1071,7 @@ def _forecast_ahead(context: Context, headline: Json, teams: list[Json]) -> Json
             "total_cents": sum(amounts.values()),
             "known_changes_cents": cents(ahead.known_changes),
         })
-    next_total = _amount(months[0], "total_cents")
+    next_total = _amount(months[0], "total_cents") if months else None
     on_pace = _amount(headline, "on_pace_for_cents")
     so_far = Decimal(_amount(headline, "so_far_cents")) / 100
     quarter = Month(month.year, 3 * ((month.number - 1) // 3) + 1)
@@ -969,21 +1083,27 @@ def _forecast_ahead(context: Context, headline: Json, teams: list[Json]) -> Json
     scored = forecast_accuracy(context.workspace, settings, month, context.build_month)
     return {
         "made_as_of": forecast.as_of.isoformat(),
+        # The same as `forecast.ready`: false until a whole month with spend in it is saved.
+        "ready": forecast.ready,
         "months": months,
-        "three_month_total_cents": sum(_amount(row, "total_cents") for row in months),
-        "yearly_rate_cents": next_total * 12,
-        "vs_this_month": {"cents": next_total - on_pace, "percent": percent_of(next_total - on_pace, on_pace)},
+        "three_month_total_cents": sum(_amount(row, "total_cents") for row in months) if months else None,
+        "yearly_rate_cents": None if next_total is None else next_total * 12,
+        "vs_this_month": None if next_total is None else {
+            "cents": next_total - on_pace, "percent": percent_of(next_total - on_pace, on_pace),
+        },
         "to_date": to_date,
-        "by_team": _next_month_by_team(context, teams),
+        "by_team": _next_month_by_team(context, teams) if months else [],
         # Empty until a month with a forecast saved at its start has ended.
         "accuracy": [
             {"month": score.month.label, "forecast_cents": cents(score.forecast), "actual_cents": cents(score.actual),
              "difference_cents": cents(score.actual) - cents(score.forecast),
              "percent": percent_of(cents(score.actual) - cents(score.forecast), cents(score.forecast)),
-             "made_as_of": score.made_as_of_label, "with_company_wide_tools": score.with_tools}
+             "made_as_of": score.made_as_of_label, "with_company_wide_tools": score.with_tools,
+             # The spend types both numbers hold, and whether that leaves out any the month had spend in.
+             "covers": list(score.covers), "partial": score.partial}
             for score in scored
         ],
-        "method": _method(context),
+        "method": _method(context) if months else [],
     }
 
 
@@ -1023,7 +1143,7 @@ def _next_month_by_team(context: Context, teams: list[Json]) -> list[Json]:
 def _method(context: Context) -> list[str]:
     """How the forecast is made, in the engine's own sentences."""
     forecast = context.forecast
-    lines = ["Seats are counted at today's roster and prices."]
+    lines = [] if PRODUCT_SEATS in context.not_set_up else ["Seats are counted at today's roster and prices."]
     for product, label in ((PRODUCT_EXTRA_USAGE, "Extra usage"), (PRODUCT_API, "API")):
         months = forecast.history.get(product, [])
         if not months:
@@ -1067,7 +1187,9 @@ def _daily(context: Context, headline: Json, types: list[Json]) -> Json:
         "ends_at_cents": so_far,
         "days": points,
         # The forecast as a line: seats and tools from the 1st, usage building evenly to the month's end.
-        "forecast_line": None if not isinstance(forecast, dict) else {
+        # None with no forecast, and with one that covers only part of the month's spend: a line for
+        # part of the spend against a running total of all of it would always read as overspending.
+        "forecast_line": None if not isinstance(forecast, dict) or forecast["partial"] else {
             "starts_at_cents": sum(_amount(row, "forecast_cents") for row in fixed),
             "ends_at_cents": forecast["total_cents"],
         },
@@ -1152,7 +1274,9 @@ def _bill_counts(context: Context) -> Json:
                     "month": spend.month.label, "checked": len(checks),
                     "match": sum(1 for check in checks if check.ties is True),
                     "off": sum(1 for check in checks if check.ties is False),
-                    # Prepaid credits, a month not yet counted to its end, or seats with no price yet.
-                    "not_judged": sum(1 for check in checks if check.ties is None),
+                    # Lines setup hasn't reached, each with the engine's reason in `bills[].lines[].not_checked`.
+                    "not_checked": sum(1 for check in checks if check.not_checked),
+                    # Prepaid credits, or a month not yet counted to its end.
+                    "not_judged": sum(1 for check in checks if check.ties is None and not check.not_checked),
                 })
     return {"needs": needs, "months": months}

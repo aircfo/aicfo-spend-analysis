@@ -21,6 +21,7 @@ from pathlib import Path
 
 from aicfo_spend import __version__
 from aicfo_spend.bills import Bill, check_bills, read_bills
+from aicfo_spend.daily import SOURCE_OF
 from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import USAGE_PRODUCTS, Forecast, forecast_after, known_change_note
 from aicfo_spend.months import Month
@@ -36,6 +37,7 @@ from aicfo_spend.recommendations import (
     PersonMonth,
     find_recommendations,
     months_read,
+    not_ready,
     outcomes,
     read_ledger,
 )
@@ -52,7 +54,7 @@ from aicfo_spend.report import (
     totals_by,
 )
 from aicfo_spend.settings import Settings
-from aicfo_spend.setup_state import RAMP, SEAT_PRICES, USAGE_EXPORT, done_stages, forecast_stages_done, setup_stages
+from aicfo_spend.setup_state import RAMP, SEAT_PRICES, USAGE_EXPORT, done_stages, folder_stages_done, setup_stages
 from aicfo_spend.sources.people import PeopleFileRow, read_people_file
 from aicfo_spend.sources.ramp import read_people
 from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_EXTRA_USAGE, PRODUCT_SEATS, PRODUCTS, UNASSIGNED, SpendRow
@@ -158,7 +160,7 @@ def _cents_of(row: Json, key: str) -> int:
 def _not_set_up(workspace: Path, settings: Settings, pace: Pace, forecast: Forecast) -> frozenset[str]:
     """The spend types to show as not set up: their stage isn't done and no money is counted
     in them this month, on pace or in the forecast."""
-    done = forecast_stages_done(workspace, settings)
+    done = folder_stages_done(workspace, settings)
     stage_of = {PRODUCT_SEATS: SEAT_PRICES, PRODUCT_EXTRA_USAGE: USAGE_EXPORT, PRODUCT_API: RAMP}
 
     def empty(product: str) -> bool:
@@ -181,7 +183,9 @@ def _bills_section(months: list[MonthSpend], bills: list[Bill], settings: Settin
                  "billed_cents": cents(check.billed), "credit_cents": cents(check.credit),
                  "counted_cents": cents(check.counted),
                  "counted_through": check.counted_through.isoformat() if check.counted_through else None,
-                 "ties": check.ties, "seats_not_priced": check.seats_not_priced}
+                 "ties": check.ties, "seats_not_priced": check.seats_not_priced,
+                 # Why setup hasn't reached this line, in the engine's words; counted_cents means nothing then.
+                 "not_checked": check.not_checked or None}
                 for check in checks
             ]})
     return section
@@ -350,6 +354,10 @@ def _pace_section(pace: Pace, plan_by_product: dict[str, Decimal], plan_by_team:
             "total_cents": cents(pace.plan.total),
             "made_as_of": pace.plan.made_as_of.isoformat(),
             "saved_on": pace.plan.saved_on.isoformat(),
+            # The spend types the plan covers, and this month's projection for just those: the
+            # like-for-like number to hold against the plan while setup is still adding to it.
+            "covers": list(pace.plan.covers),
+            "compared_cents": sum(cents(amount) for amount in pace.compared.values()),
         }
     return {
         "through": min(pace.through.values()).isoformat() if pace.through else None,
@@ -365,6 +373,7 @@ def _pace_section(pace: Pace, plan_by_product: dict[str, Decimal], plan_by_team:
         "by_team": [
             {"team": team, "so_far_cents": cents(pace.so_far.get(team, ZERO)),
              "on_pace_for_cents": cents(pace.projected[team]),
+             "compared_cents": cents(pace.compared[team]) if team in pace.compared else None,
              "plan_cents": cents(plan_by_team[team]) if team in plan_by_team else (0 if plan_by_team else None)}
             for team in teams
         ],
@@ -390,6 +399,8 @@ def _forecast_section(forecast: Forecast, team_name: Callable[[str], str], seat_
         "total_cents": _total_cents(by_team),
         "by_team": _table("team", by_team, team_order(by_team)),
         "averaged_over": {product: [month.label for month in forecast.history[product]] for product in USAGE_PRODUCTS},
+        # False until a whole month with spend in it is saved: a $0 here is "no forecast yet", not a forecast of nothing.
+        "ready": forecast.ready,
         "seat_holders": dict(sorted(holders.items())),
         "known_changes": _known_change_cents(forecast, team_name),
         # Products whose newest month is this month so far, scaled to a whole month, and the day it reaches.
@@ -506,6 +517,7 @@ def _history_section(workspace: Path, settings: Settings, month: Month, previous
     spends = [previous]
     while len(spends) < 3:
         spends.append(build_month(workspace, spends[-1].month.previous_month(), settings))
+    saved_products = [product for product, source in SOURCE_OF.items() if saved_files(workspace, source)]
     history: list[Json] = []
     for spend in reversed(spends):
         if not spend.coverage:
@@ -515,7 +527,9 @@ def _history_section(workspace: Path, settings: Settings, month: Month, previous
             "month": spend.month.label,
             "total_cents": sum(cents(amount) for amount in by_product.values()),
             **{f"{product.replace(' ', '_')}_cents": cents(amount) for product, amount in by_product.items()},
-            "whole": all(end == spend.month.last_day for _, end in spend.coverage.values()),
+            # Whole only if every usage product the folder has ever saved covers the month to its
+            # last day: a month with the export saved but no Ramp download is part of a month.
+            "whole": all(product in spend.coverage and spend.coverage[product][1] == spend.month.last_day for product in saved_products),
         })
     return history
 
@@ -538,6 +552,7 @@ def _savings_section(context: Context) -> Json:
     workspace, settings, month, today = context.workspace, context.settings, context.month, context.today
     show_people = context.show_people
     found, notes = find_recommendations(workspace, settings, month.previous_month(), today)
+    waiting_on = not_ready(workspace, settings, month.previous_month())
     # The months the rules read, as numbers, so the page can say why in a few words.
     months, _ = months_read(workspace, month.previous_month())
 
@@ -567,8 +582,10 @@ def _savings_section(context: Context) -> Json:
             for result in results
         ] if show_people else [],
         "saved_cents": sum(cents(result.saved_usd) for result in results),
-        "notes": notes,
-        **savings_extras(context, open_items, history, results),
+        # With nothing to show because the rules can't run yet, the reason is the whole message.
+        "notes": [] if waiting_on and not shown else notes,
+        "not_ready": waiting_on or None,
+        **savings_extras(context, open_items, history, results, waiting_on, len(months)),
     }
 
 

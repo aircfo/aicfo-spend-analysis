@@ -2,11 +2,19 @@
 
 This month = seats + usage so far + the last 14 days' average daily usage × days left, plus
 any API spend no current key carries, counted as it stands and not projected, plus the
-company-wide tools, which follow their own rule.
+company-wide tools, which follow their own rule (see other_vendors.py).
 It's compared with the month's forecast: the one made as of the last day of the month
-before, saved the first time the month's pace is checked so it never moves. The one
-exception is setup: a forecast saved before a later setup stage was done is made again once,
-since spend it never knew about would otherwise read as overspending.
+before, saved the first time the month's pace is checked so it never moves.
+
+The saved forecast is kept in parts, one per spend type (seats, extra usage, API), because
+setup is staged: one can be saved from Ramp alone and seats or extra usage set up days later.
+A part is added once, when its spend type is first covered, and is never touched again; the
+parts already saved stay exactly as they were. Over pace compares only the spend types the
+forecast covers, so finishing a stage neither raises a false alert nor hides a true one.
+
+Company-wide tools sit beside the parts, not among them: a part is one of the three spend
+types split by team, and the tools are on no team and split by vendor. They follow the same
+rule all the same: what each tool was forecast to cost is added once and never changed.
 
 People are told about "the forecast", never "the plan". The saved file is still plan.json
 and the class is still Plan, because pages and folders already out there use those names.
@@ -31,11 +39,20 @@ from aicfo_spend.forecast import USAGE_PRODUCTS, forecast_after
 from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, ToolsPace, tools_forecast, tools_pace
 from aicfo_spend.raw_store import saved_files
-from aicfo_spend.report import ZERO, MonthSpend, aligned, build_month, dollars, month_directory, total, untied_so_far
+from aicfo_spend.report import (
+    PRODUCT_HEADINGS,
+    ZERO,
+    MonthSpend,
+    aligned,
+    build_month,
+    dollars,
+    month_directory,
+    products_not_set_up,
+    untied_so_far,
+)
 from aicfo_spend.settings import AlertThresholds, Settings
-from aicfo_spend.setup_state import LABELS, forecast_stages_done
 from aicfo_spend.sources.people import read_people_file
-from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_SEATS, PRODUCTS, UNASSIGNED
+from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_EXTRA_USAGE, PRODUCT_SEATS, PRODUCTS, UNASSIGNED
 
 PROJECTION_WINDOW_DAYS = 14
 SPIKE_HISTORY_DAYS = 28
@@ -43,6 +60,14 @@ SPIKE_HISTORY_DAYS = 28
 SPIKE_MIN_HISTORY_DAYS = 7
 PLAN_FILE_NAME = "plan.json"
 CENT = Decimal("0.01")
+
+
+@dataclass(frozen=True)
+class PlanPart:
+    """One spend type's share of a plan, by team, and the day it was added. Never changed after."""
+
+    added_on: date
+    by_team: dict[str, Decimal]
 
 
 @dataclass(frozen=True)
@@ -54,14 +79,17 @@ class Plan:
     # Empty for a plan saved before plans kept it.
     by_product: dict[str, Decimal] = field(default_factory=dict)
     by_team: dict[str, Decimal] = field(default_factory=dict)
-    # The setup stages feeding the forecast that were done when the plan was saved. None for a
-    # plan saved before plans kept it, which is never made again.
-    stages: tuple[str, ...] | None = None
-    # The stages whose setup, later in the month, had the plan made again.
-    made_again_for: tuple[str, ...] = ()
-    # What each company-wide tool was forecast to cost. None for a plan saved before plans kept
-    # it, which gets it from Ramp's spend by vendor for the month before, read again.
+    # The spend types the plan covers, each added once. None for a plan saved before plans were
+    # kept in parts: it covers every spend type as it was saved, and nothing is ever added to it.
+    parts: dict[str, PlanPart] | None = None
+    # What each company-wide tool was forecast to cost, added once like a part. None when the
+    # saved forecast holds none: one from before they were kept, or saved before any could be made.
     other_tools: dict[str, Decimal] | None = None
+    other_tools_added_on: date | None = None
+
+    @property
+    def covers(self) -> tuple[str, ...]:
+        return PRODUCTS if self.parts is None else tuple(product for product in PRODUCTS if product in self.parts)
 
 
 @dataclass(frozen=True)
@@ -72,6 +100,19 @@ class Spike:
     # The biggest day in the run, and the usual day it's measured against.
     peak: Decimal
     usual: Decimal
+
+
+def _plan_of(
+    parts: dict[str, PlanPart], made_as_of: date, saved_on: date,
+    other_tools: dict[str, Decimal] | None = None, other_tools_added_on: date | None = None,
+) -> Plan:
+    by_team: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    for part in parts.values():
+        for team, amount in part.by_team.items():
+            by_team[team] += amount
+    by_product = {product: sum(parts[product].by_team.values(), ZERO) for product in PRODUCTS if product in parts}
+    return Plan(sum(by_product.values(), ZERO), made_as_of, saved_on, by_product, dict(by_team), parts,
+                other_tools, other_tools_added_on)
 
 
 @dataclass(frozen=True)
@@ -87,8 +128,11 @@ class Pace:
     # The whole company's spend so far and month-end projection for each product.
     so_far_by_product: dict[str, Decimal] = field(default_factory=dict)
     projected_by_product: dict[str, Decimal] = field(default_factory=dict)
-    # The same by team and product, each rounded to cents, so a page can add them either way
-    # and reach one total.
+    # Each team's month-end projection for the spend types the plan covers, which is what its
+    # plan can fairly be compared with. The same as `projected` when the plan covers everything.
+    compared: dict[str, Decimal] = field(default_factory=dict)
+    # So far and on pace by team and product, each rounded to cents, so a page can add them
+    # either way and reach one total.
     so_far_cells: dict[str, dict[str, Decimal]] = field(default_factory=dict)
     projected_cells: dict[str, dict[str, Decimal]] = field(default_factory=dict)
     # Other AI vendors paid through Ramp, on no team; None when settings name none.
@@ -107,16 +151,20 @@ class Pace:
 
     @property
     def forecast_total(self) -> Decimal | None:
-        """The month's forecast with the company-wide tools it covered, or None without one."""
+        """The month's forecast for the spend types it covers, with the company-wide tools it
+        covered, or None without one."""
         if self.plan is None:
             return None
         return self.plan.total + ((self.tools.forecast if self.tools else None) or ZERO)
 
     @property
     def projected_against_forecast(self) -> Decimal:
-        """On pace for everything the forecast covered: a tool with no forecast is left out, so
-        it can't read as overspending."""
-        return sum(self.projected.values(), ZERO) + (self.tools.on_pace_with_a_forecast if self.tools else ZERO)
+        """On pace for what the forecast covers, like against like: the spend types it has a
+        part for, and the tools it has an amount for. Anything else is left out, so it can
+        neither read as overspending nor hide it."""
+        covered = self.plan.covers if self.plan is not None else ()
+        return (sum((amount for product, amount in self.projected_by_product.items() if product in covered), ZERO)
+                + (self.tools.on_pace_with_a_forecast if self.tools else ZERO))
 
 
 def pace_of(
@@ -129,6 +177,9 @@ def pace_of(
     """team_name renames teams before anything is added up, so spikes are judged on the teams shown."""
     today = today or date.today()
     notes: list[str] = []
+    not_set_up = products_not_set_up(workspace, settings)
+    if PRODUCT_EXTRA_USAGE in not_set_up:
+        notes.append("extra usage isn't set up yet: no claude.ai spend export is saved, so it's left out")
     people_file = read_people_file(workspace)
     directory = month_directory(workspace, month, people_file, notes)
     seats, seat_notes = seat_rows(month, people_file, settings, directory)
@@ -166,7 +217,8 @@ def pace_of(
     for product in USAGE_PRODUCTS:
         series = this_month[product]
         if not series.days:
-            notes.append(f"no {product} is saved for {month.label} yet, so the projection leaves it out")
+            if product not in not_set_up:
+                notes.append(f"no {product} is saved for {month.label} yet, so the projection leaves it out")
             continue
         end = max(series.days)
         through[product] = end
@@ -188,21 +240,25 @@ def pace_of(
 
     spikes = _spikes(this_month, last_month, through, month, settings.alerts, notes)
     ever_saved = [product for product, source in SOURCE_OF.items() if saved_files(workspace, source)]
-    plan, plan_note = plan_for(workspace, settings, month, ever_saved, today)
-    if plan_note:
-        notes.append(plan_note)
+    plan, plan_notes = plan_for(workspace, settings, month, ever_saved, today)
+    notes.extend(plan_notes)
+    compared: dict[str, Decimal] = {}
     tools_forecast_by_vendor: dict[str, Decimal] | None = None
     if plan is not None:
-        tools_forecast_by_vendor = (
-            plan.other_tools if plan.other_tools is not None else tools_forecast(workspace, settings, plan.made_as_of)
-        )
+        compared = {team: sum((amount for product, amount in projected_cells[team].items() if product in plan.covers), ZERO)
+                    for team in projected}
+        tools_forecast_by_vendor = plan.other_tools
+        if tools_forecast_by_vendor is None and plan.parts is None:
+            # A forecast saved before forecasts were kept in parts holds no tools and nothing is
+            # ever added to it, so its tools are read again from Ramp's spend by vendor up to that day.
+            tools_forecast_by_vendor = tools_forecast(workspace, settings, plan.made_as_of)
     daily: dict[date, Decimal] = defaultdict(lambda: ZERO)
     for series in this_month.values():
         for day, by_team in series.days.items():
             daily[day] += sum(by_team.values(), ZERO)
     pace = Pace(
         month, through, _cents(so_far), _cents(projected), plan, [_spike_alert(spike) for spike in spikes], notes,
-        _cents(product_so_far), _cents(product_projected),
+        _cents(product_so_far), _cents(product_projected), _cents(compared),
         {team: _cents(cells) for team, cells in so_far_cells.items()},
         {team: _cents(cells) for team, cells in projected_cells.items()},
         tools_pace(workspace, month, settings, tools_forecast_by_vendor), spikes, dict(sorted(daily.items())),
@@ -213,96 +269,136 @@ def pace_of(
 
 def plan_for(
     workspace: Path, settings: Settings, month: Month, needed: Iterable[str], today: date
-) -> tuple[Plan | None, str]:
-    """The month's saved plan, or a new one saved now if it has the history it needs.
+) -> tuple[Plan | None, list[str]]:
+    """The month's saved plan, with any part that can be added now, and notes on what it lacks.
 
-    Returns the plan, or None, with a note when there's something to say: why there's no plan
-    yet, or that setup had it made again. A plan is only saved
-    once every usage product in needed (each one with any download saved) has a complete
-    month of history, because a frozen plan missing a product would make every later
-    check look over pace, even on the 1st, before the month has a download of its own.
-    A workspace with no usage download at all has no plan yet either: one saved then would
-    be seats alone, the case setup hits when it publishes the page before the first refresh.
+    `needed` is the usage products with any download saved. A plan is first saved once at
+    least one of them has a complete month of history to forecast from; a workspace with no
+    usage download has no plan yet, since one saved then would be seats alone.
 
-    Setup is staged, so a plan can be saved from Ramp alone and the claude.ai export, seat
-    prices or the roster set up days later. Against that plan the month would read as over
-    pace for no reason but finishing setup, so the plan is made again, as of the same day,
-    the first time a check finds a stage done that the plan didn't have. If the new stage
-    has no complete month of history yet, the plan can't be made again: it's set aside, with
-    no over-pace check, rather than left to raise a false alert, and each later check retries.
+    Each spend type is a part of the plan. A part is added the first time it can be made: a
+    usage product once a complete month of it is saved from before the month, seats once a
+    seat is priced. A part already saved is never made again, so revised downloads and later
+    setup stages can't move it. A usage product still without history is left out, and over
+    pace is checked on the parts the plan does cover. Once the month has ended nothing is
+    added, so a closed month's plan is what its last check left.
     """
     path = workspace / "out" / month.label / PLAN_FILE_NAME
-    stages = tuple(forecast_stages_done(workspace, settings))
-    made_again_for: tuple[str, ...] = ()
-    if path.exists():
-        saved = read_plan(path)
-        new_stages = tuple(stage for stage in stages if saved.stages is not None and stage not in saved.stages)
-        if not new_stages:
-            return saved, _made_again_note(saved)
-        made_again_for = (*saved.made_again_for, *new_stages)
-    if month.first_day > today:
-        return None, f"no forecast saved yet: {month.label} hasn't started, so over pace isn't checked"
+    saved = read_plan(path) if path.exists() else None
     needed = list(needed)
-    if not needed:
-        return None, "no forecast saved yet: no usage is saved, so over pace isn't checked"
+    if saved is not None and (saved.parts is None or month.last_day < today):
+        return saved, _plan_notes(saved, month, needed, set())
+    if saved is None and month.first_day > today:
+        return None, [f"no forecast saved yet: {month.label} hasn't started, so over pace isn't checked"]
+    if saved is None and not needed:
+        return None, ["no forecast saved yet: no usage is saved, so over pace isn't checked"]
     made_as_of = month.previous_month().last_day
     forecast = forecast_after(workspace, settings, made_as_of)
-    missing = [product for product in needed if not forecast.history[product]]
-    if missing and made_again_for:
-        # The saved plan stays on disk, so the next check tries again once the history is there.
-        return None, (
-            f"this month's forecast is set aside: setup added {_stage_names(made_again_for)} after it was saved, and it can't be "
-            f"made again until a complete month of {' or '.join(missing)} from before {made_as_of} is saved, "
-            "so over pace isn't checked"
-        )
-    if missing:
-        return None, (
-            f"no forecast saved yet: no complete month of {' or '.join(missing)} is saved before {made_as_of}, "
-            "so over pace isn't checked"
-        )
-    by_team = {team: total(amounts) for team, amounts in forecast.by_team.items()}
-    by_product = {product: sum((amounts[product] for amounts in forecast.by_team.values()), ZERO) for product in PRODUCTS}
-    other_tools = forecast.other_tools
-    plan = Plan(sum(by_team.values(), ZERO), made_as_of, today, by_product, by_team, stages, made_again_for, other_tools)
+    available = [product for product in USAGE_PRODUCTS if product in needed and forecast.history[product]]
+    if PRODUCT_SEATS not in forecast.not_set_up:
+        available.append(PRODUCT_SEATS)
+    parts = dict(saved.parts or {}) if saved is not None else {}
+    added = {
+        product: PlanPart(today, {team: amounts[product] for team, amounts in sorted(forecast.by_team.items()) if amounts[product]})
+        for product in available if product not in parts
+    }
+    without_history = {product for product in needed if product not in parts and product not in added}
+    if saved is None:
+        usage = [product for product in added if product in USAGE_PRODUCTS]
+        if not usage:
+            return None, [
+                f"no forecast saved yet: no complete month of {' or '.join(product for product in USAGE_PRODUCTS if product in needed)} "
+                f"is saved before {made_as_of}, so over pace isn't checked"
+            ]
+        if not any(sum(added[product].by_team.values(), ZERO) for product in usage):
+            # A month that saved as $0 gives nothing to compare with: every dollar would read as over plan.
+            return None, [
+                f"no forecast saved yet: {made_as_of:%Y-%m} was saved with no spend in it, so there's nothing to compare "
+                f"{month.label} with and over pace isn't checked"
+            ]
+    # The tools are added once too, the first time any of them has something to forecast from.
+    other_tools = saved.other_tools if saved is not None else None
+    other_tools_added_on = saved.other_tools_added_on if saved is not None else None
+    tools_added = False
+    if other_tools is None and forecast.other_tools:
+        other_tools, other_tools_added_on, tools_added = dict(forecast.other_tools), today, True
+    if not added and not tools_added:
+        assert saved is not None
+        return saved, _plan_notes(saved, month, needed, without_history)
+    parts.update(added)
+    plan = _plan_of(parts, made_as_of, saved.saved_on if saved is not None else today, other_tools, other_tools_added_on)
     document: dict[str, object] = {
         "month": month.label,
         "made_as_of": made_as_of.isoformat(),
-        "saved_on": today.isoformat(),
+        "saved_on": plan.saved_on.isoformat(),
         "total_usd": f"{plan.total:f}",
-        "by_team": {team: f"{amount:f}" for team, amount in sorted(by_team.items())},
-        "by_product": {product: f"{amount:f}" for product, amount in by_product.items()},
-        "stages": list(stages),
-        # Beside total_usd, not inside it, so the total keeps the meaning older plans gave it.
-        "other_ai_tools_usd": {vendor: f"{amount:f}" for vendor, amount in sorted(other_tools.items())},
+        "by_team": {team: f"{amount:f}" for team, amount in sorted(plan.by_team.items())},
+        "by_product": {product: f"{amount:f}" for product, amount in plan.by_product.items()},
+        "parts": {
+            product: {"added_on": part.added_on.isoformat(),
+                      "by_team": {team: f"{amount:f}" for team, amount in sorted(part.by_team.items())}}
+            for product, part in plan.parts.items()
+        } if plan.parts is not None else {},
     }
-    if made_again_for:
-        document["made_again_for"] = list(made_again_for)
+    if other_tools is not None and other_tools_added_on is not None:
+        # Beside total_usd and the parts, not inside them: the tools are on no team.
+        document["other_ai_tools"] = {
+            "added_on": other_tools_added_on.isoformat(),
+            "by_vendor": {vendor: f"{amount:f}" for vendor, amount in sorted(other_tools.items())},
+        }
     path.parent.mkdir(parents=True, exist_ok=True)
     # Written beside the final name, then renamed, so a crash can't leave half a plan.
     partial = path.with_suffix(".json.partial")
     partial.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     os.replace(partial, path)
-    return plan, _made_again_note(plan)
+    return plan, _plan_notes(plan, month, needed, without_history)
 
 
-def _made_again_note(plan: Plan) -> str:
-    if not plan.made_again_for:
-        return ""
-    names = _stage_names(plan.made_again_for)
-    return f"this month's forecast was made again on {plan.saved_on}, once setup added {names}, so finishing setup doesn't read as overspending"
+def _plan_notes(plan: Plan, month: Month, needed: list[str], without_history: set[str]) -> list[str]:
+    """What a reader should know about a plan in parts: what joined it late, and what it doesn't cover."""
+    if plan.parts is None:
+        return []
+    notes = []
+    late = [product for product, part in plan.parts.items() if part.added_on != plan.saved_on]
+    for product in late:
+        notes.append(
+            f"the forecast for {month.label} gained {product} on {plan.parts[product].added_on}, once it was set up; "
+            f"the rest is as saved on {plan.saved_on}"
+        )
+    missing = [product for product in needed if product not in plan.parts]
+    if missing:
+        names = " and ".join(missing)
+        why = (
+            f"no complete month of it is saved from before {month.label}" if any(product in without_history for product in missing)
+            else f"it wasn't set up before {month.label} ended"
+        )
+        notes.append(
+            f"the forecast for {month.label} doesn't cover {names}: {why}. "
+            f"Over pace is checked on {_listed(plan.covers)}, which it does cover"
+        )
+    return notes
 
 
-def _stage_names(stages: tuple[str, ...]) -> str:
-    return " and ".join(LABELS.get(stage, stage) for stage in stages)
+def _listed(products: Iterable[str]) -> str:
+    names = [PRODUCT_HEADINGS[product] if product == PRODUCT_API else product for product in products]
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def describe_pace(pace: Pace) -> str:
     so_far_total, projected_total = pace.total_so_far, pace.total_projected
     reached = f" through {min(pace.through.values())}" if pace.through else ""
     lines = [f"{pace.month.label}{reached}: {dollars(so_far_total)} so far, on pace for {dollars(projected_total)}"]
+    if not pace.projected:
+        lines = [f"{pace.month.label}: nothing is saved for this month yet, so there's no pace to show."]
+        if pace.notes:
+            lines += ["", "Notes:", *(f"  - {note}" for note in pace.notes)]
+        return "\n".join(lines)
     forecast_total = pace.forecast_total
     if pace.plan is not None and forecast_total is not None:
-        lines.append(f"Forecast: {dollars(forecast_total)} (made as of {pace.plan.made_as_of}, saved {pace.plan.saved_on})")
+        covers = "" if set(pace.plan.covers) == set(PRODUCTS) else f" for {_listed(pace.plan.covers)}"
+        lines.append(
+            f"Forecast: {dollars(forecast_total)}{covers} (made as of {pace.plan.made_as_of}, saved {pace.plan.saved_on})"
+        )
     lines.append("")
     teams = sorted((team for team in pace.projected if team != UNASSIGNED), key=lambda team: -pace.projected[team])
     if UNASSIGNED in pace.projected:
@@ -396,20 +492,30 @@ def _consecutive(days: list[tuple[date, Decimal, Decimal]]) -> list[list[tuple[d
 
 
 def _over_pace(pace: Pace, thresholds: AlertThresholds) -> list[str]:
-    forecast_total, projected_total = pace.forecast_total, pace.projected_against_forecast
-    if pace.plan is None or forecast_total is None or forecast_total <= 0:
+    """Over pace is judged on what the forecast covers, like against like: its spend types, and
+    the company-wide tools it has an amount for. Spend the forecast doesn't cover can neither
+    raise the alert nor hide it."""
+    plan, forecast_total, compared = pace.plan, pace.forecast_total, pace.projected_against_forecast
+    if plan is None or forecast_total is None or forecast_total <= 0:
         return []
-    if projected_total < forecast_total * (1 + thresholds.over_pace_percent / 100):
+    if compared < forecast_total * (1 + thresholds.over_pace_percent / 100):
         return []
-    over = (projected_total - forecast_total) / forecast_total * 100
+    over = (compared - forecast_total) / forecast_total * 100
+    left_out = [product for product, amount in pace.projected_by_product.items() if product not in plan.covers and amount]
+    if not left_out:
+        return [
+            f"Over pace: {pace.month.label} is on pace for {dollars(compared)}, {over:.0f}% above the "
+            f"{dollars(forecast_total)} forecast for it made as of {plan.made_as_of}."
+        ]
     return [
-        f"Over pace: {pace.month.label} is on pace for {dollars(projected_total)}, {over:.0f}% above the "
-        f"{dollars(forecast_total)} forecast for it made as of {pace.plan.made_as_of}."
+        f"Over pace: {pace.month.label} is on pace for {dollars(compared)} of {_listed(plan.covers)}, {over:.0f}% above the "
+        f"{dollars(forecast_total)} forecast for it made as of {plan.made_as_of}. "
+        f"The forecast doesn't cover {_listed(left_out)} yet, so that isn't counted on either side."
     ]
 
 
 def saved_forecast(workspace: Path, month: Month) -> Plan | None:
-    """The forecast saved for a month, or None when none was. It only reads: nothing is saved or made again."""
+    """The forecast saved for a month, or None when none was. It only reads: nothing is saved or added."""
     path = workspace / "out" / month.label / PLAN_FILE_NAME
     return read_plan(path) if path.exists() else None
 
@@ -433,19 +539,38 @@ def read_plan(path: Path) -> Plan:
     teams = document.get("by_team", {})
     if not all(isinstance(part, dict) and all(isinstance(value, str) for value in part.values()) for part in (products, teams)):
         raise InputError(problem)
-    stages, made_again_for = document.get("stages"), document.get("made_again_for", [])
-    if not all(part is None or (isinstance(part, list) and all(isinstance(stage, str) for stage in part))
-               for part in (stages, made_again_for)):
-        raise InputError(problem)
-    tools = document.get("other_ai_tools_usd")
-    if tools is not None and not (isinstance(tools, dict) and all(isinstance(value, str) for value in tools.values())):
+    tools = document.get("other_ai_tools")
+    by_vendor = tools.get("by_vendor") if isinstance(tools, dict) else None
+    tools_added_text = tools.get("added_on") if isinstance(tools, dict) else None
+    if tools is not None and not (
+        isinstance(by_vendor, dict) and isinstance(tools_added_text, str) and all(isinstance(value, str) for value in by_vendor.values())
+    ):
         raise InputError(problem)
     try:
-        return Plan(Decimal(total_text), date.fromisoformat(made_text), date.fromisoformat(saved_text),
-                    {str(product): Decimal(value) for product, value in products.items()},
-                    {str(team): Decimal(value) for team, value in teams.items()},
-                    None if stages is None else tuple(stages), tuple(made_again_for or ()),
-                    None if tools is None else {str(vendor): Decimal(value) for vendor, value in tools.items()})
+        made_as_of, saved_on = date.fromisoformat(made_text), date.fromisoformat(saved_text)
+        other_tools = {str(vendor): Decimal(value) for vendor, value in by_vendor.items()} if isinstance(by_vendor, dict) else None
+        other_tools_added_on = date.fromisoformat(tools_added_text) if isinstance(tools_added_text, str) else None
+        listed = document.get("parts")
+        if listed is None:
+            return Plan(Decimal(total_text), made_as_of, saved_on,
+                        {str(product): Decimal(value) for product, value in products.items()},
+                        {str(team): Decimal(value) for team, value in teams.items()},
+                        None, other_tools, other_tools_added_on)
+        # Only the spend types the tool knows: a part's name is printed in notes and alerts.
+        if not isinstance(listed, dict) or not listed or any(product not in PRODUCTS for product in listed):
+            raise InputError(problem)
+        parts: dict[str, PlanPart] = {}
+        for product in PRODUCTS:
+            part = listed.get(product)
+            if part is None:
+                continue
+            by_team = part.get("by_team") if isinstance(part, dict) else None
+            added_on = part.get("added_on") if isinstance(part, dict) else None
+            if not isinstance(by_team, dict) or not isinstance(added_on, str) or not all(isinstance(value, str) for value in by_team.values()):
+                raise InputError(problem)
+            parts[product] = PlanPart(date.fromisoformat(added_on), {str(team): Decimal(value) for team, value in by_team.items()})
+        # The totals are worked out from the parts, so the file can't say one thing in two places.
+        return _plan_of(parts, made_as_of, saved_on, other_tools, other_tools_added_on)
     except (InvalidOperation, ValueError):
         raise InputError(problem) from None
 
@@ -478,15 +603,20 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
             "Save those months whole to score it."
         )
     path = workspace / "out" / actual.month.label / PLAN_FILE_NAME
+    covered: tuple[str, ...] = PRODUCTS
     if path.exists():
         plan = read_plan(path)
+        covered = plan.covers
         forecast_total, source = plan.total, f"the forecast saved on {plan.saved_on}"
+        if set(covered) != set(PRODUCTS):
+            # A plan in parts is scored on the spend types it covers, like against like.
+            source += f", which covers {_listed(covered)} only"
     else:
         replay = forecast_after(workspace, settings, previous.month.last_day)
-        forecast_total = sum((total(amounts) for amounts in replay.by_team.values()), ZERO)
+        forecast_total = sum((sum(amounts.values(), ZERO) for amounts in replay.by_team.values()), ZERO)
         source = "replayed with today's downloads, as no forecast was saved"
-    actual_total = sum((row.amount_usd for row in actual.rows), ZERO)
-    naive_total = sum((row.amount_usd for row in previous.rows), ZERO)
+    actual_total = sum((row.amount_usd for row in actual.rows if row.product in covered), ZERO)
+    naive_total = sum((row.amount_usd for row in previous.rows if row.product in covered), ZERO)
     if not actual_total:
         return None
     forecast_miss = abs(forecast_total - actual_total) / actual_total

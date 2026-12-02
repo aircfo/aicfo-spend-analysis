@@ -48,6 +48,7 @@ from aicfo_spend.raw_store import (
     save_raw,
 )
 from aicfo_spend.settings import SETTINGS_FILE_NAME, load_settings
+from aicfo_spend.setup_state import ON_THIS_COMPUTER, record_schedule
 from aicfo_spend.workspace import PEOPLE_COLUMNS, PEOPLE_FILE_NAME, WorkspaceError, create_workspace
 
 COMPANY = "Acme"
@@ -310,6 +311,8 @@ def build_acme_demo(folder: Path) -> Path:
         month = month.next_month()
 
     _write_bills(workspace)
+    # Acme's morning task runs on a finance laptop; the skill records that when it sets the task up.
+    record_schedule(workspace, ON_THIS_COMPUTER, TODAY)
     settings = load_settings(workspace)
     pace = pace_of(workspace, settings, THIS_MONTH, TODAY)
     alerts = workspace / "out" / THIS_MONTH.label / "alerts.txt"

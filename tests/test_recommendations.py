@@ -151,8 +151,7 @@ def test_needs_two_whole_months_and_a_month_saved_in_part_doesnt_count(tmp_path:
     found, notes = find_recommendations(folder, load_settings(folder), SEPTEMBER, TODAY)
 
     assert found == []
-    assert notes == ["seat recommendations need at least 2 months of the claude.ai spend export "
-                     "(whole months to 2026-09, or 2026-10 from the 14th on); 1 is saved"]
+    assert notes == ["Needs 2 months of the usage export; 1 saved. A month counts once it's saved whole; this month counts from the 14th."]
 
 
 def test_bundles_cover_the_smallest_month_biggest_first() -> None:
