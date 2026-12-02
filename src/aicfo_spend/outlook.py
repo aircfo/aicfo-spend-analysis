@@ -6,8 +6,9 @@ how past forecasts did.
   a trend drawn from one step would compound it.
 - Spent so far counts the whole months saved since the quarter or the year began, plus this
   month so far.
-- Forecast accuracy counts only forecasts that were really saved at the start of their month.
-  A replay never counts, so a new company sees none until its first forecast month has ended.
+- Forecast accuracy counts only forecasts that were really saved for their month, each scored
+  on the spend types it covers. A replay never counts, so a new company sees none until its
+  first forecast month has ended.
 """
 
 from __future__ import annotations
@@ -18,13 +19,12 @@ from decimal import Decimal
 from pathlib import Path
 
 from aicfo_spend.errors import UserError
-from aicfo_spend.forecast import Forecast
+from aicfo_spend.forecast import USAGE_PRODUCTS, Forecast
 from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend, tools_pace
 from aicfo_spend.pace import saved_forecast
 from aicfo_spend.report import ZERO, MonthSpend
 from aicfo_spend.settings import Settings
-from aicfo_spend.setup_state import forecast_stages_done
 from aicfo_spend.spend_table import PRODUCTS
 
 MONTHS_AHEAD = 3
@@ -65,6 +65,10 @@ class Scored:
     # Whether company-wide tools are in both numbers; they are when the forecast held them and
     # the month's spend by vendor is saved whole.
     with_tools: bool
+    # The spend types both numbers hold: the ones the saved forecast covers.
+    covers: tuple[str, ...] = PRODUCTS
+    # Whether the month had spend of a type the forecast doesn't cover, which neither number holds.
+    partial: bool = False
 
 
 def months_ahead(forecast: Forecast, settings: Settings) -> list[MonthAhead]:
@@ -108,9 +112,13 @@ def spent_to_date(
 
 
 def forecast_accuracy(workspace: Path, settings: Settings, month: Month, build: MonthBuilder) -> list[Scored]:
-    """The months before `month`, oldest first, that ended, were saved whole and have a forecast
-    saved at their start made with the setup stages done today."""
-    stages = tuple(forecast_stages_done(workspace, settings))
+    """The months before `month`, oldest first, that ended with a forecast saved for them.
+
+    A saved forecast may cover only some spend types, because setup is staged. Each is scored
+    like against like: its amount for the types it covers, against what was spent on those
+    types. A month counts once every usage type its forecast covers is saved to the month's
+    last day; a covered type saved only in part would read as a miss that says nothing.
+    """
     scored: list[Scored] = []
     earlier = month
     for _ in range(ACCURACY_MONTHS):
@@ -122,15 +130,18 @@ def forecast_accuracy(workspace: Path, settings: Settings, month: Month, build: 
             spend = build(earlier)
         except UserError:
             continue
-        whole = spend.coverage and all(end == earlier.last_day for _, end in spend.coverage.values())
-        # A forecast made before seats or extra usage were set up says nothing about a month that has them.
-        if not whole or (plan.stages is not None and plan.stages != stages):
+        covers = plan.covers
+        usage_covered = [product for product in covers if product in USAGE_PRODUCTS]
+        whole = all(product in spend.coverage and spend.coverage[product][1] == earlier.last_day for product in usage_covered)
+        if not covers or not whole or plan.total <= 0:
             continue
-        forecast, actual = plan.total, sum((row.amount_usd for row in spend.rows), ZERO)
+        forecast = plan.total
+        actual = sum((row.amount_usd for row in spend.rows if row.product in covers), ZERO)
+        partial = any(row.amount_usd for row in spend.rows if row.product not in covers)
         tools = tools_pace(workspace, earlier, settings, plan.other_tools)
         with_tools = bool(plan.other_tools) and tools is not None and tools.through == earlier.last_day
         if with_tools and tools is not None:
             forecast += tools.forecast or ZERO
             actual += sum((tool.so_far for tool in tools.vendors if tool.forecast is not None), ZERO)
-        scored.append(Scored(earlier, forecast, actual, plan.made_as_of.isoformat(), with_tools))
+        scored.append(Scored(earlier, forecast, actual, plan.made_as_of.isoformat(), with_tools, covers, partial))
     return list(reversed(scored))

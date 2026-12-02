@@ -80,6 +80,9 @@ def build_usage(workspace: Path, month: Month) -> MonthUsage:
         row.email: directory.place_person(row.email).team for row in people_file if row.vendor == "anthropic"
     }
     export = fullest_in_month(saved_files(workspace, CLAUDE_SPEND_EXPORT, month), month)
+    if export is None and not saved_files(workspace, CLAUDE_SPEND_EXPORT):
+        notes.append("not set up yet: who uses Claude, and how much, comes from the claude.ai spend export, and none is saved")
+        return MonthUsage(month, [], seat_holders, None, notes)
     if export is None:
         notes.append(f"no claude.ai spend export is saved for {month.label}, so there's no usage to show")
         return MonthUsage(month, [], seat_holders, None, notes)

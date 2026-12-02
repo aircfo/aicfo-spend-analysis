@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -26,11 +26,24 @@ from aicfo_spend.raw_store import (
 from aicfo_spend.settings import Settings
 from aicfo_spend.sources.people import PeopleFileRow, read_people_file
 from aicfo_spend.sources.ramp import KeySpend, read_key_spend, read_people, read_provider_totals
-from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_EXTRA_USAGE, PRODUCTS, UNASSIGNED, SpendRow
+from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_EXTRA_USAGE, PRODUCT_SEATS, PRODUCTS, UNASSIGNED, SpendRow
 from aicfo_spend.vendors.anthropic.spend_export import read_spend_export
 
 ZERO = Decimal(0)
 PRODUCT_HEADINGS = {"seats": "Seats", "extra usage": "Extra usage", "api": "API"}
+# What a table shows for a spend type whose setup stage isn't done.
+NOT_SET_UP_CELL = "—"
+
+
+def products_not_set_up(workspace: Path, settings: Settings) -> frozenset[str]:
+    """The spend types setup hasn't reached: seats before any seat is priced, and extra usage
+    before any claude.ai spend export is saved. Reports show them as a dash, never as $0."""
+    waiting = set()
+    if not any(plans for plans in settings.seats.values()):
+        waiting.add(PRODUCT_SEATS)
+    if not saved_files(workspace, CLAUDE_SPEND_EXPORT):
+        waiting.add(PRODUCT_EXTRA_USAGE)
+    return frozenset(waiting)
 
 
 Amounts = dict[str, dict[str, Decimal]]  # name -> product -> dollars
@@ -50,6 +63,8 @@ class MonthSpend:
     # True when API spend was saved without Ramp's vendor totals beside it, so spend no current
     # key carries is missing from it.
     untied_unknown: bool = False
+    # The spend types whose setup stage isn't done. A report shows them as a dash, never as $0.
+    not_set_up: frozenset[str] = frozenset()
 
 
 def build_month(workspace: Path, month: Month, settings: Settings) -> MonthSpend:
@@ -67,7 +82,10 @@ def build_month(workspace: Path, month: Month, settings: Settings) -> MonthSpend
         if used is not None:
             coverage[product] = (used.start, used.end)
     untied_unknown = keys is not None and _totals_beside(workspace, month, keys) is None
-    return MonthSpend(month, rows, notes, coverage, untied_unknown)
+    not_set_up = products_not_set_up(workspace, settings)
+    if PRODUCT_EXTRA_USAGE in not_set_up:
+        notes.append("extra usage isn't set up yet: no claude.ai spend export is saved, so it's left out")
+    return MonthSpend(month, rows, notes, coverage, untied_unknown, not_set_up)
 
 
 def untied_so_far(workspace: Path, month: Month) -> tuple[Decimal, list[str]]:
@@ -118,8 +136,8 @@ def summarize(spend: MonthSpend, company_name: str = "") -> str:
     vendors = sorted(by_vendor, key=lambda vendor: -total(by_vendor[vendor]))
 
     title = f"AI spend for {spend.month.label}" + (f" ({company_name})" if company_name else "")
-    lines = [title, "", *breakdown("Team", team_order(by_team), by_team, with_total=True)]
-    lines += ["", *breakdown("Vendor", vendors, by_vendor, with_total=False)]
+    lines = [title, "", *breakdown("Team", team_order(by_team), by_team, with_total=True, not_set_up=spend.not_set_up)]
+    lines += ["", *breakdown("Vendor", vendors, by_vendor, with_total=False, not_set_up=spend.not_set_up)]
     if by_reason:
         lines += ["", "Unassigned, by reason:"]
         for reason, amount in sorted(by_reason.items()):
@@ -158,7 +176,9 @@ def _extra_usage_rows(
     files = saved_files(workspace, CLAUDE_SPEND_EXPORT, month)
     export = fullest_in_month(files, month)
     if export is None:
-        notes.append(f"no claude.ai spend export is saved for {month.label}, so extra usage shows $0")
+        # With no export saved at all, extra usage isn't set up yet, and build_month says that instead.
+        if saved_files(workspace, CLAUDE_SPEND_EXPORT):
+            notes.append(f"no claude.ai spend export is saved for {month.label}, so extra usage shows $0")
         return [], None
     if export.end != month.last_day:
         notes.append(f"the claude.ai spend export covers {export.start} to {export.end}, not the whole month")
@@ -308,8 +328,9 @@ def describe_change(current: MonthSpend, previous: MonthSpend, show_people: bool
     def extra_usage_model(row: SpendRow) -> str:
         return row.model if row.product == PRODUCT_EXTRA_USAGE else ""
 
-    lines += ["", "By model (extra usage; Ramp reports API spend per key, not per model):"]
-    lines += _biggest_moves(previous.rows, current.rows, extra_usage_model)
+    if PRODUCT_EXTRA_USAGE not in current.not_set_up:
+        lines += ["", "By model (extra usage; Ramp reports API spend per key, not per model):"]
+        lines += _biggest_moves(previous.rows, current.rows, extra_usage_model)
     if show_people:
         lines += ["", "By person (seats, extra usage, and API keys they own):"]
         lines += _biggest_moves(previous.rows, current.rows, lambda row: row.person)
@@ -381,13 +402,25 @@ def _change(old: Decimal, new: Decimal) -> str:
     return f"{amount} ({sign}{abs(difference) / old * 100:.0f}%)"
 
 
-def breakdown(heading: str, names: list[str], amounts: Amounts, with_total: bool) -> list[str]:
+def breakdown(
+    heading: str, names: list[str], amounts: Amounts, with_total: bool, not_set_up: Collection[str] = ()
+) -> list[str]:
+    """A table of names by spend type. A type that isn't set up yet shows a dash, since a $0
+    there would read as a finding."""
+    def cell(product: str, amount: Decimal) -> str:
+        return NOT_SET_UP_CELL if product in not_set_up and not amount else dollars(amount)
+
     table = [[heading, *(PRODUCT_HEADINGS[product] for product in PRODUCTS), "Total"]]
     for name in names:
-        table.append([name, *(dollars(amounts[name][product]) for product in PRODUCTS), dollars(total(amounts[name]))])
+        table.append([name, *(cell(product, amounts[name][product]) for product in PRODUCTS), dollars(total(amounts[name]))])
     if with_total:
         column_totals = [sum((amounts[name][product] for name in names), ZERO) for product in PRODUCTS]
-        table.append(["Total", *(dollars(amount) for amount in column_totals), dollars(sum(column_totals, ZERO))])
+        table.append(["Total", *(cell(product, amount) for product, amount in zip(PRODUCTS, column_totals)),
+                      dollars(sum(column_totals, ZERO))])
+    if any(product in not_set_up for product in PRODUCTS):
+        waiting = " and ".join(PRODUCT_HEADINGS[product].lower() for product in PRODUCTS if product in not_set_up)
+        table_lines = aligned(table)
+        return [*table_lines, f"({NOT_SET_UP_CELL} {waiting}: not set up yet)"]
     return aligned(table)
 
 

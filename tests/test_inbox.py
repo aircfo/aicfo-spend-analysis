@@ -428,7 +428,6 @@ def test_refuses_to_clear_a_drops_folder_that_is_a_link(tmp_path: Path, capsys: 
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "keep.txt").write_text("keep", encoding="utf-8")
-    (workspace / "inbox").mkdir()
     (workspace / DROPS_FOLDER).symlink_to(elsewhere, target_is_directory=True)
 
     assert engine(["inbox", str(workspace), str(tmp_path / "documents")]) == 1
