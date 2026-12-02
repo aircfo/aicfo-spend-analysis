@@ -268,6 +268,17 @@ def test_a_seat_used_again_this_month_isnt_reclaimed(tmp_path: Path) -> None:
     assert "idle@example.com" not in found_in(folder)
 
 
+def test_nobody_is_reclaimed_when_an_export_had_use_under_an_address_it_couldnt_read(tmp_path: Path) -> None:
+    folder = company(tmp_path)
+    for month in (JULY, AUGUST, SEPTEMBER):
+        save_usage(folder, month, [*NORMAL_MONTH, ("(unreadable address)", 900, 2000, "0")])
+
+    found, notes = find_recommendations(folder, load_settings(folder), SEPTEMBER, TODAY)
+
+    assert [item.action for item in found if item.action in ("reclaim", "check in", "downgrade")] == []
+    assert any("couldn't read" in note for note in notes)
+
+
 def test_an_upgrade_whose_average_saving_is_negative_isnt_recommended(tmp_path: Path) -> None:
     folder = company(tmp_path)
     save_usage(folder, JULY, [*NORMAL_MONTH, ("heavy@example.com", 100, 2000, "0")])

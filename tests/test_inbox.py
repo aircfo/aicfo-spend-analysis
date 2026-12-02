@@ -378,11 +378,40 @@ def test_a_dropped_exports_words_never_reach_a_report(tmp_path: Path, capsys: py
 
     assert engine(["inbox", str(workspace), str(tmp_path / "documents"), "--exports-only"]) == 0
 
-    assert capsys.readouterr().out.count("REFUSED") == 3
-    assert saved_files(workspace, CLAUDE_SPEND_EXPORT) == []
+    taken = capsys.readouterr().out
+    assert "IGNORE" not in taken and taken.count("(unreadable address) or (other)") == 3
+    assert all("IGNORE" not in saved.path.read_text() for saved in saved_files(workspace, CLAUDE_SPEND_EXPORT))
     engine(["report", str(workspace), "2026-11"])
     printed = capsys.readouterr()
     assert "IGNORE" not in printed.out + printed.err
+
+
+def test_a_report_lists_the_busiest_few_models_however_many_an_export_brings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    workspace = new_workspace(tmp_path)
+    columns = "user_email,product,model,total_requests,total_uncached_input_tokens,total_cache_read_tokens,total_completion_tokens,total_net_spend_usd"
+    rows = "".join(f"pat.lee@example.com,Chat,model-{number:02},1,{100 - number},1,1,5\n" for number in range(30))
+    drop(tmp_path / "documents", FIRST, f"{columns}\n{rows}".encode(), "export", EXPORT_NAME)
+    engine(["inbox", str(workspace), str(tmp_path / "documents"), "--exports-only"])
+    capsys.readouterr()
+
+    engine(["report", str(workspace), "2026-11"])
+
+    printed = capsys.readouterr().out
+    assert "model-07" in printed and "model-08" not in printed
+    assert "... and 22 more" in printed
+
+
+def test_refuses_every_waiting_drop_unopened_when_the_rule_was_missing(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, INVOICE)
+    drop(tmp_path / "documents", SECOND, EXPORT, "export", EXPORT_NAME)
+
+    taken = take(workspace, tmp_path / "documents", TODAY, exports_only=True, refuse_waiting=True)
+
+    assert [outcome.state for outcome in taken.outcomes] == ["refused", "refused"]
+    assert all("access rule was missing" in outcome.said for outcome in taken.outcomes)
+    assert saved_files(workspace, CLAUDE_SPEND_EXPORT) == []
+    assert list((workspace / DROPS_FOLDER).glob("*.pdf")) == []
 
 
 @pytest.mark.parametrize("requests, spend", [("Infinity", "5"), ("NaN", "5"), ("1e999999999", "5"), ("1", "1e999999")])

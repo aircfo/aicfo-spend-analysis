@@ -34,6 +34,7 @@ from aicfo_spend.report import ZERO, dollars
 from aicfo_spend.settings import Settings
 from aicfo_spend.sources.people import read_people_file
 from aicfo_spend.usage import MonthUsage, build_usage
+from aicfo_spend.vendors.anthropic.spend_export import UNREADABLE_EMAIL
 
 LEDGER_FILE_NAME = "recommendations.csv"
 LEDGER_COLUMNS = (
@@ -213,16 +214,26 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
         for _, by_person in months
     ]
 
+    # Use under a replaced address belongs to someone the export couldn't name, so "no use" can't be told from it.
+    unnamed_use = any(by_person.get(UNREADABLE_EMAIL, PersonMonth()).requests for _, by_person in months)
+    if unnamed_use:
+        notes.append(
+            "an export in these months had an email address this tool couldn't read, so some use has no name on it "
+            "and nobody is recommended for reclaim, a check-in or a downgrade"
+        )
+
     for person, seat in sorted(seats.items()):
         history = use(person)
         recent = history[-MONTHS_NEEDED:]
-        if all(month.requests == 0 for month in recent) and person not in used_since:
+        if unnamed_use:
+            pass
+        elif all(month.requests == 0 for month in recent) and person not in used_since:
             price = plans[seat].price_usd if seat in plans else None
             recommend(person, RECLAIM, seat, "", price,
                       f"no requests in {', '.join(m.label for m, _ in months[-MONTHS_NEEDED:])}. It saves only once "
                       "seats bought goes down; on yearly billing, at renewal")
             continue
-        if sum(month.requests < CHECK_IN_REQUESTS for month in history) >= MONTHS_NEEDED:
+        elif sum(month.requests < CHECK_IN_REQUESTS for month in history) >= MONTHS_NEEDED:
             requests = ", ".join(str(month.requests) for month in history)
             recommend(person, CHECK_IN, seat, "", None, f"under {CHECK_IN_REQUESTS} requests a month ({requests} in {labels})")
         if gap is None or person in changed:
@@ -239,7 +250,7 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
         fits_standard = sum(
             ceiling is not None and month.fresh_tokens <= ceiling for month, ceiling in zip(history, standard_ceiling)
         )
-        if seat == PREMIUM and all(not month.extra_usd for month in history) and fits_standard >= MONTHS_NEEDED:
+        if seat == PREMIUM and not unnamed_use and all(not month.extra_usd for month in history) and fits_standard >= MONTHS_NEEDED:
             recommend(person, DOWNGRADE, PREMIUM, STANDARD, gap,
                       f"no extra usage in {labels}, and use a Standard holder had without paying extra")
 

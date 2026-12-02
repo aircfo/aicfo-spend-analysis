@@ -119,11 +119,20 @@ def compare_with_export(roster: object, export_emails: set[str]) -> list[str]:
     lines = []
     idle = sorted(with_seat - export_emails)
     if idle:
-        lines.append(f"Claude seat on the roster, but not in the export: {', '.join(idle)}")
+        lines.append(f"Claude seat on the roster, but not in the export: {_first_few(idle)}")
     missing = sorted(export_emails - on_roster)
     if missing:
-        lines.append(f"In the export, but not on the roster: {', '.join(missing)}")
+        lines.append(f"In the export, but not on the roster: {_first_few(missing)}")
     return lines or ["The roster's Claude seats match the export."]
+
+
+# An agent reads these lines and the export chooses its own addresses, so a list stops here.
+MOST_LISTED = 10
+
+
+def _first_few(emails: list[str]) -> str:
+    listed = ", ".join(emails[:MOST_LISTED])
+    return listed if len(emails) <= MOST_LISTED else f"{listed}, and {len(emails) - MOST_LISTED} more"
 
 
 def export_emails(path: Path) -> set[str]:

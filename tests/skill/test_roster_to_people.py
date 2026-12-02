@@ -82,6 +82,15 @@ class CompareWithExportTest(unittest.TestCase):
             "In the export, but not on the roster: new.hire@example.com",
         ])
 
+    def test_lists_the_first_ten_people_the_roster_lacks_and_counts_the_rest(self) -> None:
+        export = {f"person{number:02}@example.com" for number in range(25)}
+
+        lines = roster.compare_with_export({"rows": []}, export)
+
+        self.assertEqual(len(lines), 1)
+        self.assertIn("person09@example.com, and 15 more", lines[0])
+        self.assertNotIn("person10@example.com", lines[0])
+
     def test_says_so_when_they_match(self) -> None:
         lines = roster.compare_with_export({"rows": [person("pat.lee@example.com", "Sales")]}, {"pat.lee@example.com"})
 

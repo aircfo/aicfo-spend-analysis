@@ -16,7 +16,7 @@ from aicfo_spend.forecast import describe_forecast, describe_score, forecast_aft
 from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend, summarize_other_ai_spend
 from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
-from aicfo_spend.raw_store import DATES_IN_NAME, SOURCES, save_raw
+from aicfo_spend.raw_store import DATES_IN_NAME, REPLACED_NOTE, SOURCES, save_raw
 from aicfo_spend import inbox, page_store, recommendations
 from aicfo_spend.report import build_month, describe_change, summarize
 from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings, load_settings
@@ -152,6 +152,11 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="take spend exports and leave every invoice unopened in the database, as an unattended run must",
     )
+    take.add_argument(
+        "--refuse-waiting",
+        action="store_true",
+        help="take nothing: refuse every waiting file unopened, for when the page's access rule was found missing",
+    )
 
     price = commands.add_parser("inbox-price", help="note the seat price a dropped invoice shows, for a person to confirm")
     price.add_argument("folder", help="the workspace folder")
@@ -211,6 +216,8 @@ def _run_save(args: argparse.Namespace) -> int:
         content = sys.stdin.buffer.read()
     path = save_raw(workspace, args.source, start, end, content)
     print(f"Saved {path.relative_to(workspace)}")
+    if path.read_bytes() != content:
+        print(REPLACED_NOTE)
     if download is not None and args.remove_original:
         download.unlink()
         print(f"Removed {download}")
@@ -358,7 +365,7 @@ def _run_unpack(args: argparse.Namespace) -> int:
 
 
 def _run_inbox(args: argparse.Namespace) -> int:
-    print(inbox.describe(inbox.take(Path(args.folder), Path(args.documents), date.today(), exports_only=args.exports_only)))
+    print(inbox.describe(inbox.take(Path(args.folder), Path(args.documents), date.today(), exports_only=args.exports_only, refuse_waiting=args.refuse_waiting)))
     return 0
 
 

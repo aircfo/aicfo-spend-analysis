@@ -138,6 +138,19 @@ def write_usage_csv(usage: MonthUsage, path: Path) -> None:
                              row.cache_read_tokens, f"{row.extra_usd:f}"])
 
 
+# An agent reads this summary, and an export chooses its own product and model names, so
+# the lists stop at the busiest few however many the file brings. usage.csv holds them all.
+MOST_LINES = 8
+
+
+def _busiest(totals: dict[str, Totals], line: Callable[[str, Totals], str]) -> list[str]:
+    ranked = sorted(totals.items(), key=lambda item: (-item[1].fresh_tokens, item[0]))
+    lines = [line(name, each) for name, each in ranked[:MOST_LINES]]
+    if len(ranked) > MOST_LINES:
+        lines.append(f"    ... and {len(ranked) - MOST_LINES} more")
+    return lines
+
+
 def summarize_usage(usage: MonthUsage) -> str:
     if usage.covers is None:
         return "Claude usage: " + "; ".join(usage.notes)
@@ -150,15 +163,17 @@ def summarize_usage(usage: MonthUsage) -> str:
         f"  {active} of {holders} Claude seat holders used Claude"
         + (f"; the busiest tenth of people used {share:.0%} of fresh tokens" if share is not None else "")
     )
-    lines += ["", "  By product:"]
     by_product = totals_by(usage.rows, lambda row: row.product)
     fresh = sum(totals.fresh_tokens for totals in by_product.values()) or 1
-    for product, totals in sorted(by_product.items(), key=lambda item: -item[1].fresh_tokens):
-        lines.append(
-            f"    {product}: {totals.fresh_tokens / fresh:.0%} of fresh tokens, {people(len(totals.people))}, "
-            f"${totals.extra_usd:,.2f} extra usage"
-        )
+    lines += ["", "  By product:"]
+    lines += _busiest(
+        by_product,
+        lambda product, totals: f"    {product}: {totals.fresh_tokens / fresh:.0%} of fresh tokens, "
+        f"{people(len(totals.people))}, ${totals.extra_usd:,.2f} extra usage",
+    )
     lines += ["", "  By model:"]
-    for model, totals in sorted(totals_by(usage.rows, lambda row: row.model).items(), key=lambda item: -item[1].fresh_tokens):
-        lines.append(f"    {model}: {totals.fresh_tokens / fresh:.0%} of fresh tokens, ${totals.extra_usd:,.2f} extra usage")
+    lines += _busiest(
+        totals_by(usage.rows, lambda row: row.model),
+        lambda model, totals: f"    {model}: {totals.fresh_tokens / fresh:.0%} of fresh tokens, ${totals.extra_usd:,.2f} extra usage",
+    )
     return "\n".join(lines)
