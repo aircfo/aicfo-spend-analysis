@@ -41,6 +41,7 @@ from aicfo_spend.names import (
     OTHER_SEAT_ADMIN,
     bounded,
     cents_as_dollars,
+    cheaper_model_exists,
     counted,
     model_label,
     month_name,
@@ -567,7 +568,9 @@ def _teams_section(context: Context, teams: list[Json]) -> Json:
             # Vendor names are the operator's own, from settings; the list still stops at the top few.
             "vendors": [
                 {"vendor": bounded(tool.vendor), "so_far_cents": cents(tool.so_far), "on_pace_for_cents": cents(tool.on_pace),
-                 "forecast_cents": None if tool.forecast is None or context.pace.plan is None else cents(tool.forecast)}
+                 "forecast_cents": None if tool.forecast is None or context.pace.plan is None else cents(tool.forecast),
+                 # Set when nothing was paid this month and on pace is a twelfth of a charge made once a year.
+                 "yearly_charge_cents": None if tool.yearly_charge is None else cents(tool.yearly_charge)}
                 for tool in tools.vendors[:MOST_LISTED]
             ],
             "more": max(0, len(tools.vendors) - MOST_LISTED),
@@ -829,6 +832,11 @@ def _mostly_one_model(context: Context) -> list[Json]:
     nameable = context.show_people or people >= MIN_PEOPLE_TO_NAME
     if model == OTHER_MODELS or amount * 100 < MOSTLY_PERCENT * total or not nameable:
         return []
+    # "Check the default" only helps when there's a cheaper model to default to, and when
+    # people chose between models at all: never for the cheapest model, or the only one in use.
+    in_use = {model_label(row.model) for row in usage.rows if row.requests}
+    if not cheaper_model_exists(model) or len(in_use) < 2:
+        return []
     product, product_amount, product_people = extra_usage_by(usage.rows, lambda row: row.product)[0]
     names_product = product_amount * 100 >= MOSTLY_PERCENT * total and (context.show_people or product_people >= MIN_PEOPLE_TO_NAME)
     product_name = short_name(product, "") if names_product else ""
@@ -1074,13 +1082,19 @@ def savings_extras(
         })
     opportunities.sort(key=lambda entry: (-_amount(entry, "monthly_cents"), str(entry["kind"]), str(entry["person"])))
     monthly = sum(_amount(entry, "monthly_cents") for entry in opportunities)
+    yearly = int((Decimal(monthly) / 100).quantize(Decimal(1), ROUND_HALF_UP)) * 12 * 100
     return {
         "needs": needs,
         "opportunities": opportunities,
         "check_ins": sorted(check_ins, key=lambda entry: str(entry["person"])),
         "unassigned_seats": unassigned,
         "monthly_cents": monthly,
-        "yearly_cents": monthly * 12,
+        # Twelve times the monthly figure as the page shows it, in whole dollars, so the two
+        # agree on sight: $327 a month reads $3,924. It's a rate, not a promise: seat cuts on
+        # yearly billing only save from renewal.
+        "yearly_cents": yearly,
+        "yearly_label": "at a yearly rate",
+        "yearly_text": f"{cents_as_dollars(yearly)} at a yearly rate",
         # True when the total includes an upgrade, whose saving is the most it could be.
         "at_most": any(entry["at_most"] for entry in opportunities),
         "already_made": [
@@ -1315,6 +1329,8 @@ def _method(context: Context) -> list[str]:
         lines.append(line + ".")
     if context.settings.other_ai_vendors:
         lines.append("Company-wide tools are what each was paid in the last whole month, or this month so far if that's more.")
+        lines.append("A tool charged once and not again in the whole month after is taken as billed yearly and counted at a "
+                     "twelfth a month. One month can't show that, so a first charge is expected again until the month after it has ended.")
     if forecast.known_changes:
         lines.append("Known changes are added on top.")
     lines.append("The two months after are held level, with known changes added from their month on.")

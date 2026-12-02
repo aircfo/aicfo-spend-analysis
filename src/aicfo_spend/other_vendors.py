@@ -8,6 +8,13 @@ counts in the headline totals as a group of its own, company-wide tools.
 These are mostly subscriptions charged once a month, so a month is on pace for the larger
 of what a vendor was paid so far and what it was paid in the whole month before, and a
 forecast is the same rule on the day it's made. Nothing is scaled up from part of a month.
+
+Some are charged once a year. A charge is taken as a yearly one when the whole month after
+it is saved and the vendor was paid nothing in it. From then on, for the rest of that year,
+a month with nothing paid to the vendor is on pace for a twelfth of the charge, and so is a
+forecast, so one yearly bill isn't expected again every month. One month can't show this:
+until the month after a first charge has ended, the charge is expected again in full. What
+was paid is always shown as paid, and a month that has ended counts only that.
 """
 
 from __future__ import annotations
@@ -50,6 +57,7 @@ def other_ai_spend(workspace: Path, month: Month, settings: Settings) -> OtherAi
 
 COMPANY_WIDE_TOOLS = "Company-wide tools"
 CENT = Decimal("0.01")
+MONTHS_A_YEARLY_CHARGE_COVERS = 12
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,8 @@ class ToolPace:
     on_pace: Decimal
     # What the month's saved forecast expected the vendor to cost; None when it had none for it.
     forecast: Decimal | None = None
+    # The yearly charge `on_pace` is a twelfth of; None when it isn't one.
+    yearly_charge: Decimal | None = None
 
 
 @dataclass(frozen=True)
@@ -102,10 +112,14 @@ def tools_pace(
     # A month that has ended is on pace for what it was paid, nothing more.
     ended = closed or (saved is not None and saved.end == month.last_day)
     last_month = None if ended else _whole_month(workspace, month.previous_month(), settings)
-    tools = [
-        ToolPace(name, so_far[name], max(so_far[name], (last_month or {}).get(name, ZERO)), (forecast or {}).get(name))
-        for name in settings.other_ai_vendors
-    ]
+    yearly = {} if ended else yearly_charges(workspace, month, settings)
+    tools: list[ToolPace] = []
+    for name in settings.other_ai_vendors:
+        on_pace = max(so_far[name], (last_month or {}).get(name, ZERO))
+        spread = yearly.get(name) if not on_pace else None
+        if spread is not None:
+            on_pace = monthly_share(spread)
+        tools.append(ToolPace(name, so_far[name], on_pace, (forecast or {}).get(name), spread))
     return ToolsPace(sorted(tools, key=lambda tool: (-tool.on_pace, tool.vendor)), saved.end if saved else None)
 
 
@@ -118,16 +132,48 @@ def tools_forecast(workspace: Path, settings: Settings, as_of: date) -> dict[str
     current = Month.of(as_of)
     by_then = [saved for saved in saved_files(workspace, RAMP_VENDOR_SPEND, current) if saved.end <= as_of]
     newest = fullest_in_month(by_then, current)
-    if newest is not None and newest.end == current.last_day:
-        return _paid(newest, settings)
-    so_far = _paid(newest, settings) if newest else None
-    last_month = _whole_month(workspace, current.previous_month(), settings)
     forecast: dict[str, Decimal] = {}
-    for name in settings.other_ai_vendors:
-        known = [amounts[name] for amounts in (so_far, last_month) if amounts is not None]
-        if known:
-            forecast[name] = max(known)
+    if newest is not None and newest.end == current.last_day:
+        forecast = _paid(newest, settings)
+    else:
+        so_far = _paid(newest, settings) if newest else None
+        last_month = _whole_month(workspace, current.previous_month(), settings)
+        for name in settings.other_ai_vendors:
+            known = [amounts[name] for amounts in (so_far, last_month) if amounts is not None]
+            if known:
+                forecast[name] = max(known)
+    for name, charge in yearly_charges(workspace, current.next_month(), settings, as_of).items():
+        if not forecast.get(name):
+            forecast[name] = monthly_share(charge)
     return forecast
+
+
+def monthly_share(yearly_charge: Decimal) -> Decimal:
+    return (yearly_charge / MONTHS_A_YEARLY_CHARGE_COVERS).quantize(CENT, ROUND_HALF_UP)
+
+
+def yearly_charges(workspace: Path, month: Month, settings: Settings, as_of: date | None = None) -> dict[str, Decimal]:
+    """Each listed vendor's yearly charge still in force in `month`, by vendor.
+
+    A charge is a yearly one when its month and the month after are both saved to their last
+    day and the vendor was paid nothing in the second. It's in force for the twelve months
+    from the one it was paid in. The newest such charge counts. `as_of` leaves out months
+    that hadn't ended by that day, so a forecast replayed for an earlier date sees what that
+    date saw.
+    """
+    found: dict[str, Decimal] = {}
+    # The month after the charge must have ended before `month`, so the newest it can be is two back.
+    charged = month.previous_month().previous_month()
+    for _ in range(MONTHS_A_YEARLY_CHARGE_COVERS - 2):
+        after = charged.next_month()
+        if as_of is None or after.last_day <= as_of:
+            paid, next_paid = _whole_month(workspace, charged, settings), _whole_month(workspace, after, settings)
+            if paid is not None and next_paid is not None:
+                for name in settings.other_ai_vendors:
+                    if name not in found and paid[name] > 0 and not next_paid[name]:
+                        found[name] = paid[name]
+        charged = charged.previous_month()
+    return found
 
 
 def _whole_month(workspace: Path, month: Month, settings: Settings) -> dict[str, Decimal] | None:

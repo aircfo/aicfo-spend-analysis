@@ -17,8 +17,8 @@ from aicfo_spend.bills import BILLS_FILE_NAME
 from aicfo_spend.dashboard import build_dashboard
 from aicfo_spend.months import Month
 from aicfo_spend.forecast import describe_score, forecast_after
-from aicfo_spend.names import OTHER_MODELS, bounded, model_label, short_name, whole_dollars
-from aicfo_spend.other_vendors import other_ai_spend
+from aicfo_spend.names import OTHER_MODELS, bounded, cheaper_model_exists, model_label, short_name, whole_dollars
+from aicfo_spend.other_vendors import other_ai_spend, tools_forecast, yearly_charges
 from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
 from aicfo_spend.page_data import _team_words, shared_evenly, standing
 from aicfo_spend.report import build_month
@@ -320,7 +320,7 @@ def test_the_parts_add_up_to_the_totals_at_every_setup_stage(tmp_path: Path, sta
 
     savings = part(dashboard, "savings")
     assert number(savings, "monthly_cents") == added(rows(savings, "opportunities"), "monthly_cents")
-    assert number(savings, "yearly_cents") == 12 * number(savings, "monthly_cents")
+    assert number(savings, "yearly_cents") == 12 * 100 * round(number(savings, "monthly_cents") / 100)
 
     if view == "person":
         people = part(dashboard, "people")
@@ -425,8 +425,8 @@ def test_company_wide_tools_count_in_the_headline_as_their_own_group_pinned_befo
     assert (tools["team"], tools["so_far_cents"], tools["last_month_cents"]) == ("Company-wide tools", 50000, 48000)
     assert kinds[-2:] == ["company-wide tools", "not on a team"] and set(kinds[:-2]) == {"team"}
     assert rows(dashboard, "teams", "company_wide_tools", "vendors") == [
-        {"vendor": "Cursor", "so_far_cents": 50000, "on_pace_for_cents": 50000, "forecast_cents": 48000},
-        {"vendor": "Granola", "so_far_cents": 0, "on_pace_for_cents": 0, "forecast_cents": 0},
+        {"vendor": "Cursor", "so_far_cents": 50000, "on_pace_for_cents": 50000, "forecast_cents": 48000, "yearly_charge_cents": None},
+        {"vendor": "Granola", "so_far_cents": 0, "on_pace_for_cents": 0, "forecast_cents": 0, "yearly_charge_cents": None},
     ]
     # The older sections the current page reads are untouched by the tools.
     assert dashboard["pace"] == without["pace"] and dashboard["spend"] == without["spend"]
@@ -1484,10 +1484,144 @@ def test_a_team_becomes_an_action_only_at_a_hundred_dollars_and_the_alert_percen
 @pytest.mark.parametrize(("people", "names_it"), [(2, False), (3, True)])
 def test_the_team_view_names_a_model_only_when_three_people_used_it(tmp_path: Path, people: int, names_it: bool) -> None:
     def one_model(folder: Path) -> None:
-        save_export(folder, *((person, "Chat", "claude-opus-5-5", 30, "100.00") for person in PEOPLE[:people]))
+        # A little Sonnet too: the action is about a choice between models, so one alone never makes it.
+        save_export(folder, *((person, "Chat", "claude-opus-5-5", 30, "100.00") for person in PEOPLE[:people]),
+                    (PEOPLE[0], "Chat", "claude-sonnet-5-5", 5, "0"))
 
     dashboard = built(tmp_path, save_ramp, one_model, view="team")
     found = [action for action in rows(dashboard, "actions", "items") if action["rule"] == "extra-usage-mostly-one-model"]
 
     assert bool(found) is names_it
     assert (part(dashboard, "usage", "mostly", "model") is not None) is names_it
+
+
+# ---- The owner's choices after the review: yearly tool charges, the model action, the yearly rate ----
+
+NOVEMBER = Month(2026, 11)
+NOVEMBER_4 = date(2026, 11, 4)
+
+
+def a_yearly_cursor_bill(folder: Path) -> None:
+    """Cursor charged $4,800 once in September and nothing in the whole of October."""
+    write_settings(folder, other_ai_vendors=["Cursor"])
+    save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "4800")),
+             saved_at=SAVED_AT)
+    save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, OCTOBER.last_day, ramp_vendor_spend_answer(("Cursor", "0")), saved_at=LATER)
+
+
+def november_so_far(folder: Path) -> None:
+    save_keys(folder, NOVEMBER, NOVEMBER_4, ramp_key("backend", 4000, "sam.cho@example.com"))
+    save_raw(folder, RAMP_VENDOR_SPEND, NOVEMBER.first_day, NOVEMBER_4, ramp_vendor_spend_answer(("Cursor", "0")), saved_at=LATER)
+
+
+def test_a_tool_charge_not_repeated_in_the_whole_month_after_is_yearly_and_counts_a_twelfth_a_month(tmp_path: Path) -> None:
+    folder = started(tmp_path, save_ramp, october_to_its_end, a_yearly_cursor_bill, november_so_far)
+    dashboard = build(folder, NOVEMBER, NOVEMBER_5)
+    tools = named(rows(dashboard, "headline", "by_type"), "type", "company-wide tools")
+    ahead = part(dashboard, "forecast_ahead")
+
+    assert rows(dashboard, "teams", "company_wide_tools", "vendors") == [
+        {"vendor": "Cursor", "so_far_cents": 0, "on_pace_for_cents": 40000, "forecast_cents": 40000, "yearly_charge_cents": 480000},
+    ]
+    assert (tools["so_far_cents"], tools["on_pace_for_cents"], tools["forecast_cents"]) == (0, 40000, 40000)
+    # December is forecast at a twelfth too, and so the yearly rate holds one year's charge, not twelve.
+    assert [number(month, "company_wide_tools_cents") for month in rows(ahead, "months")] == [40000, 40000, 40000]
+    assert number(ahead, "yearly_rate_cents") == 12 * number(rows(ahead, "months")[0], "total_cents")
+    assert tools_forecast(folder, load_settings(folder), NOVEMBER_4) == {"Cursor": Decimal("400.00")}
+    assert any("taken as billed yearly and counted at a twelfth a month" in line for line in strings_in(part(ahead, "method")))
+
+
+def test_one_month_cant_show_a_charge_is_yearly_so_a_first_charge_is_expected_again_until_the_month_after_ends(
+    tmp_path: Path,
+) -> None:
+    def charged_in_september_only(folder: Path) -> None:
+        write_settings(folder, other_ai_vendors=["Cursor"])
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "4800")),
+                 saved_at=SAVED_AT)
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer(("Cursor", "0")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, charged_in_september_only)
+    vendor = rows(build(folder), "teams", "company_wide_tools", "vendors")[0]
+
+    assert (vendor["so_far_cents"], vendor["on_pace_for_cents"], vendor["yearly_charge_cents"]) == (0, 480000, None)
+    assert tools_forecast(folder, load_settings(folder), THROUGH) == {"Cursor": Decimal("4800.00")}
+
+
+def test_a_month_that_has_ended_counts_what_a_yearly_tool_was_paid_and_no_twelfth(tmp_path: Path) -> None:
+    folder = started(tmp_path, save_ramp, october_to_its_end, a_yearly_cursor_bill)
+    vendor = rows(build(folder, OCTOBER, NOVEMBER_5), "teams", "company_wide_tools", "vendors")[0]
+
+    assert (vendor["so_far_cents"], vendor["on_pace_for_cents"], vendor["yearly_charge_cents"]) == (0, 0, None)
+
+
+def test_a_yearly_tool_paid_again_this_month_is_on_pace_for_what_was_paid(tmp_path: Path) -> None:
+    def paid_again(folder: Path) -> None:
+        save_keys(folder, NOVEMBER, NOVEMBER_4, ramp_key("backend", 4000, "sam.cho@example.com"))
+        save_raw(folder, RAMP_VENDOR_SPEND, NOVEMBER.first_day, NOVEMBER_4, ramp_vendor_spend_answer(("Cursor", "60")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, october_to_its_end, a_yearly_cursor_bill, paid_again)
+    vendor = rows(build(folder, NOVEMBER, NOVEMBER_5), "teams", "company_wide_tools", "vendors")[0]
+
+    assert (vendor["so_far_cents"], vendor["on_pace_for_cents"], vendor["yearly_charge_cents"]) == (6000, 6000, None)
+
+
+def test_a_forecast_replayed_for_an_earlier_day_sees_only_the_yearly_charges_that_day_could(tmp_path: Path) -> None:
+    folder = started(tmp_path, save_ramp, a_yearly_cursor_bill)
+    settings = load_settings(folder)
+
+    assert yearly_charges(folder, NOVEMBER, settings) == {"Cursor": Decimal("4800.00")}
+    assert yearly_charges(folder, NOVEMBER, settings, as_of=OCTOBER.last_day) == {"Cursor": Decimal("4800.00")}
+    # On October 21 the month after the charge hadn't ended, so nothing said it was yearly.
+    assert yearly_charges(folder, NOVEMBER, settings, as_of=THROUGH) == {}
+    # Twelve months on, the year the charge paid for is over.
+    assert yearly_charges(folder, Month(2027, 8), settings) == {"Cursor": Decimal("4800.00")}
+    assert yearly_charges(folder, Month(2027, 9), settings) == {}
+
+
+def model_actions(dashboard: Json) -> list[Json]:
+    return [action for action in rows(dashboard, "actions", "items") if action["rule"] == "extra-usage-mostly-one-model"]
+
+
+def test_the_cheapest_model_behind_most_extra_usage_is_not_an_action(tmp_path: Path) -> None:
+    def heavy_haiku(folder: Path) -> None:
+        save_export(folder, (PEOPLE[0], "Claude Code", "claude-haiku-5-5", 200, "180.00"),
+                    (PEOPLE[1], "Chat", "claude-sonnet-5-5", 300, "20.00"))
+
+    dashboard = built(tmp_path, save_ramp, heavy_haiku)
+
+    assert model_actions(dashboard) == []
+    assert part(dashboard, "usage", "mostly", "model", "label") == "Haiku 5.5"
+
+
+def test_the_only_model_in_use_is_not_an_action(tmp_path: Path) -> None:
+    def opus_alone(folder: Path) -> None:
+        save_export(folder, *((person, "Claude Code", "claude-opus-5-5", 100, "60.00") for person in PEOPLE[:3]))
+
+    assert model_actions(built(tmp_path, save_ramp, opus_alone)) == []
+
+
+def test_a_dearer_model_behind_most_extra_usage_is_an_action_when_a_cheaper_one_exists(tmp_path: Path) -> None:
+    def heavy_sonnet(folder: Path) -> None:
+        save_export(folder, (PEOPLE[0], "Claude Code", "claude-sonnet-5-5", 200, "180.00"),
+                    (PEOPLE[1], "Chat", "claude-haiku-5-5", 300, "20.00"))
+
+    assert [action["detail"] for action in model_actions(built(tmp_path, save_ramp, heavy_sonnet))] == [
+        "Sonnet 5.5 caused $180 of the $200 extra usage so far this month.",
+    ]
+
+
+def test_cheaper_models_go_by_family_and_an_unknown_model_has_none() -> None:
+    assert [cheaper_model_exists(label) for label in ("Haiku 5.5", "Sonnet 5.5", "Opus 5.5", "Fable 5.2", OTHER_MODELS)] == [
+        False, True, True, True, False,
+    ]
+
+
+def test_yearly_savings_are_twelve_times_the_month_in_whole_dollars_and_say_they_are_a_rate(tmp_path: Path) -> None:
+    def seats_at_an_odd_price(folder: Path) -> None:
+        write_settings(folder, seats={"anthropic": {"standard": {"price_usd": 27.25, "bought": 3}}})
+
+    savings = part(built(tmp_path, save_ramp, save_export, seats_at_an_odd_price, fill_roster, enter_a_bill), "savings")
+
+    # $59.50 a month shows as $60, so the year shows 12 x $60 = $720, never $714.
+    assert (number(savings, "monthly_cents"), number(savings, "yearly_cents")) == (5950, 72000)
+    assert (part(savings, "yearly_label"), part(savings, "yearly_text")) == ("at a yearly rate", "$720 at a yearly rate")

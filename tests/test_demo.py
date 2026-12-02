@@ -265,7 +265,9 @@ def test_savings_count_unassigned_seats_apart_from_check_ins_with_a_renewal_date
 
     assert "drop unassigned seats" in kinds and "check in" not in kinds
     assert number(savings, "unassigned_seats", "seats") == 3
-    assert number(savings, "yearly_cents") == 12 * number(savings, "monthly_cents") > 0
+    # The year is twelve times the month as shown, in whole dollars: $327 a month reads $3,924.
+    assert (number(savings, "monthly_cents"), number(savings, "yearly_cents")) == (32690, 392400)
+    assert part(savings, "yearly_text") == "$3,924 at a yearly rate"
     assert all(row["since"] for row in rows(savings, "already_made"))
     assert rows(savings, "renewals")[0]["text"] == "Claude seats renew Mar 1, 2027: seat cuts on yearly billing take effect then."
 

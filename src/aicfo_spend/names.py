@@ -32,7 +32,8 @@ MOST_SHOWN_CHARACTERS = 80
 OTHER_SMALL_TEAMS = "Other (small teams)"
 
 OTHER_MODELS = "Other models"
-MODEL_FAMILIES = ("opus", "sonnet", "haiku", "fable")
+# Cheapest first: the order a "use a cheaper model" suggestion goes by.
+MODEL_FAMILIES = ("haiku", "sonnet", "opus", "fable")
 # A dated or "latest" release of a model is the same model to a reader.
 MODEL_SUFFIX = re.compile(r"-(\d{8}|latest)$")
 MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
@@ -65,6 +66,13 @@ MODEL_LABELS = _model_table()
 def model_label(model: str) -> str:
     """The model's friendly name, or "Other models" for any name the table doesn't hold."""
     return MODEL_LABELS.get(MODEL_SUFFIX.sub("", model.strip().lower()), OTHER_MODELS)
+
+
+def cheaper_model_exists(label: str) -> bool:
+    """Whether a cheaper kind of model than this one exists, going by its family alone.
+    False for the cheapest family and for a model the table doesn't hold."""
+    family = label.split(" ")[0].lower()
+    return family in MODEL_FAMILIES and MODEL_FAMILIES.index(family) > 0
 
 
 def short_name(name: str, otherwise: str) -> str:

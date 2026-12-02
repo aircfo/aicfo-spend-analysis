@@ -338,7 +338,10 @@ would help, and run the numbers and publish after any of them.
   spend settings can connect it, as `ramp_get_ai_token_spend_connections` shows for the
   providers already there; if so, the Ramp admin adds its key the same way. Until the
   tool reads a vendor's own usage, its spend counts in the totals, the pace and the forecast
-  as one group on no team, "Company-wide tools".
+  as one group on no team, "Company-wide tools". A tool billed once a year is counted at
+  a twelfth a month once the whole month after its charge is saved with nothing paid;
+  until then the engine expects the charge again, so say that if a yearly bill makes the
+  first forecast look high.
 - **What each API key is for.** The report splits API spend by cost category, such as R&D,
   go-to-market or cost of revenue, which is how a finance team books it. A key with a
   `Cost category` tag in Ramp uses that tag. For the rest, call `ramp_api_key_spend` for
