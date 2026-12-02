@@ -25,6 +25,7 @@ from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import USAGE_PRODUCTS, Forecast, forecast_after, known_change_note
 from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import OtherAiSpend, other_ai_spend
+from aicfo_spend.page_data import Context, api_keys, api_keys_summary, page_sections, savings_extras, usage_extras
 from aicfo_spend.pace import Pace, pace_of
 from aicfo_spend.raw_store import RAMP_PEOPLE, saved_files, snapshot_for
 from aicfo_spend.recommendations import (
@@ -51,10 +52,10 @@ from aicfo_spend.report import (
     totals_by,
 )
 from aicfo_spend.settings import Settings
-from aicfo_spend.setup_state import setup_stages
+from aicfo_spend.setup_state import RAMP, SEAT_PRICES, USAGE_EXPORT, done_stages, forecast_stages_done, setup_stages
 from aicfo_spend.sources.people import PeopleFileRow, read_people_file
 from aicfo_spend.sources.ramp import read_people
-from aicfo_spend.spend_table import PRODUCT_EXTRA_USAGE, PRODUCTS, UNASSIGNED, SpendRow
+from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_EXTRA_USAGE, PRODUCT_SEATS, PRODUCTS, UNASSIGNED, SpendRow
 from aicfo_spend.usage import (
     MonthUsage,
     Totals,
@@ -105,6 +106,22 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
         for team, change in forecast.known_changes
     ]
     notes = list(dict.fromkeys([*notes, *pace.notes, *forecast.notes, *change_notes]))
+    people_names = _people_names(workspace, month)
+    forecast_by_team = _plan_split(workspace, settings, pace, team_name)[1]
+    context = Context(
+        workspace=workspace, settings=settings, month=month, today=today, spend=spend, previous=previous,
+        rows=rows, previous_rows=renamed(previous.rows, team_name), pace=pace, forecast=forecast, usage=usage,
+        people_file=read_people_file(workspace), people_names=people_names, team_name=team_name,
+        show_people=show_people, done=frozenset(done_stages(workspace, settings, today)),
+        forecast_by_team=forecast_by_team, build_month=lambda earlier: build_month(workspace, earlier, settings),
+        not_set_up=_not_set_up(workspace, settings, pace, forecast),
+    )
+    spend_section = _spend_section(spend, rows, show_people)
+    keys = api_keys(context)
+    if show_people:
+        # The same keys with last month, the change and whether each has an owner, biggest spend first.
+        spend_section["api_keys"] = sorted(keys, key=lambda key: (-_cents_of(key, "total_cents"), str(key["api_key"])))
+    spend_section["api_keys_summary"] = api_keys_summary(keys)
 
     return {
         "about": {
@@ -115,7 +132,7 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
             "view": "person" if show_people else "team",
             "amounts": "whole US cents",
         },
-        "spend": _spend_section(spend, rows, show_people),
+        "spend": spend_section,
         "change_from_last_month": change,
         "pace": _pace_section(pace, *_plan_split(workspace, settings, pace, team_name)),
         "forecast": _forecast_section(forecast, team_name, usage.seat_holders),
@@ -123,13 +140,33 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
         "alerts": pace.alerts,
         "notes": notes if show_people else [without_emails(note) for note in notes],
         "seat_types": _seat_types(settings, read_people_file(workspace), usage),
-        "savings": _savings_section(workspace, settings, month, today, show_people),
-        "people_names": _people_names(workspace, month) if show_people else {},
-        "usage": _usage_section(usage, team_name, show_people),
+        "savings": _savings_section(context),
+        "people_names": people_names if show_people else {},
+        "usage": _usage_section(context),
         "other_ai_vendors": _other_ai_section(other_ai_spend(workspace, month, settings)),
         "bills": _bills_section([previous, spend], read_bills(workspace, settings), settings),
         "setup": _setup_section(workspace, settings, today),
+        **page_sections(context),
     }
+
+
+def _cents_of(row: Json, key: str) -> int:
+    value = row.get(key)
+    return value if isinstance(value, int) else 0
+
+
+def _not_set_up(workspace: Path, settings: Settings, pace: Pace, forecast: Forecast) -> frozenset[str]:
+    """The spend types to show as not set up: their stage isn't done and no money is counted
+    in them this month, on pace or in the forecast."""
+    done = forecast_stages_done(workspace, settings)
+    stage_of = {PRODUCT_SEATS: SEAT_PRICES, PRODUCT_EXTRA_USAGE: USAGE_EXPORT, PRODUCT_API: RAMP}
+
+    def empty(product: str) -> bool:
+        cells = [*pace.so_far_cells.values(), *pace.projected_cells.values(), *forecast.by_team.values()]
+        planned = pace.plan.by_product.get(product, ZERO) if pace.plan is not None else ZERO
+        return not planned and not any(amounts.get(product, ZERO) for amounts in cells)
+
+    return frozenset(product for product in PRODUCTS if stage_of[product] not in done and empty(product))
 
 
 def _bills_section(months: list[MonthSpend], bills: list[Bill], settings: Settings) -> list[Json]:
@@ -383,8 +420,9 @@ def _shared_names(rows: list[UsageRow], name_of: Callable[[UsageRow], str]) -> s
     return {name for name, persons in people.items() if len(persons) >= MIN_PEOPLE_PER_TEAM}
 
 
-def _usage_section(usage: MonthUsage, team_name: Callable[[str], str], show_people: bool) -> Json | None:
+def _usage_section(context: Context) -> Json | None:
     """Who used Claude and how much: by team, product and model, and by person in the person view."""
+    usage, team_name, show_people = context.usage, context.team_name, context.show_people
     if usage.covers is None:
         return None
     active = active_seat_holders(usage)
@@ -436,7 +474,7 @@ def _usage_section(usage: MonthUsage, team_name: Callable[[str], str], show_peop
              **_usage_cells(by_person.get(person, Totals()))}
             for person in sorted(team_of, key=lambda person: -by_person.get(person, Totals()).fresh_tokens)
         ]
-    return section
+    return {**section, **usage_extras(context, product_rows, model_rows)}
 
 
 def _usage_cells(totals: Totals) -> Json:
@@ -490,13 +528,15 @@ def _people_names(workspace: Path, month: Month) -> dict[str, str]:
     return dict(sorted(names.items()))
 
 
-def _savings_section(workspace: Path, settings: Settings, month: Month, today: date, show_people: bool) -> Json:
+def _savings_section(context: Context) -> Json:
     """What the seat rules recommend now, and what done recommendations have saved.
 
     The rules read the whole months before this one and this month so far. A recommendation
     the ledger already marks done or declined isn't offered again. The team view keeps the
     company-wide ones and says only how many name a person.
     """
+    workspace, settings, month, today = context.workspace, context.settings, context.month, context.today
+    show_people = context.show_people
     found, notes = find_recommendations(workspace, settings, month.previous_month(), today)
     # The months the rules read, as numbers, so the page can say why in a few words.
     months, _ = months_read(workspace, month.previous_month())
@@ -528,6 +568,7 @@ def _savings_section(workspace: Path, settings: Settings, month: Month, today: d
         ] if show_people else [],
         "saved_cents": sum(cents(result.saved_usd) for result in results),
         "notes": notes,
+        **savings_extras(context, open_items, history, results),
     }
 
 

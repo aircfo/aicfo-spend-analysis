@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Literal
@@ -23,6 +24,7 @@ VISIBILITIES: tuple[Visibility, ...] = ("team", "person")
 
 TOP_LEVEL_KEYS = (
     "company_name", "visibility", "seats", "alerts", "known_changes", "api_cost_categories", "other_ai_vendors",
+    "seat_renewals",
 )
 KNOWN_CHANGE_KEYS = ("month", "team", "product", "amount_usd", "note")
 # The usage products a known change can move; seats follow the people file instead.
@@ -72,6 +74,9 @@ class Settings:
     api_cost_categories: Mapping[str, str] = field(default_factory=dict)
     # Other AI vendors paid through Ramp, named as Ramp names the payee, such as "Cursor".
     other_ai_vendors: tuple[str, ...] = ()
+    # vendor -> the day its seats next renew, when the operator knows it; a seat cut on yearly
+    # billing saves money only from then.
+    seat_renewals: Mapping[str, date] = field(default_factory=dict)
 
 
 def load_settings(workspace: Path) -> Settings:
@@ -106,7 +111,19 @@ def parse_settings(raw: object) -> Settings:
             for key, category in _object(top.get("api_cost_categories", {}), "api_cost_categories").items()
         },
         other_ai_vendors=_other_ai_vendors(top.get("other_ai_vendors", [])),
+        seat_renewals=_seat_renewals(top.get("seat_renewals", {})),
     )
+
+
+def _seat_renewals(value: object) -> dict[str, date]:
+    renewals: dict[str, date] = {}
+    for vendor, day in _object(value, "seat_renewals").items():
+        where = f"seat_renewals.{vendor}"
+        try:
+            renewals[vendor.strip().lower()] = date.fromisoformat(_text(day, where))
+        except ValueError:
+            raise SettingsError(f"{where} must be the day the seats renew, like 2027-03-01, not {day!r}") from None
+    return renewals
 
 
 def _other_ai_vendors(value: object) -> tuple[str, ...]:
