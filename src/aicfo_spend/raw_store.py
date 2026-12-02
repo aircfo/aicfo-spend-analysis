@@ -20,7 +20,7 @@ from pathlib import Path
 from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
 from aicfo_spend.sources.ramp import parse_key_spend, parse_people, parse_provider_totals, parse_vendor_spend
-from aicfo_spend.vendors.anthropic.spend_export import check_spend_export
+from aicfo_spend.vendors.anthropic.spend_export import clean_spend_export
 
 RAMP_API_KEYS = "ramp-api-keys"
 RAMP_PROVIDER_TOTALS = "ramp-provider-totals"
@@ -63,7 +63,7 @@ def save_raw(
     problem = _range_problem(source, start, end)
     if problem:
         raise InputError(problem)
-    _check_content(source, content)
+    content = cleaned(source, content)
 
     stamp = (saved_at or datetime.now(timezone.utc)).strftime("%Y%m%dT%H%M%SZ")
     folder = workspace / "raw" / Month.of(start).label
@@ -135,7 +135,14 @@ def _range_problem(source: str, start: date, end: date) -> str:
     return ""
 
 
-def _check_content(source: str, content: bytes) -> None:
+REPLACED_NOTE = (
+    "Some emails, products or models in it weren't plain names, so each was replaced with "
+    "(unreadable address) or (other). The spend and usage on those rows are counted as they were."
+)
+
+
+def cleaned(source: str, content: bytes) -> bytes:
+    """The bytes to save: refused if a later command couldn't read them. Only a spend export is ever changed."""
     try:
         text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -155,13 +162,14 @@ def _check_content(source: str, content: bytes) -> None:
             parse_vendor_spend(document, label)
         else:
             parse_key_spend(document, label)
-        return
+        return content
     try:
         header = next(csv.reader(io.StringIO(text)), [])
         missing = [column for column in SPEND_EXPORT_REQUIRED_COLUMNS if column not in header]
         if missing:
             raise InputError(f"the spend export is missing the columns {missing}; is it the claude.ai spend report?")
         # Read it every way a later command will, so a file that saves can never break one.
-        check_spend_export(text, label)
+        safe = clean_spend_export(text, label)
+        return content if safe == text else safe.encode()
     except csv.Error:
         raise InputError(f"{label} isn't a CSV file this tool can read; is it the claude.ai spend report?") from None
