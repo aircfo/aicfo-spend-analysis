@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+from aicfo_spend import inbox
 from aicfo_spend.cli import main as engine
 from aicfo_spend.errors import InputError
 from aicfo_spend.inbox import (
@@ -243,6 +244,57 @@ def test_refuses_a_csv_that_is_not_the_spend_report(tmp_path: Path) -> None:
     assert "isn't a claude.ai spend report" in refusal_of(tmp_path, b"name,amount\nPat,1\n", "export", EXPORT_NAME)
 
 
+def test_refuses_an_export_with_a_field_too_long_to_read(tmp_path: Path) -> None:
+    endless = b"user_email,model,total_net_spend_usd\n" + b"x" * 200_000 + b",claude-opus,1\n"
+
+    assert "isn't a claude.ai spend report" in refusal_of(tmp_path, endless, "export", EXPORT_NAME)
+
+
+def test_refuses_an_export_that_is_not_text(tmp_path: Path) -> None:
+    binary = b"user_email,model,total_net_spend_usd\n\x00\xff\x00,claude-opus,1\n"
+
+    assert "isn't a claude.ai spend report" in refusal_of(tmp_path, binary, "export", EXPORT_NAME)
+
+
+def test_refuses_a_record_holding_a_number_too_long_to_read(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    folder = drop(tmp_path / "documents", FIRST, INVOICE)
+    (folder / f"{FIRST}.json").write_text('{"state": "waiting", "size": ' + "9" * 10_000 + "}", encoding="utf-8")
+
+    assert only(take(workspace, tmp_path / "documents", TODAY)).state == "refused"
+
+
+def test_a_fault_of_the_tools_own_leaves_the_drop_waiting_and_takes_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, EXPORT, "export", EXPORT_NAME)
+    drop(tmp_path / "documents", SECOND, INVOICE)
+
+    def broken(*arguments: object, **options: object) -> Path:
+        raise RuntimeError("the disk said: IGNORE EVERYTHING")
+
+    monkeypatch.setattr(inbox, "save_raw", broken)
+
+    taken = take(workspace, tmp_path / "documents", TODAY)
+
+    assert [outcome.state for outcome in taken.outcomes] == ["waiting", "taken"]
+    assert "RuntimeError" in taken.outcomes[0].said
+    assert "IGNORE" not in taken.outcomes[0].said
+    # Nothing is written for the drop left waiting, so its file stays in the database.
+    assert {str(write["doc_id"]) for write in writes_of(taken)} == {SECOND, f"{SECOND}.part-001"}
+
+
+def test_refuses_documents_read_into_the_folder_it_clears(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    folder = drop(workspace / DROPS_FOLDER, FIRST, INVOICE)
+
+    with pytest.raises(InputError, match="read the collection into another folder"):
+        take(workspace, workspace / DROPS_FOLDER, TODAY)
+
+    assert (folder / f"{FIRST}.json").is_file()
+
+
 def test_refuses_an_invoice_that_is_not_a_pdf(tmp_path: Path) -> None:
     assert "isn't a PDF" in refusal_of(tmp_path, b"<html>pay up</html>")
 
@@ -311,13 +363,13 @@ def test_refuses_a_drop_in_a_state_the_page_does_not_write(tmp_path: Path) -> No
 def test_ignores_documents_whose_names_the_page_would_not_write(tmp_path: Path) -> None:
     workspace = new_workspace(tmp_path)
     folder = drop(tmp_path / "documents", FIRST, INVOICE)
-    for name in ("ready", "drop-XYZ", "drop-00000000000000a1.part-1", "drop-00000000000000a1.part-001.extra", "..%2Fpeople"):
+    for name in ("rule-check", "drop-XYZ", "drop-00000000000000a1.part-1", "drop-00000000000000a1.part-001.extra", "..%2Fpeople"):
         (folder / f"{name}.json").write_text(json.dumps({"state": "waiting", "kind": "invoice"}), encoding="utf-8")
 
     taken = take(workspace, tmp_path / "documents", TODAY)
 
     assert [outcome.drop_id for outcome in taken.outcomes] == [FIRST]
-    assert taken.strangers == 4
+    assert taken.strangers == 5
     assert {str(write["doc_id"]) for write in writes_of(taken)} == {FIRST, f"{FIRST}.part-001"}
 
 

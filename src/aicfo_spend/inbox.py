@@ -15,6 +15,7 @@ without stopping the rest, and the reasons given are this tool's words, never th
 from __future__ import annotations
 
 import base64
+import csv
 import hashlib
 import json
 import math
@@ -50,8 +51,6 @@ STATE_REFUSED = "refused"
 # The page names a drop itself, from random bytes; nothing a person typed is in a document's name.
 DROP_ID = re.compile(r"^drop-[0-9a-f]{16}$")
 PART_ID = re.compile(r"^(drop-[0-9a-f]{16})\.part-(\d{3})$")
-# The skill writes this one once the collection's access rule is proven; it isn't a drop.
-READY_ID = "ready"
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 PDF_START = b"%PDF-"
 
@@ -87,7 +86,7 @@ class Taken:
     outcomes: list[Outcome]
     batches: list[Path]
     tidied: int  # old records and leftover parts that will be deleted
-    strangers: int  # documents that aren't a drop, a part or the ready marker; left alone
+    strangers: int  # documents that aren't a drop or a part; left alone
 
 
 def take(workspace: Path, documents: Path, today: date) -> Taken:
@@ -112,10 +111,13 @@ def take(workspace: Path, documents: Path, today: date) -> Taken:
         part = PART_ID.fullmatch(name)
         if part is not None:
             parts.setdefault(part.group(1), []).append(name)
-        elif name != READY_ID and not DROP_ID.fullmatch(name):
+        elif not DROP_ID.fullmatch(name):
             strangers += 1
 
     target = workspace / DROPS_FOLDER
+    if target.resolve() in (source.resolve(), *source.resolve().parents):
+        # Clearing the folder below would delete the documents, and every drop would look broken.
+        raise InputError(f"{source} is inside {target}, which this command clears; read the collection into another folder")
     if target.exists():
         # Only what an earlier take left: its invoices, its batches and its pending file.
         shutil.rmtree(target)
@@ -165,6 +167,14 @@ def take(workspace: Path, documents: Path, today: date) -> Taken:
         except InputError as problem:
             # Something in the workspace, not in the drop, so the drop waits until that's fixed.
             outcomes.append(Outcome(drop_id, kind, STATE_WAITING, f"left waiting: {problem}"))
+        except Exception as surprise:
+            # Refusing deletes the file from the database, so a fault of this tool's own leaves the
+            # drop where it is. Only the fault's kind is named: its message may quote the file.
+            outcomes.append(Outcome(
+                drop_id, kind, STATE_WAITING,
+                f"left waiting: the tool hit a problem of its own ({type(surprise).__name__}) and didn't take it. "
+                "Report this at github.com/aircfo/aicfo-spend-analysis/issues",
+            ))
         else:
             outcomes.append(Outcome(drop_id, kind, STATE_TAKEN, said))
             writes += _finished(drop_id, present, {"state": STATE_TAKEN, "done_on": today.isoformat()})
@@ -182,7 +192,7 @@ def take(workspace: Path, documents: Path, today: date) -> Taken:
                 tidied += 1
 
     drops = {outcome.drop_id: {"kind": outcome.kind, "state": outcome.state} for outcome in outcomes}
-    batches = _write_pending(target, {"today": today.isoformat(), "drops": drops, "writes": writes})
+    batches =_write_pending(target, {"today": today.isoformat(), "drops": drops, "writes": writes})
     return Taken(outcomes, batches, tidied, strangers)
 
 
@@ -319,7 +329,7 @@ def _save_export(workspace: Path, index: dict[str, object], content: bytes, toda
             return f"the same export for {start} to {end} is already saved, so it wasn't saved twice"
     try:
         path = save_raw(workspace, CLAUDE_SPEND_EXPORT, start, end, content, saved_at=saved_at)
-    except InputError:
+    except (InputError, csv.Error):
         # save_raw's own message can quote the file, and a dropped file's words go no further than this.
         raise _Refused(
             "isn't a claude.ai spend report this tool can read: a column is missing or a spend isn't a number. "
@@ -413,7 +423,8 @@ def _read_document(path: Path) -> dict[str, object]:
     unreadable = _Refused("has a record that can't be read; drop the file again")
     try:
         document: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+    except (OSError, ValueError, RecursionError):
+        # ValueError covers text that isn't JSON or UTF-8, and a number too long to read.
         raise unreadable from None
     if not isinstance(document, dict):
         raise unreadable

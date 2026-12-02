@@ -347,7 +347,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
           <button class="link-button" type="button" data-go="spend">Everyone on Spend →</button>
         </div>
       </section>
-      <section class="panel" id="drop-panel" aria-labelledby="drop-heading" hidden>
+      <section class="panel" id="drop-panel" aria-labelledby="drop-heading" data-ready="__DROP_OFFS__" hidden>
         <div class="panel-head">
           <h2 id="drop-heading">Files for the Next Refresh</h2>
           <span class="aside">Only people who can edit this page see this</span>
@@ -1775,7 +1775,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     }
   }
 
-  // A file's kind, and why it can't be dropped, in words for the person who dropped it; null when it can.
+  // A file's kind, and why it can't be dropped, in words that follow its name; null when it can.
   function problemWith(file) {
     const name = file.name.toLowerCase();
     const kind = name.endsWith(".csv") ? "export" : name.endsWith(".pdf") ? "invoice" : null;
@@ -1804,14 +1804,14 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     return pieces.join("");
   }
 
+  // Resolves to null once the file is stored, else to the problem as a sentence.
   async function storeFile(file) {
     const [kind, problem] = problemWith(file);
-    if (problem) { say(file.name + " " + problem, true); return false; }
-    if (!window.crypto || !window.crypto.subtle) { say("This browser can't fingerprint a file, so it wasn't stored. Try another browser.", true); return false; }
+    if (problem) return file.name + " " + problem;
+    if (!window.crypto || !window.crypto.subtle) return "This browser can't fingerprint a file, so " + file.name + " wasn't stored. Try another browser.";
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (kind === "invoice" && String.fromCharCode.apply(null, bytes.subarray(0, 5)) !== "%PDF-") {
-      say(file.name + " isn't a PDF inside. Save the invoice as a PDF and drop that.", true);
-      return false;
+      return file.name + " isn't a PDF inside. Save the invoice as a PDF and drop that.";
     }
     const sha256 = hex(new Uint8Array(await window.crypto.subtle.digest("SHA-256", bytes)));
     const text = base64Of(bytes);
@@ -1835,10 +1835,9 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       for (let number = 1; number <= written; number += 1) {
         await store.doc(DROP_COLLECTION + "/" + partId(id, number)).delete().catch(() => {});
       }
-      say(file.name + ": " + failure(error), true);
-      return false;
+      return file.name + ": " + failure(error);
     }
-    return true;
+    return null;
   }
 
   async function storeFiles(files) {
@@ -1846,17 +1845,14 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     busy = true;
     choose.disabled = true;
     let stored = 0;
-    let failed = false;
-    try {
-      for (const file of files) {
-        if (await storeFile(file)) stored += 1; else failed = true;
-      }
-    } catch (error) {
-      failed = true;
-      say("Not stored. Try again.", true);
+    const problems = [];
+    for (const file of files) {
+      // Each file's problem is kept, so one that fails early isn't lost behind one stored later.
+      const problem = await storeFile(file).catch(() => file.name + ": Not stored. Try again.");
+      if (problem) problems.push(problem); else stored += 1;
     }
-    // A failure's own words stay up; otherwise say what went in.
-    if (!failed) say(stored === 1 ? "Stored. The next refresh takes it." : "Stored " + stored + " files. The next refresh takes them.");
+    const went = stored === 0 ? "" : stored === 1 ? "Stored 1 file. The next refresh takes it." : "Stored " + stored + " files. The next refresh takes them.";
+    say([...problems, went].filter(Boolean).join(" "), problems.length > 0);
     busy = false;
     choose.disabled = false;
     input.value = "";
@@ -1872,19 +1868,11 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     storeFiles([...(event.dataTransfer ? event.dataTransfer.files : [])]);
   });
 
-  async function open() {
-    message("Loading the files…");
-    let ready;
-    try {
-      // Claude writes this once it has proven that only editors can read the collection. Until
-      // then nothing may be stored: without that rule, every viewer could read a dropped file.
-      ready = await store.doc(DROP_COLLECTION + "/ready").get();
-    } catch (error) {
-      message("The files didn't load.", open);
-      return;
-    }
-    const data = ready.exists ? ready.data() : null;
-    if (!data || data.ready !== true) {
+  function open() {
+    // The page is built with this switch on only once Claude has proven that just editors can
+    // read the collection; without that rule every viewer could read a dropped file. It's part
+    // of the published page, not the database, so only someone who can edit the page can flip it.
+    if (panel.dataset.ready !== "yes") {
       message("Dropping files isn't set up for this page yet. Ask Claude to “set up drop-offs on the AI spend page”.");
       return;
     }
