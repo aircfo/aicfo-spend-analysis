@@ -590,7 +590,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
       <section class="panel" aria-labelledby="least-heading" id="least-panel" hidden>
         <div class="panel-head"><h2 id="least-heading">Seat Use by Person</h2><span class="aside">Least used first</span></div>
-        <div class="table-wrap"><table id="least-table"></table></div>
+        <div class="table-wrap" id="least-wrap"><table id="least-table"></table></div>
         <p class="aside" id="least-foot"></p>
       </section>
 
@@ -634,7 +634,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       <p class="lead">Settings are for editors. Viewers don't see this page or its link.</p>
       <section class="kpis" id="settings-kpis" aria-label="The last refresh"></section>
 
-      <section class="panel" aria-labelledby="settings-setup-heading">
+      <section class="panel" id="settings-setup" aria-labelledby="settings-setup-heading">
         <div class="panel-head"><h2 id="settings-setup-heading">Setup</h2><span class="aside" id="settings-setup-count"></span></div>
         <ul class="setup-list" id="settings-setup-list"></ul>
         <p class="aside">To start or redo a step, ask Claude to continue setup.</p>
@@ -786,6 +786,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // only once the page knows the viewer can edit it; until then its link shows the Overview.
   const tabs = TAB_IDS.map((id) => byId("tab-" + id));
   const openTabs = () => tabs.filter((tab) => !tab.hidden);
+  const redraws = [];
   function showTab(id) {
     const target = openTabs().find((tab) => tab.getAttribute("aria-controls") === id) || tabs[0];
     tabs.forEach((tab) => {
@@ -795,7 +796,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       byId(tab.getAttribute("aria-controls")).hidden = !selected;
     });
     // A chart measures its box, which has no width while its tab is hidden.
-    window.dispatchEvent(new Event("resize"));
+    redraws.forEach((redraw) => redraw());
   }
   tabs.forEach((tab) => tab.addEventListener("click", () => { location.hash = tab.getAttribute("aria-controls"); showTab(tab.getAttribute("aria-controls")); }));
   byId("tabs").addEventListener("keydown", (event) => {
@@ -1182,6 +1183,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       chart.replaceChildren(svg, tip);
     }
     drawChart();
+    redraws.push(drawChart);
     window.addEventListener("resize", drawChart);
     if (window.ResizeObserver) new ResizeObserver(drawChart).observe(chart);
     // The same days as a table, for anyone who can't hover.
@@ -1520,7 +1522,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     foot.textContent = (least.more > 0 ? "The " + leastRows.length + " least-used of " : "") + plural(least.seat_holders, "seat holder", "seat holders") + ". Wrong seat shown? An editor can correct it in Settings.";
   } else if (people && list(least.needs).length) {
     byId("least-panel").hidden = false;
-    byId("least-table").parentElement.replaceChildren(make("p", "empty", NOT_SET_UP + ". " + needsWords(least.needs)));
+    byId("least-wrap").replaceChildren(make("p", "empty", NOT_SET_UP + ". " + needsWords(least.needs)));
   }
 
   if (made.length) {
@@ -1583,7 +1585,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   Object.entries(part(checks.through_by_source)).slice(0, 3).forEach(([source, through]) => kpi(settingsKpis, words(source), through ? "Through " + dayName(through) : "Nothing saved yet", ""));
   settingsKpis.className = "kpis" + (settingsKpis.children.length === 3 ? " three" : settingsKpis.children.length === 2 ? " two-up" : "");
   if (stages.length) setupList(byId("settings-setup-list"), byId("settings-setup-count"));
-  else byId("settings-setup-list").closest("section").hidden = true;
+  else byId("settings-setup").hidden = true;
 
   // ---- Data checks: one line, with the list for anyone who opens it ----
   const toFix = list(checks.to_fix);
