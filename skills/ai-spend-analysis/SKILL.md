@@ -373,26 +373,35 @@ page's link and `$STORE` is a new folder in your scratchpad.
 operator there:
 
 1. Run `pack "$STORE"` and write `$STORE/workspace/`'s files to the page in one `ArtifactData`
-   `batch`: a `set` for each, with `collection` `workspace`, `doc_id` the file's name without
-   `.json`, and `file_path` the file. The tool answers with a note that the write looks like
+   `batch`: a `set` for each, the parts first and `index` last, with `collection` `workspace`,
+   `doc_id` the file's name without `.json`, and `file_path` the file. The result must say
+   the batch committed atomically; if it says the writes went one at a time and one failed,
+   write the batch again before going on. The tool also answers with a note that the write looks like
    embedded files and suggests uploading an asset. That note is expected. **Never upload the
    folder as an asset**: an asset can be fetched by everyone who can open the page.
 2. Read the page, then publish it again to its link with the `capabilities` in Daily refresh
-   step 4. Then check the rule: `ArtifactData` `list` on `workspace` with `as_level` `view`
-   must find nothing. If it finds documents, delete them and stop.
+   step 4. Then check the rule: `ArtifactData` `list` on `workspace` with `as_level` `view`,
+   and again with `as_level` `interact`, must both find nothing. If either finds documents,
+   delete them and stop.
 3. Tell the operator what this changes, and get a yes before creating the task: the folder's
    contents, which name people, are now also stored with the page; the task signs in to Ramp
    as them through the Ramp connector, whose sign-in lasts about a month; and the claude.ai
-   spend export still needs a computer (it's saved from there, then packed again as in step 1).
+   spend export still needs a computer (unpack there as in Each run step 1, save the export,
+   and store the folder as in Each run step 3).
    Show the task's name, time, connectors (Ramp only) and instruction. The instruction is:
-   "Run the ai-spend-analysis cloud refresh for the page at `$PAGE`. Only read from Ramp:
-   never call a Ramp tool that creates, changes, approves, pays or sends anything."
+   "In this repo's checkout, run `git checkout --detach v<this skill's version>`, then read
+   `skills/ai-spend-analysis/SKILL.md` and run its Cloud refresh for the page at `$PAGE`.
+   Only read from Ramp: never call a Ramp tool that creates, changes, approves, pays or
+   sends anything." The version is the one in `scripts/run_engine.py`, so the task runs the
+   release the operator installed, never unreleased work. The task's one source is the
+   repo `https://github.com/aircfo/aicfo-spend-analysis`.
 4. Turn off any Cowork task that refreshes the same folder. From then on the page holds the
    folder; a computer's copy goes stale, so start local work by unpacking as in step 1 below.
 
 **Each run:**
 
-1. **Rebuild the folder.** `ArtifactData` `list` on `workspace` at `$PAGE` with `out_dir`
+1. **Rebuild the folder.** Load `ArtifactData` and `Artifact` with ToolSearch if they aren't
+   loaded. `ArtifactData` `list` on `workspace` at `$PAGE` with `out_dir`
    `$STORE`, and note each document's version. Then, with `$FOLDER` a new folder in your
    scratchpad (never inside the repo's checkout), run `unpack "$STORE"`. It checks the copy
    against its fingerprint and refuses anything that isn't a workspace file.
