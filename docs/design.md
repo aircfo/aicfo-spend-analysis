@@ -233,6 +233,8 @@ The tool uses only what comes with Python 3.10 or later, with no add-on packages
 - **Daily refresh:** a Cowork scheduled task runs the skill in the company's folder. A task that needs local files runs only on the computer, so it needs the computer on.
 - **People and Macs:** `uv tool install git+https://github.com/aircfo/aicfo-spend-analysis@vX.Y.Z`.
 
+**The demo** is Acme, a made-up company of about forty people. `demo/acme.py` writes the inputs an operator would (settings, the seat roster, bills, and one download a day from Ramp and claude.ai for June to November 2026) and runs the engine's own steps over them in the order the months happened, so no number on the demo page is written by hand. Its dates and its seed are fixed, so it builds the same dashboard every time and a release can rebuild it. Its story gives every part of the page something to show: a launch that puts November over plan, a one-day spike, a deleted key and a rotated one, an unowned key, seats to upgrade, downgrade, reclaim and check in on, and three recommendations already carried out. It lives outside `src/`, so it isn't in the wheel, and a test fails if a section of its dashboard comes out empty.
+
 **The skill's job** is to set up a company's folder, save the Ramp data and spend export into `raw/`, run the tool, and show the results and drafts. It runs the tool it shipped with, and runs no other.
 
 ## Milestones

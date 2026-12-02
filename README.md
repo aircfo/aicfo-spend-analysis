@@ -65,6 +65,13 @@ uv run pytest && uv run mypy
 
 See [CLAUDE.md](CLAUDE.md) for the rules every change follows, and [docs/adding-a-vendor.md](docs/adding-a-vendor.md) to add a vendor (usually no code).
 
+To see the tool on made-up data, build Acme, the company behind the demo dashboard. The folder has to be outside this repo:
+
+```
+uv run python -m demo.acme ~/acme-demo
+python3 skills/ai-spend-analysis/scripts/build_dashboard_page.py ~/acme-demo
+```
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

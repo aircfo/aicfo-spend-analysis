@@ -35,7 +35,7 @@ testpaths = ["tests"]
 python_version = "3.10"
 strict = true
 disallow_any_explicit = true
-files = ["src", "tests", "skills/ai-spend-analysis/scripts"]
+files = ["src", "tests", "skills/ai-spend-analysis/scripts", "demo"]
 # The skill's scripts run as plain files, so their tests import them by file name.
 mypy_path = "skills/ai-spend-analysis/scripts"
 
