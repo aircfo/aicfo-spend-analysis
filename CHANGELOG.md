@@ -6,6 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Added
 
+- `pack` and `unpack` carry a workspace to and from the dashboard page's database: `pack` writes the settings, roster, bills, recommendations, frozen plans and saved downloads as one compressed copy cut into a few documents, and `unpack` rebuilds the folder from them byte for byte, so a scheduled cloud refresh needs no computer to hold the files. Months older than the one before the month being refreshed keep only the downloads a whole-month report reads.
 - `demo/acme.py` builds Acme, a made-up company's six months of AI spend, by running made-up downloads through the engine. The public demo dashboard is made from it.
 
 ## [0.3.3] — 2026-10-29

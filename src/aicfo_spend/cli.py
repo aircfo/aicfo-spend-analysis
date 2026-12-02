@@ -18,7 +18,7 @@ from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend, summarize_other_ai_spend
 from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
 from aicfo_spend.raw_store import SOURCES, save_raw
-from aicfo_spend import recommendations
+from aicfo_spend import page_store, recommendations
 from aicfo_spend.report import build_month, describe_change, summarize
 from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings, load_settings
 from aicfo_spend.spend_table import write_spend_csv
@@ -38,6 +38,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "dashboard": _run_dashboard,
         "recommend": _run_recommend,
         "decide": _run_decide,
+        "pack": _run_pack,
+        "unpack": _run_unpack,
     }
     try:
         return commands[args.command](args)
@@ -123,6 +125,14 @@ def _parser() -> argparse.ArgumentParser:
     decide.add_argument("status", choices=(recommendations.DONE, recommendations.DECLINED))
     decide.add_argument("--on", help="the day it was done or declined (defaults to today)")
     decide.add_argument("--note", default="", help="what was done, in a few words")
+
+    pack = commands.add_parser("pack", help="write the workspace as a few documents for the dashboard page's database")
+    pack.add_argument("folder", help="the workspace folder")
+    pack.add_argument("out", help="where to write the documents")
+
+    unpack = commands.add_parser("unpack", help="rebuild a workspace from the documents pack wrote")
+    unpack.add_argument("documents", help="the folder the documents were read into")
+    unpack.add_argument("folder", help="a new or empty folder to rebuild the workspace in")
     return parser
 
 
@@ -296,4 +306,20 @@ def _run_decide(args: argparse.Namespace) -> int:
     ledger = recommendations.decide(recommendations.read_ledger(workspace), args.id, args.status, on, args.note)
     recommendations.write_ledger(workspace, ledger)
     print(f"Marked {args.id.upper()} {args.status} on {on}")
+    return 0
+
+
+def _run_pack(args: argparse.Namespace) -> int:
+    packed = page_store.pack(Path(args.folder), Path(args.out), date.today())
+    print(f"Packed {packed.files} files into {len(packed.documents)} documents:")
+    for document in packed.documents:
+        print(f"  {document}")
+    if packed.left_out:
+        print(f"Left out {packed.left_out} downloads from older months that a whole-month report doesn't read.")
+    return 0
+
+
+def _run_unpack(args: argparse.Namespace) -> int:
+    written = page_store.unpack(Path(args.documents), Path(args.folder))
+    print(f"Rebuilt {Path(args.folder).expanduser()} from {written} files")
     return 0
