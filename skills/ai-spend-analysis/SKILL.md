@@ -387,8 +387,8 @@ operator there:
    write looks like embedded files and suggests uploading an asset. That note is expected.
    **Never upload the folder as an asset**: an asset can be fetched by everyone who can open
    the page.
-3. **Prove the stored copy rebuilds.** Do Each run step 1 into a second scratch folder and
-   run `report` for the latest month there; it must print the same totals as in `$FOLDER`.
+3. **Prove the stored copy rebuilds.** Do Each run step 1 with a new, empty `out_dir` (not
+   `$STORE`, which holds what you just packed) into a second scratch folder, and run `report` for the latest month there; it must print the same totals as in `$FOLDER`.
    Keep the computer's folder until the first cloud run has worked.
 4. Tell the operator what this changes, and get a yes before creating the task: the folder's
    contents, which name people, are now also stored with the page; the task signs in to Ramp
@@ -420,6 +420,10 @@ operator there:
 3. **Store the folder.** Run `pack "$STORE-new"` and write its files in one `batch` as in the
    move's step 2, each with `if_version` set to the version noted in step 1 (none for a
    document that wasn't there). The result must say the batch committed atomically.
+   - **First check the rule still holds:** `list` on `workspace` with `as_level` `interact`
+     must find nothing. If it finds the copy, a republish dropped the rule: don't store,
+     and go to step 5 with "the stored folder is readable by viewers; publish the page again
+     with its capabilities" as the problem.
    - **`pack` refuses** (the folder has outgrown one write): leave the stored copy as it is
      and go to step 5 with what `pack` said as the problem.
    - **The batch is refused because a version moved:** someone else refreshed meanwhile.
@@ -435,8 +439,9 @@ operator there:
 6. **Finish with the summary** as in Daily refresh step 6, as your last message. Files on
    this machine are gone when the run ends, so don't write `summary.txt`.
 
-**If a write lands in part** (the result doesn't say atomically, or names a failed write),
-the stored copy may not rebuild. The good copy is still in `$FOLDER` on this machine, so fix
+**If a write lands in part** (the result says some writes were applied and another failed),
+the stored copy may not rebuild. A batch refused because a version moved is not this: it wrote
+nothing, and is never written again, because that would erase someone else's refresh. The good copy is still in `$FOLDER` on this machine, so fix
 it before the run ends: `list` `workspace` again for the versions now there, and write the
 same batch again with those. Repeat until one batch lands whole, then check it as in the
 move's step 3. If it can't be made whole, say so first in the status and the summary.

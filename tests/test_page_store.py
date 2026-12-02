@@ -356,3 +356,39 @@ def test_refuses_a_copy_whose_file_count_differs_from_its_index(acme: Path, tmp_
 
     with pytest.raises(InputError, match="its index says"):
         unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+
+def test_refuses_a_file_that_claims_to_be_far_bigger_than_its_bytes(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    plain = io.BytesIO()
+    with tarfile.open(fileobj=plain, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        settings = tarfile.TarInfo("aicfo-spend.json")
+        settings.size = 2
+        tar.addfile(settings, io.BytesIO(b"{}"))
+        sparse = tarfile.TarInfo("people.csv")
+        sparse.size = 0
+        sparse.pax_headers = {"GNU.sparse.size": str(400 * 1024 * 1024), "GNU.sparse.map": "0,0"}
+        tar.addfile(sparse, io.BytesIO(b""))
+    repack(tmp_path / "documents", gzip.compress(plain.getvalue()))
+
+    with pytest.raises(InputError, match="doesn't belong in one|far more than a workspace holds"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert not (tmp_path / "rebuilt").exists()
+
+
+def test_says_plainly_when_a_document_is_nested_absurdly_deep(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    (tmp_path / "documents" / COLLECTION / "index.json").write_text("[" * 100_000, encoding="utf-8")
+
+    with pytest.raises(InputError, match="isn't a JSON document"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+
+def test_refuses_to_pack_more_than_unpack_would_accept(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("aicfo_spend.page_store.MOST_UNPACKED_BYTES", 1000)
+
+    with pytest.raises(InputError, match="Nothing was written"):
+        pack(acme, tmp_path / "documents", TODAY)
+
+    assert not (tmp_path / "documents" / COLLECTION / "index.json").exists()

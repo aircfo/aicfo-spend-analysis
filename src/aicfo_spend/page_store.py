@@ -8,7 +8,7 @@ and out of the database never reads a download, so nothing in one can be retyped
 Only what can't be worked out again is packed: the settings, the roster and its defaults,
 the bills, the recommendations, the page's link, each month's frozen plan and the saved
 downloads. Old months keep only the downloads a whole-month report reads, which keeps the
-copy small enough to replace in one database write, so a failed write never leaves half a copy.
+copy small enough to replace in one database write.
 """
 
 from __future__ import annotations
@@ -188,11 +188,16 @@ def _checked_files(archive: bytes) -> dict[str, bytes]:
     if len(plain) > MOST_UNPACKED_BYTES:
         raise InputError("the packed workspace unpacks to far more than a workspace holds, so it wasn't unpacked")
     files: dict[str, bytes] = {}
+    claimed = 0
     try:
         with tarfile.open(fileobj=io.BytesIO(plain), mode="r:") as tar:
             for member in tar.getmembers():
-                if not member.isfile() or not _is_packable(member.name) or member.name in files:
+                # A sparse file can claim any size in a few bytes, and pack never writes one.
+                if not member.isfile() or member.sparse is not None or not _is_packable(member.name) or member.name in files:
                     raise InputError(f"the packed workspace holds something that doesn't belong in one: {member.name!r}")
+                claimed += member.size
+                if claimed > MOST_UNPACKED_BYTES:
+                    raise InputError("the packed workspace unpacks to far more than a workspace holds, so it wasn't unpacked")
                 reader = tar.extractfile(member)
                 if reader is None:
                     raise InputError(f"the packed workspace's {member.name} can't be read")
@@ -263,6 +268,11 @@ def _archive(workspace: Path, names: list[str]) -> bytes:
             member.size = len(content)
             member.mode = 0o644
             tar.addfile(member, io.BytesIO(content))
+    if len(plain.getvalue()) > MOST_UNPACKED_BYTES:
+        raise InputError(
+            f"{workspace} holds more than {MOST_UNPACKED_BYTES // (1024 * 1024)} MB of downloads to pack, far more than "
+            "a workspace should. Nothing was written. Look in its raw folder for a file that doesn't belong."
+        )
     return gzip.compress(plain.getvalue(), mtime=0)
 
 
@@ -287,7 +297,7 @@ def _read_document(path: Path) -> dict[str, object]:
         raise InputError(f"{path} is missing; read the whole `{COLLECTION}` collection from the database and unpack again")
     try:
         document: object = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
         raise InputError(f"{path} isn't a JSON document; read the workspace from the database again") from None
     if not isinstance(document, dict):
         raise InputError(f"{path} isn't a JSON document; read the workspace from the database again")
