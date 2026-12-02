@@ -194,7 +194,7 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .tbar.left-out, .tkey .k-left-out { background: repeating-linear-gradient(135deg, var(--bar) 0 3px, transparent 3px 6px); }
 .ttick { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
 .dval { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
-.dval.over { color: var(--over); } .dval.under { color: var(--under); } .dval.flat { color: var(--muted); font-weight: 400; }
+.dval.over { color: var(--over); } .dval.under { color: var(--under); } .dval.flat { color: var(--muted); font-weight: 400; white-space: normal; }
 .dval .pct { font-weight: 400; }
 .trow.total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 9px; font-weight: 600; }
 .tkey { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; }
@@ -1161,7 +1161,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       // On a phone the end figures sit above the chart, so the plot keeps the full width.
       ends.hidden = !narrow;
       const box = { left: 46, right: narrow ? 10 : 110, top: 22, bottom: 28 };
-      const low = Math.min(points[0].total, line ? line.starts_at_cents : points[0].total);
+      // A start a few cents under zero is rounding, and mustn't add a "−$100" line to the scale.
+      const lowest = Math.min(points[0].total, line ? line.starts_at_cents : points[0].total);
+      const low = lowest < 0 && lowest > -100 ? 0 : lowest;
       const high = Math.max(onPace, lastPoint.total, line ? line.ends_at_cents : 0, low + 100);
       const step = [1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000, 2500000, 5000000, 10000000, 25000000, 100000000]
         .find((size) => (high - low) / size <= 4) || 1000000000;
