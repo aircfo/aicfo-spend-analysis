@@ -418,6 +418,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
           <h2 id="daily-heading">Spend vs. Forecast, Day by Day</h2>
           <span class="aside" id="daily-note"></span>
         </div>
+        <p class="aside" id="daily-why" hidden></p>
         <div class="ends" id="ends" hidden></div>
         <div class="chart" id="chart"></div>
         <details class="as-table">
@@ -497,7 +498,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     <section class="tabpanel" role="tabpanel" id="forecast" aria-labelledby="tab-forecast" hidden>
       <p class="empty" id="forecast-nothing" hidden></p>
       <div class="stack" id="forecast-body">
-      <p class="empty" id="forecast-unready" hidden>No forecast for the months ahead yet. It's made from whole months of saved spend, and the next refresh makes it once there is one.</p>
+      <p class="empty" id="forecast-unready" hidden>No forecast yet for the months ahead. The next refresh makes one once there is spend saved to make it from.</p>
       <section class="kpis" id="forecast-kpis" aria-label="The months ahead in four numbers"></section>
 
       <section class="panel" aria-labelledby="months-heading">
@@ -1141,7 +1142,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     const onPace = headline.on_pace_for_cents;
     byId("daily-heading").textContent = line ? "Spend vs. Forecast, Day by Day" : "Spend, Day by Day";
     byId("daily-note").textContent = "Through " + dayName(lastPoint.iso)
-      + (!line && forecastPartial ? " · the forecast is" + forecastFor + ", so it isn't drawn against the whole month" : "");
+      + (!line && forecastPartial ? " · no forecast line: the forecast is" + forecastFor : "");
+    // Why there is no forecast line, in the engine's words.
+    const leftOutWhy = !line && forecastPartial ? words(savedForecast.not_covered_text) : "";
+    byId("daily-why").hidden = !leftOutWhy;
+    byId("daily-why").textContent = leftOutWhy;
     const ends = byId("ends");
     ends.append(make("b", "", money(onPace)), " on pace" + (line ? " · " + money(line.ends_at_cents) + " forecast" : ""));
     const chart = byId("chart");
@@ -1533,9 +1538,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   } else {
     kpi(savingsKpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
       + " · " + money(savings.yearly_cents) + " a year", "save");
-    if (savingsNeeds.length) {
+    // A saving can be real before the rules can judge seats, such as seats nobody is assigned to.
+    if (notReady || savingsNeeds.length) {
       byId("savings-needs").hidden = false;
-      byId("savings-needs").textContent = "More may show once setup is finished. " + needsWords(savingsNeeds);
+      byId("savings-needs").textContent = notReady || "More may show once setup is finished. " + needsWords(savingsNeeds);
     }
   }
   kpi(savingsKpis, "Saved so far", made.length ? money(savings.saved_cents) : DASH, made.length ? "by " + plural(made.length, "change", "changes") + " already made" : "No changes marked done yet", made.length ? "save" : "");

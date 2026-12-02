@@ -219,7 +219,8 @@ def test_part_way_compares_only_what_the_forecast_covers_and_says_what_it_leaves
     assert "Extra usage$89not in the forecast" in shown["mix"]
     # No forecast line against the whole month, and no mark on the month's bar.
     assert shown["daily-heading"] == "Spend, Day by Day"
-    assert shown["daily-note"].endswith("the forecast is for API only, so it isn't drawn against the whole month")
+    assert shown["daily-note"].endswith("no forecast line: the forecast is for API only")
+    assert shown["daily-why"] == part(data, "headline", "forecast", "not_covered_text")
     assert "October | $399 | — | on pace · $270 so far · forecast is for API only" in shown["months-table"]
     assert "October's forecast is for API only ($300), so it has no mark against the whole month." in shown["months-foot"]
     assert shown["tick-made"] == "Tick: the forecast made Sep 30, for API only"
