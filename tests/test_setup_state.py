@@ -283,7 +283,7 @@ def test_finishing_a_stage_mid_month_makes_the_plan_again_so_it_isnt_over_pace(t
     # Against the plan Ramp alone made, the same month would have read as 74% over.
     assert sum(later.projected.values(), Decimal(0)) > first.plan.total * Decimal("1.25")
     assert (
-        "the plan was made again on 2026-10-24, once setup added Claude usage export and Seat prices and Teams and seats, "
+        "this month's forecast was made again on 2026-10-24, once setup added Claude usage export and Seat prices and Teams and seats, "
         "so finishing setup doesn't read as overspending"
     ) in later.notes
 
@@ -303,7 +303,7 @@ def test_a_plan_that_cant_be_made_again_yet_is_set_aside_rather_than_left_to_ale
     assert waiting.plan is None
     assert not any(alert.startswith("Over pace") for alert in waiting.alerts)
     assert (
-        "the plan is set aside: setup added Claude usage export after it was saved, and it can't be made again until "
+        "this month's forecast is set aside: setup added Claude usage export after it was saved, and it can't be made again until "
         "a complete month of extra usage from before 2026-09-30 is saved, so over pace isn't checked"
     ) in waiting.notes
     assert caught_up.plan is not None and caught_up.plan.total == Decimal("680.00")

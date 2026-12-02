@@ -77,15 +77,16 @@ def test_rejects_an_other_ai_vendors_setting_with_a_message_that_says_what_to_fi
         parse_settings(raw)
 
 
-def test_report_lists_other_ai_vendors_apart_from_the_totals(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_report_counts_other_ai_vendors_as_company_wide_tools_in_the_total(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = new_workspace(tmp_path)
     tracking(folder, "Cursor")
     save_september(folder)
 
     main(["report", str(folder), "2026-09"])
 
-    assert ("Other AI vendors paid through Ramp, through 2026-09-28 (not in the teams, totals or forecast above):\n"
-            "  Cursor: $480.00\n  Total: $480.00") in capsys.readouterr().out
+    assert ("Company-wide tools: other AI vendors paid through Ramp, through 2026-09-28 (on no team; counted in the total below):\n"
+            "  Cursor: $480.00\n  Company-wide tools: $480.00\n"
+            "  All AI spend, the teams above and company-wide tools: $555.00") in capsys.readouterr().out
 
 
 def test_the_dashboard_shows_other_ai_vendors_in_the_team_view(tmp_path: Path) -> None:

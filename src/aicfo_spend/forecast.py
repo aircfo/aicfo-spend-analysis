@@ -21,6 +21,7 @@ from pathlib import Path
 
 from aicfo_spend.assign import REASON_NOT_TIED_TO_A_KEY, seat_rows
 from aicfo_spend.months import Month
+from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, tools_forecast
 from aicfo_spend.report import (
     PRODUCT_HEADINGS,
     ZERO,
@@ -62,6 +63,13 @@ class Forecast:
     # For each usage product whose newest month is this month so far, scaled to a whole month:
     # the last day that month's downloads reach.
     run_rate: dict[str, date] = field(default_factory=dict)
+    # What each company-wide tool is forecast to cost; a vendor with nothing saved to go on is absent.
+    other_tools: dict[str, Decimal] = field(default_factory=dict)
+
+    @property
+    def total(self) -> Decimal:
+        """Every team and the company-wide tools."""
+        return sum((total(amounts) for amounts in self.by_team.values()), ZERO) + sum(self.other_tools.values(), ZERO)
 
 
 def known_change_note(team: str, change: KnownChange, with_note: bool = True) -> str:
@@ -128,13 +136,18 @@ def forecast_after(workspace: Path, settings: Settings, as_of: date) -> Forecast
                for team, amounts in by_team.items()}
     return Forecast(target, as_of, rounded, history, notes, applied, {
         product: through for product, through in run_rate.items() if current in history[product]
-    })
+    }, tools_forecast(workspace, settings, as_of))
 
 
 def describe_forecast(forecast: Forecast) -> str:
     lines = [f"Forecast for {forecast.month.label}, as of {forecast.as_of}", ""]
     lines += breakdown("Team", team_order(forecast.by_team), forecast.by_team, with_total=True)
+    if forecast.other_tools:
+        tools = sum(forecast.other_tools.values(), ZERO)
+        lines += ["", f"{COMPANY_WIDE_TOOLS}: {dollars(tools)}", f"Forecast with them: {dollars(forecast.total)}"]
     lines += ["", f"Seats: today's people.csv and seat prices for {forecast.month.label}."]
+    if forecast.other_tools:
+        lines.append(f"{COMPANY_WIDE_TOOLS}: what each was paid in the last whole month saved, or this month so far if that's more.")
     for product in USAGE_PRODUCTS:
         months = forecast.history[product]
         if months:

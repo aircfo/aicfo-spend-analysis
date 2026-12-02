@@ -1,11 +1,15 @@
 """Where this month is heading: spend so far, the month-end projection, and the two alerts.
 
 This month = seats + usage so far + the last 14 days' average daily usage × days left, plus
-any API spend no current key carries, counted as it stands and not projected.
-It's compared with the month's plan: the forecast for it made as of the last day of the
-month before, saved the first time the month's pace is checked so it never moves. The one
-exception is setup: a plan saved before a later setup stage was done is made again once,
-since spend the plan never knew about would otherwise read as overspending.
+any API spend no current key carries, counted as it stands and not projected, plus the
+company-wide tools, which follow their own rule.
+It's compared with the month's forecast: the one made as of the last day of the month
+before, saved the first time the month's pace is checked so it never moves. The one
+exception is setup: a forecast saved before a later setup stage was done is made again once,
+since spend it never knew about would otherwise read as overspending.
+
+People are told about "the forecast", never "the plan". The saved file is still plan.json
+and the class is still Plan, because pages and folders already out there use those names.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from aicfo_spend.daily import SOURCE_OF, DailySeries, daily_usage
 from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import USAGE_PRODUCTS, forecast_after
 from aicfo_spend.months import Month
+from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, ToolsPace, tools_forecast, tools_pace
 from aicfo_spend.raw_store import saved_files
 from aicfo_spend.report import ZERO, MonthSpend, aligned, build_month, dollars, month_directory, total, untied_so_far
 from aicfo_spend.settings import AlertThresholds, Settings
@@ -54,6 +59,19 @@ class Plan:
     stages: tuple[str, ...] | None = None
     # The stages whose setup, later in the month, had the plan made again.
     made_again_for: tuple[str, ...] = ()
+    # What each company-wide tool was forecast to cost. None for a plan saved before plans kept
+    # it, which gets it from Ramp's spend by vendor for the month before, read again.
+    other_tools: dict[str, Decimal] | None = None
+
+
+@dataclass(frozen=True)
+class Spike:
+    team: str
+    first_day: date
+    last_day: date
+    # The biggest day in the run, and the usual day it's measured against.
+    peak: Decimal
+    usual: Decimal
 
 
 @dataclass(frozen=True)
@@ -69,6 +87,36 @@ class Pace:
     # The whole company's spend so far and month-end projection for each product.
     so_far_by_product: dict[str, Decimal] = field(default_factory=dict)
     projected_by_product: dict[str, Decimal] = field(default_factory=dict)
+    # The same by team and product, each rounded to cents, so a page can add them either way
+    # and reach one total.
+    so_far_cells: dict[str, dict[str, Decimal]] = field(default_factory=dict)
+    projected_cells: dict[str, dict[str, Decimal]] = field(default_factory=dict)
+    # Other AI vendors paid through Ramp, on no team; None when settings name none.
+    tools: ToolsPace | None = None
+    spikes: list[Spike] = field(default_factory=list)
+    # Each day's usage across the company, for the days the downloads cover.
+    daily: dict[date, Decimal] = field(default_factory=dict)
+
+    @property
+    def total_so_far(self) -> Decimal:
+        return sum(self.so_far.values(), ZERO) + (self.tools.so_far if self.tools else ZERO)
+
+    @property
+    def total_projected(self) -> Decimal:
+        return sum(self.projected.values(), ZERO) + (self.tools.on_pace if self.tools else ZERO)
+
+    @property
+    def forecast_total(self) -> Decimal | None:
+        """The month's forecast with the company-wide tools it covered, or None without one."""
+        if self.plan is None:
+            return None
+        return self.plan.total + ((self.tools.forecast if self.tools else None) or ZERO)
+
+    @property
+    def projected_against_forecast(self) -> Decimal:
+        """On pace for everything the forecast covered: a tool with no forecast is left out, so
+        it can't read as overspending."""
+        return sum(self.projected.values(), ZERO) + (self.tools.on_pace_with_a_forecast if self.tools else ZERO)
 
 
 def pace_of(
@@ -95,11 +143,19 @@ def pace_of(
     projected: dict[str, Decimal] = defaultdict(lambda: ZERO)
     product_so_far: dict[str, Decimal] = defaultdict(lambda: ZERO)
     product_projected: dict[str, Decimal] = defaultdict(lambda: ZERO)
+    so_far_cells: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
+    projected_cells: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
+
+    def count(team: str, product: str, spent: Decimal, heading_for: Decimal) -> None:
+        so_far[team] += spent
+        projected[team] += heading_for
+        product_so_far[product] += spent
+        product_projected[product] += heading_for
+        so_far_cells[team][product] += spent
+        projected_cells[team][product] += heading_for
+
     for row in seats:
-        so_far[name_of(row.team)] += row.amount_usd
-        projected[name_of(row.team)] += row.amount_usd
-        product_so_far[PRODUCT_SEATS] += row.amount_usd
-        product_projected[PRODUCT_SEATS] += row.amount_usd
+        count(name_of(row.team), PRODUCT_SEATS, row.amount_usd, row.amount_usd)
 
     previous = month.previous_month()
     previous_directory = month_directory(workspace, previous, people_file, [])
@@ -119,33 +175,40 @@ def pace_of(
         days_left = (month.last_day - end).days
         for team in {*series.latest, *(team for day in window for team in history[day])}:
             average = sum((history[day].get(team, ZERO) for day in window), ZERO) / len(window)
-            so_far[team] += series.latest.get(team, ZERO)
-            projected[team] += series.latest.get(team, ZERO) + average * days_left
-            product_so_far[product] += series.latest.get(team, ZERO)
-            product_projected[product] += series.latest.get(team, ZERO) + average * days_left
+            count(team, product, series.latest.get(team, ZERO), series.latest.get(team, ZERO) + average * days_left)
     # Counted in full but never projected or checked for spikes: it's mostly spend on keys
     # deleted during the month, which moves out of a team's numbers rather than adding to them.
     untied, untied_notes = untied_so_far(workspace, month)
     notes.extend(untied_notes)
     if untied:
-        so_far[name_of(UNASSIGNED)] += untied
-        projected[name_of(UNASSIGNED)] += untied
-        product_so_far[PRODUCT_API] += untied
-        product_projected[PRODUCT_API] += untied
+        count(name_of(UNASSIGNED), PRODUCT_API, untied, untied)
     if len(set(through.values())) > 1:
         reached = ", ".join(f"{product} through {end}" for product, end in through.items())
         notes.append(f"the downloads reach different days ({reached}), so spikes are checked up to the earlier one")
 
-    rounded_projected = _cents(projected)
-    alerts = _spikes(this_month, last_month, through, month, settings.alerts, notes)
+    spikes = _spikes(this_month, last_month, through, month, settings.alerts, notes)
     ever_saved = [product for product, source in SOURCE_OF.items() if saved_files(workspace, source)]
     plan, plan_note = plan_for(workspace, settings, month, ever_saved, today)
     if plan_note:
         notes.append(plan_note)
+    tools_forecast_by_vendor: dict[str, Decimal] | None = None
     if plan is not None:
-        alerts += _over_pace(month, sum(rounded_projected.values(), ZERO), plan, settings.alerts)
-    return Pace(month, through, _cents(so_far), rounded_projected, plan, alerts, notes,
-                _cents(product_so_far), _cents(product_projected))
+        tools_forecast_by_vendor = (
+            plan.other_tools if plan.other_tools is not None else tools_forecast(workspace, settings, plan.made_as_of)
+        )
+    daily: dict[date, Decimal] = defaultdict(lambda: ZERO)
+    for series in this_month.values():
+        for day, by_team in series.days.items():
+            daily[day] += sum(by_team.values(), ZERO)
+    pace = Pace(
+        month, through, _cents(so_far), _cents(projected), plan, [_spike_alert(spike) for spike in spikes], notes,
+        _cents(product_so_far), _cents(product_projected),
+        {team: _cents(cells) for team, cells in so_far_cells.items()},
+        {team: _cents(cells) for team, cells in projected_cells.items()},
+        tools_pace(workspace, month, settings, tools_forecast_by_vendor), spikes, dict(sorted(daily.items())),
+    )
+    pace.alerts.extend(_over_pace(pace, settings.alerts))
+    return pace
 
 
 def plan_for(
@@ -172,34 +235,35 @@ def plan_for(
     stages = tuple(forecast_stages_done(workspace, settings))
     made_again_for: tuple[str, ...] = ()
     if path.exists():
-        saved = _read_plan(path)
+        saved = read_plan(path)
         new_stages = tuple(stage for stage in stages if saved.stages is not None and stage not in saved.stages)
         if not new_stages:
             return saved, _made_again_note(saved)
         made_again_for = (*saved.made_again_for, *new_stages)
     if month.first_day > today:
-        return None, f"no plan yet: {month.label} hasn't started, so over pace isn't checked"
+        return None, f"no forecast saved yet: {month.label} hasn't started, so over pace isn't checked"
     needed = list(needed)
     if not needed:
-        return None, "no plan yet: no usage is saved, so over pace isn't checked"
+        return None, "no forecast saved yet: no usage is saved, so over pace isn't checked"
     made_as_of = month.previous_month().last_day
     forecast = forecast_after(workspace, settings, made_as_of)
     missing = [product for product in needed if not forecast.history[product]]
     if missing and made_again_for:
         # The saved plan stays on disk, so the next check tries again once the history is there.
         return None, (
-            f"the plan is set aside: setup added {_stage_names(made_again_for)} after it was saved, and it can't be "
+            f"this month's forecast is set aside: setup added {_stage_names(made_again_for)} after it was saved, and it can't be "
             f"made again until a complete month of {' or '.join(missing)} from before {made_as_of} is saved, "
             "so over pace isn't checked"
         )
     if missing:
         return None, (
-            f"no plan yet: no complete month of {' or '.join(missing)} is saved before {made_as_of}, "
+            f"no forecast saved yet: no complete month of {' or '.join(missing)} is saved before {made_as_of}, "
             "so over pace isn't checked"
         )
     by_team = {team: total(amounts) for team, amounts in forecast.by_team.items()}
     by_product = {product: sum((amounts[product] for amounts in forecast.by_team.values()), ZERO) for product in PRODUCTS}
-    plan = Plan(sum(by_team.values(), ZERO), made_as_of, today, by_product, by_team, stages, made_again_for)
+    other_tools = forecast.other_tools
+    plan = Plan(sum(by_team.values(), ZERO), made_as_of, today, by_product, by_team, stages, made_again_for, other_tools)
     document: dict[str, object] = {
         "month": month.label,
         "made_as_of": made_as_of.isoformat(),
@@ -208,6 +272,8 @@ def plan_for(
         "by_team": {team: f"{amount:f}" for team, amount in sorted(by_team.items())},
         "by_product": {product: f"{amount:f}" for product, amount in by_product.items()},
         "stages": list(stages),
+        # Beside total_usd, not inside it, so the total keeps the meaning older plans gave it.
+        "other_ai_tools_usd": {vendor: f"{amount:f}" for vendor, amount in sorted(other_tools.items())},
     }
     if made_again_for:
         document["made_again_for"] = list(made_again_for)
@@ -223,7 +289,7 @@ def _made_again_note(plan: Plan) -> str:
     if not plan.made_again_for:
         return ""
     names = _stage_names(plan.made_again_for)
-    return f"the plan was made again on {plan.saved_on}, once setup added {names}, so finishing setup doesn't read as overspending"
+    return f"this month's forecast was made again on {plan.saved_on}, once setup added {names}, so finishing setup doesn't read as overspending"
 
 
 def _stage_names(stages: tuple[str, ...]) -> str:
@@ -231,20 +297,20 @@ def _stage_names(stages: tuple[str, ...]) -> str:
 
 
 def describe_pace(pace: Pace) -> str:
-    so_far_total = sum(pace.so_far.values(), ZERO)
-    projected_total = sum(pace.projected.values(), ZERO)
+    so_far_total, projected_total = pace.total_so_far, pace.total_projected
     reached = f" through {min(pace.through.values())}" if pace.through else ""
     lines = [f"{pace.month.label}{reached}: {dollars(so_far_total)} so far, on pace for {dollars(projected_total)}"]
-    if pace.plan is not None:
-        lines.append(
-            f"Plan: {dollars(pace.plan.total)} (the forecast made as of {pace.plan.made_as_of}, saved {pace.plan.saved_on})"
-        )
+    forecast_total = pace.forecast_total
+    if pace.plan is not None and forecast_total is not None:
+        lines.append(f"Forecast: {dollars(forecast_total)} (made as of {pace.plan.made_as_of}, saved {pace.plan.saved_on})")
     lines.append("")
     teams = sorted((team for team in pace.projected if team != UNASSIGNED), key=lambda team: -pace.projected[team])
     if UNASSIGNED in pace.projected:
         teams.append(UNASSIGNED)
     table = [["Team", "So far", "On pace for"]]
     table += [[team, dollars(pace.so_far.get(team, ZERO)), dollars(pace.projected[team])] for team in teams]
+    if pace.tools is not None:
+        table.append([COMPANY_WIDE_TOOLS, dollars(pace.tools.so_far), dollars(pace.tools.on_pace)])
     table.append(["Total", dollars(so_far_total), dollars(projected_total)])
     lines += aligned(table)
     lines += ["", "Alerts (drafts, not sent):" if pace.alerts else "No alerts."]
@@ -261,7 +327,7 @@ def _spikes(
     month: Month,
     thresholds: AlertThresholds,
     notes: list[str],
-) -> list[str]:
+) -> list[Spike]:
     """A team's day over the spike multiple of its 28-day median and at least the minimum above it.
 
     Only observed days count, on both sides: a day spread evenly over a gap between
@@ -304,17 +370,19 @@ def _spikes(
             if amount > thresholds.spike_multiple * median and amount - median >= thresholds.spike_min_usd:
                 spike_days[team].append((day, amount, median))
 
-    alerts: list[str] = []
+    spikes: list[Spike] = []
     for team, team_days in sorted(spike_days.items()):
         for run in _consecutive(team_days):
             first_day, _, median = run[0]
-            peak = max(amount for _, amount, _ in run)
-            usual = f"against a usual day of {dollars(median)}"
-            if len(run) == 1:
-                alerts.append(f"Spike: {team} spent {dollars(peak)} on {first_day}, {usual}.")
-            else:
-                alerts.append(f"Spike: {team} spent up to {dollars(peak)} a day from {first_day} to {run[-1][0]}, {usual}.")
-    return alerts
+            spikes.append(Spike(team, first_day, run[-1][0], max(amount for _, amount, _ in run), median))
+    return spikes
+
+
+def _spike_alert(spike: Spike) -> str:
+    usual = f"against a usual day of {dollars(spike.usual)}"
+    if spike.first_day == spike.last_day:
+        return f"Spike: {spike.team} spent {dollars(spike.peak)} on {spike.first_day}, {usual}."
+    return f"Spike: {spike.team} spent up to {dollars(spike.peak)} a day from {spike.first_day} to {spike.last_day}, {usual}."
 
 
 def _consecutive(days: list[tuple[date, Decimal, Decimal]]) -> list[list[tuple[date, Decimal, Decimal]]]:
@@ -327,19 +395,22 @@ def _consecutive(days: list[tuple[date, Decimal, Decimal]]) -> list[list[tuple[d
     return runs
 
 
-def _over_pace(month: Month, projected_total: Decimal, plan: Plan, thresholds: AlertThresholds) -> list[str]:
-    if plan.total <= 0 or projected_total < plan.total * (1 + thresholds.over_pace_percent / 100):
+def _over_pace(pace: Pace, thresholds: AlertThresholds) -> list[str]:
+    forecast_total, projected_total = pace.forecast_total, pace.projected_against_forecast
+    if pace.plan is None or forecast_total is None or forecast_total <= 0:
         return []
-    over = (projected_total - plan.total) / plan.total * 100
+    if projected_total < forecast_total * (1 + thresholds.over_pace_percent / 100):
+        return []
+    over = (projected_total - forecast_total) / forecast_total * 100
     return [
-        f"Over pace: {month.label} is on pace for {dollars(projected_total)}, {over:.0f}% above the "
-        f"{dollars(plan.total)} forecast for it made as of {plan.made_as_of}."
+        f"Over pace: {pace.month.label} is on pace for {dollars(projected_total)}, {over:.0f}% above the "
+        f"{dollars(forecast_total)} forecast for it made as of {pace.plan.made_as_of}."
     ]
 
 
-def _read_plan(path: Path) -> Plan:
+def read_plan(path: Path) -> Plan:
     problem = (
-        f"{path} isn't a plan the tool wrote. Removing it lets the next check save a new plan, "
+        f"{path} isn't a saved forecast the tool wrote. Removing it lets the next check save a new one, "
         "built from the downloads saved by then"
     )
     try:
@@ -360,11 +431,15 @@ def _read_plan(path: Path) -> Plan:
     if not all(part is None or (isinstance(part, list) and all(isinstance(stage, str) for stage in part))
                for part in (stages, made_again_for)):
         raise InputError(problem)
+    tools = document.get("other_ai_tools_usd")
+    if tools is not None and not (isinstance(tools, dict) and all(isinstance(value, str) for value in tools.values())):
+        raise InputError(problem)
     try:
         return Plan(Decimal(total_text), date.fromisoformat(made_text), date.fromisoformat(saved_text),
                     {str(product): Decimal(value) for product, value in products.items()},
                     {str(team): Decimal(value) for team, value in teams.items()},
-                    None if stages is None else tuple(stages), tuple(made_again_for or ()))
+                    None if stages is None else tuple(stages), tuple(made_again_for or ()),
+                    None if tools is None else {str(vendor): Decimal(value) for vendor, value in tools.items()})
     except (InvalidOperation, ValueError):
         raise InputError(problem) from None
 
@@ -398,12 +473,12 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
         )
     path = workspace / "out" / actual.month.label / PLAN_FILE_NAME
     if path.exists():
-        plan = _read_plan(path)
-        forecast_total, source = plan.total, f"the plan saved on {plan.saved_on}"
+        plan = read_plan(path)
+        forecast_total, source = plan.total, f"the forecast saved on {plan.saved_on}"
     else:
         replay = forecast_after(workspace, settings, previous.month.last_day)
         forecast_total = sum((total(amounts) for amounts in replay.by_team.values()), ZERO)
-        source = "replayed with today's downloads, as no plan was saved"
+        source = "replayed with today's downloads, as no forecast was saved"
     actual_total = sum((row.amount_usd for row in actual.rows), ZERO)
     naive_total = sum((row.amount_usd for row in previous.rows), ZERO)
     if not actual_total:

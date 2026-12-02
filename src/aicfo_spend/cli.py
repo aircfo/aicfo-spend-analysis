@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from aicfo_spend import __version__
@@ -267,7 +268,7 @@ def _run_report(args: argparse.Namespace) -> int:
         print("\n" + summarize_bills(month, check_bills(spend, read_bills(workspace, settings), settings)))
     other = other_ai_spend(workspace, month, settings)
     if other is not None:
-        print("\n" + summarize_other_ai_spend(month, other))
+        print("\n" + summarize_other_ai_spend(month, other, sum((row.amount_usd for row in spend.rows), Decimal(0))))
     usage = build_usage(workspace, month)
     print("\n" + summarize_usage(usage))
     usage_output = output.with_name(USAGE_FILE_NAME)
