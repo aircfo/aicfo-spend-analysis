@@ -66,6 +66,12 @@ class Forecast:
     # The spend types whose setup stage isn't done: left out, and shown as a dash, never as $0.
     not_set_up: frozenset[str] = frozenset()
 
+    @property
+    def ready(self) -> bool:
+        """Whether there's a forecast to show. With no whole month of usage saved, or only months
+        with nothing in them and no seats, every amount is $0, which means "not yet", not "no spend"."""
+        return any(self.history.values()) and any(amount for amounts in self.by_team.values() for amount in amounts.values())
+
 
 def known_change_note(team: str, change: KnownChange, with_note: bool = True) -> str:
     sign = "+" if change.amount_usd >= 0 else "-"
@@ -140,9 +146,13 @@ def forecast_after(workspace: Path, settings: Settings, as_of: date) -> Forecast
 
 def describe_forecast(forecast: Forecast) -> str:
     lines = [f"Forecast for {forecast.month.label}, as of {forecast.as_of}", ""]
-    if not any(forecast.history.values()):
+    if not forecast.ready:
         # Nothing to project from: a table of $0 would read as a forecast of no spend.
-        lines += ["No forecast yet: it needs one whole month of spend saved before this date.", ""]
+        why = (
+            "the months saved before this date have no spend in them." if any(forecast.history.values())
+            else "it needs one whole month of spend saved before this date."
+        )
+        lines += [f"No forecast yet: {why}", ""]
         return "\n".join(lines + ["Notes:", *(f"  - {note}" for note in forecast.notes)])
     lines += breakdown("Team", team_order(forecast.by_team), forecast.by_team, with_total=True, not_set_up=forecast.not_set_up)
     if PRODUCT_SEATS not in forecast.not_set_up:

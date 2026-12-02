@@ -362,8 +362,8 @@ def _forecast_section(forecast: Forecast, team_name: Callable[[str], str], seat_
         "total_cents": _total_cents(by_team),
         "by_team": _table("team", by_team, team_order(by_team)),
         "averaged_over": {product: [month.label for month in forecast.history[product]] for product in USAGE_PRODUCTS},
-        # False until a whole month of some usage is saved: a $0 here is "no forecast yet", not a forecast of nothing.
-        "ready": any(forecast.history[product] for product in USAGE_PRODUCTS),
+        # False until a whole month with spend in it is saved: a $0 here is "no forecast yet", not a forecast of nothing.
+        "ready": forecast.ready,
         "seat_holders": dict(sorted(holders.items())),
         "known_changes": _known_change_cents(forecast, team_name),
         # Products whose newest month is this month so far, scaled to a whole month, and the day it reaches.

@@ -612,6 +612,30 @@ def test_an_empty_last_month_means_no_plan_yet_rather_than_a_plan_of_nothing(tmp
     assert not any("0%" in str(alert) for alert in rows(dashboard, "alerts"))
 
 
+def test_an_empty_last_month_means_no_forecast_yet_rather_than_a_forecast_of_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    save_raw(folder, RAMP_API_KEYS, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_keys_answer(), saved_at=SAVED_AT)
+
+    assert main(["forecast", str(folder), "--as-of", "2026-09-30"]) == 0
+    dashboard = build_dashboard(folder, load_settings(folder), SEPTEMBER, date(2026, 9, 30))
+
+    said = capsys.readouterr().out
+    assert "No forecast yet: the months saved before this date have no spend in them." in said
+    assert "$0.00" not in said
+    assert part(dashboard, "forecast", "ready") is False
+
+
+def test_a_forecast_is_ready_once_a_whole_month_with_spend_is_saved(tmp_path: Path) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+
+    dashboard = build_dashboard(folder, load_settings(folder), OCTOBER, TODAY)
+
+    assert part(dashboard, "forecast", "ready") is True
+
+
 def test_a_roster_seat_with_no_price_is_a_problem_to_fix_and_not_a_done_stage(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = empty_folder(tmp_path)
     save_ramp(folder)
