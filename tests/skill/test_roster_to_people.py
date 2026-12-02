@@ -138,6 +138,19 @@ class SeatsTabDownloadTest(unittest.TestCase):
                 {"name": "", "email": "pat.lee@example.com", "team": "Sales", "seats": {"anthropic": "standard", "openai": "none"}},
             ]})
 
+    def test_a_missing_download_is_refused_in_plain_words_and_leaves_people_csv_alone(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            folder = Path(temporary)
+            (folder / "aicfo-spend.json").write_text("{}", encoding="utf-8")
+            (folder / "people.csv").write_text("email,name,team,vendor,seat_type\n", encoding="utf-8")
+
+            with self.assertRaises(SystemExit) as refused:
+                roster.main([str(folder), str(folder / "inbox" / "seats-read")])
+
+            self.assertIn("roster_to_people: there are no Seats tab rows at", str(refused.exception))
+            self.assertIn("if nobody has set up the seats roster yet, skip this step", str(refused.exception))
+            self.assertEqual((folder / "people.csv").read_text(encoding="utf-8"), "email,name,team,vendor,seat_type\n")
+
     def test_a_rows_file_still_reads_as_before(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             rows_file = Path(temporary) / "roster-rows.json"

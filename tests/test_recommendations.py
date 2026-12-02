@@ -99,6 +99,20 @@ def test_each_rule_finds_its_seat_from_three_whole_months(tmp_path: Path) -> Non
     }
 
 
+def test_without_seat_prices_or_a_roster_it_says_seats_arent_set_up_rather_than_finding_nothing(tmp_path: Path) -> None:
+    folder = company(tmp_path)
+    three_months(folder)
+    (folder / PEOPLE_FILE_NAME).write_text(PEOPLE_CSV_HEADER, encoding="utf-8")
+
+    found, no_roster = find_recommendations(folder, load_settings(folder), SEPTEMBER, TODAY)
+    (folder / SETTINGS_FILE_NAME).write_text("{}", encoding="utf-8")
+    _, no_prices = find_recommendations(folder, load_settings(folder), SEPTEMBER, TODAY)
+
+    assert [item.action for item in found if item.person] == []
+    assert "nobody is on the seats roster yet, so no seat changes are suggested" in no_roster
+    assert "seat prices aren't set up yet, so no seat changes are suggested" in no_prices
+
+
 def test_an_upgrade_saves_at_most_its_average_extra_usage_less_the_price_gap(tmp_path: Path) -> None:
     folder = company(tmp_path)
     three_months(folder)
@@ -137,8 +151,7 @@ def test_needs_two_whole_months_and_a_month_saved_in_part_doesnt_count(tmp_path:
     found, notes = find_recommendations(folder, load_settings(folder), SEPTEMBER, TODAY)
 
     assert found == []
-    assert notes == ["seat recommendations need at least 2 months of the claude.ai spend export "
-                     "(whole months to 2026-09, or 2026-10 from the 14th on); 1 is saved"]
+    assert notes == ["Needs 2 months of the usage export; 1 saved. A month counts once it's saved whole; this month counts from the 14th."]
 
 
 def test_bundles_cover_the_smallest_month_biggest_first() -> None:

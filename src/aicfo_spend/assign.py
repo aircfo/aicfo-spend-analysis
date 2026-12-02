@@ -19,6 +19,8 @@ from aicfo_spend.workspace import PEOPLE_FILE_NAME
 REASON_NO_TEAM_ON_PEOPLE_LIST = "no team on the people list"
 REASON_KEY_WITH_NO_TEAM = "key with no team"
 REASON_EMPTY_SEAT = "empty seat"
+# Seats priced in settings before anyone is on the roster: paid for, but not yet known to be unused.
+REASON_NO_ROSTER_YET = "seats roster not set up yet"
 # Ramp's total for a vendor is more than its keys add up to. The usual cause is a key deleted
 # or rotated during the month: Ramp lists only the keys the vendor's console still has.
 REASON_NOT_TIED_TO_A_KEY = "API spend not tied to a current key"
@@ -99,7 +101,12 @@ def untied_api_spend(
 def seat_rows(
     month: Month, people_file: Sequence[PeopleFileRow], settings: Settings, directory: Directory
 ) -> tuple[list[SpendRow], list[str]]:
-    """A full month's price for every seat people.csv lists, plus Unassigned rows for empty seats."""
+    """A full month's price for every seat people.csv lists, plus Unassigned rows for empty seats.
+
+    Setup is staged, so seats may not be priced yet, or priced before anyone is on the roster.
+    Neither is a finding: the first leaves seats out with a note, and the second counts the
+    seats bought under their own reason instead of calling every one of them empty.
+    """
     rows: list[SpendRow] = []
     held: Counter[tuple[str, str]] = Counter()
     for person in people_file:
@@ -128,6 +135,14 @@ def seat_rows(
         held[(person.vendor, person.seat_type)] += 1
 
     notes: list[str] = []
+    priced = any(plans for plans in settings.seats.values())
+    roster_set_up = bool(held)
+    if not priced:
+        notes.append(f"seats aren't set up yet: add seat prices to {SETTINGS_FILE_NAME} when you have them; until then seats are left out")
+    elif not roster_set_up and any(plan.bought for plans in settings.seats.values() for plan in plans.values()):
+        notes.append(
+            "nobody is on the seats roster yet, so the seats bought show as Unassigned, not on a team, until it's set up"
+        )
     for vendor, plans in settings.seats.items():
         for seat_type, plan in plans.items():
             holders = held[(vendor, seat_type)]
@@ -141,7 +156,7 @@ def seat_rows(
                         amount_usd=plan.price_usd * (plan.bought - holders),
                         source_file=SETTINGS_FILE_NAME,
                         team=UNASSIGNED,
-                        reason=REASON_EMPTY_SEAT,
+                        reason=REASON_EMPTY_SEAT if roster_set_up else REASON_NO_ROSTER_YET,
                     )
                 )
             elif holders > plan.bought:

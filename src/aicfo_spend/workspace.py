@@ -47,7 +47,8 @@ def create_workspace(folder: Path, company_name: str) -> list[Path]:
         raise WorkspaceError(f"{folder} is already in use, so nothing in it was changed. {_in_use(folder)}")
 
     created: list[Path] = []
-    for path in (folder, folder / "raw", folder / "out"):
+    # inbox/ is where a download waits to be saved; `save` copies it into raw/ and it's deleted.
+    for path in (folder, folder / "raw", folder / "out", folder / "inbox"):
         if not path.exists():
             path.mkdir(parents=True)
             created.append(path)

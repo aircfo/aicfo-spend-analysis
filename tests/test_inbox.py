@@ -230,6 +230,16 @@ def test_an_invoice_left_unopened_cannot_be_given_a_price(tmp_path: Path) -> Non
         suggest_price(workspace, FIRST, "anthropic", "standard", "30")
 
 
+def test_the_first_seat_price_from_an_invoice_is_added_to_settings_not_compared(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    (workspace / SETTINGS_FILE_NAME).write_text('{"company_name": "Acme"}', encoding="utf-8")
+    drop(tmp_path / "documents", FIRST, INVOICE)
+    take(workspace, tmp_path / "documents", TODAY)
+
+    with pytest.raises(InputError, match="seat prices aren't set up yet, so there's no price to compare"):
+        suggest_price(workspace, FIRST, "anthropic", "standard", "30")
+
+
 def test_the_exports_only_flag_reaches_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     workspace = new_workspace(tmp_path)
     drop(tmp_path / "documents", FIRST, INVOICE)
@@ -418,7 +428,6 @@ def test_refuses_to_clear_a_drops_folder_that_is_a_link(tmp_path: Path, capsys: 
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     (elsewhere / "keep.txt").write_text("keep", encoding="utf-8")
-    (workspace / "inbox").mkdir()
     (workspace / DROPS_FOLDER).symlink_to(elsewhere, target_is_directory=True)
 
     assert engine(["inbox", str(workspace), str(tmp_path / "documents")]) == 1

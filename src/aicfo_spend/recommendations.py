@@ -30,6 +30,7 @@ from pathlib import Path
 
 from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
+from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, saved_files
 from aicfo_spend.report import ZERO, dollars
 from aicfo_spend.settings import Settings
 from aicfo_spend.sources.people import read_people_file
@@ -151,15 +152,32 @@ def _by_person(usage: MonthUsage) -> dict[str, PersonMonth]:
     return dict(totals)
 
 
+def not_ready(workspace: Path, settings: Settings, last: Month) -> str:
+    """The one thing that keeps the seat rules from running, in fixed words, or "" when they can.
+
+    Setup is staged, so "nothing found" has to mean the rules looked. Until they can, a page or
+    a printout says this and nothing else: no "none right now", no list to mark done.
+    """
+    if not saved_files(workspace, CLAUDE_SPEND_EXPORT):
+        return "Not set up yet: seat recommendations need the Claude usage export."
+    months, _ = months_read(workspace, last)
+    if len(months) < MONTHS_NEEDED:
+        return (
+            f"Needs {MONTHS_NEEDED} months of the usage export; {len(months)} saved. A month counts once it's saved "
+            f"whole; this month counts from the {MONTH_SO_FAR_FROM_DAY}th."
+        )
+    if not settings.seats.get(VENDOR):
+        return "Not set up yet: seat recommendations need seat prices."
+    if not any(row.vendor == VENDOR for row in read_people_file(workspace)):
+        return "Not set up yet: seat recommendations need the seats roster."
+    return ""
+
+
 def find_recommendations(workspace: Path, settings: Settings, last: Month, today: date) -> tuple[list[Recommendation], list[str]]:
     """What the rules recommend from the months up to `last`, with notes on anything they couldn't judge."""
     months, so_far_through = months_read(workspace, last)
     if len(months) < MONTHS_NEEDED:
-        return [], [
-            f"seat recommendations need at least {MONTHS_NEEDED} months of the claude.ai spend export "
-            f"(whole months to {last.label}, or {last.next_month().label} from the {MONTH_SO_FAR_FROM_DAY}th on); "
-            f"{len(months)} {'is' if len(months) == 1 else 'are'} saved"
-        ]
+        return [], [not_ready(workspace, settings, last)]
     notes: list[str] = []
     if so_far_through is not None:
         notes.append(f"{months[-1][0].label} counts through {so_far_through}, scaled to a whole month")
@@ -198,7 +216,13 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
     gap: Decimal | None = None
     if STANDARD in plans and PREMIUM in plans:
         gap = plans[PREMIUM].price_usd - plans[STANDARD].price_usd
-    else:
+    # Setup is staged: without seat prices or a roster there are no seats to judge, which isn't the
+    # same as finding nothing to change.
+    if not plans:
+        notes.append("seat prices aren't set up yet, so no seat changes are suggested")
+    elif not seats:
+        notes.append("nobody is on the seats roster yet, so no seat changes are suggested")
+    elif gap is None:
         notes.append(f"settings have no {VENDOR} {STANDARD} and {PREMIUM} seats, so there are no upgrades or downgrades to suggest")
     # Per month, the most fresh tokens a Standard holder used without paying extra: Premium use at
     # or under that fits in a Standard seat.
@@ -407,7 +431,12 @@ def outcomes(workspace: Path, settings: Settings, ledger: list[Recommendation], 
     return results
 
 
-def describe(added: list[Recommendation], ledger: list[Recommendation], results: list[Outcome], notes: list[str]) -> str:
+def describe(
+    added: list[Recommendation], ledger: list[Recommendation], results: list[Outcome], notes: list[str], waiting_on: str = ""
+) -> str:
+    """`waiting_on` is not_ready's answer. With nothing open and nothing done, it's all there is to say."""
+    if waiting_on and not results and not any(item.status == OPEN for item in ledger):
+        return f"Seat recommendations: {waiting_on}"
     lines = ["Seat recommendations, for you and not the shared page:"]
     lines += [f"  Note: {note}" for note in notes]
     still_open = [item for item in ledger if item.status == OPEN]

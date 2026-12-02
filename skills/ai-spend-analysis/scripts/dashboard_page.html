@@ -606,6 +606,12 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       fix: "Remove the unused seats in Claude's or ChatGPT's admin billing. If someone does hold one, set their seat on the Seats tab. If the number of seats bought is wrong, ask Claude to correct it.",
       where: "Fix in Claude or ChatGPT admin",
     },
+    "seats roster not set up yet": {
+      title: "Seats not on the roster yet",
+      what: "Seat prices are set up, but the roster that says who holds each seat isn't, so these seats can't go to a team yet.",
+      fix: "Ask Claude to “set up the seats roster”. Each seat then goes to its holder's team, and seats nobody holds show as unused.",
+      where: "Set up with Claude",
+    },
     "API spend not tied to a current key": {
       title: "API spend from deleted keys",
       what: "The vendor's bill in Ramp includes this, but the key that spent it was deleted or replaced during the month, so no key is left to trace it to a team.",
@@ -625,7 +631,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       key: "extra usage",
       name: "Extra usage, from the claude.ai spend export",
       // Only a company with Claude seats has an export to keep current.
-      expected: () => ((data.seat_types || {}).anthropic || []).length > 0,
+      expected: () => notSetUp("usage_export") ? false : isSetUp("usage_export") || ((data.seat_types || {}).anthropic || []).length > 0,
       fix: "Ask Claude to refresh it with Claude in Chrome connected, or export it yourself at claude.ai/analytics with the MTD preset, then ask Claude to refresh.",
     },
     {
@@ -637,6 +643,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   ];
   const TAB_IDS = ["overview", "spend", "usage", "forecast", "seats", "savings"];
   const NOT_TIED = "API spend not tied to a current key";
+  const NO_ROSTER = "seats roster not set up yet";
   const ROUNDING_CENTS = 100;
 
   const byId = (id) => document.getElementById(id);
@@ -695,6 +702,22 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     return month === 1 ? (year - 1) + "-12" : year + "-" + String(month - 1).padStart(2, "0");
   })();
   const lastMonth = (data.history || []).find((entry) => entry.month === previousLabel);
+  // Setup runs in stages and only the first is needed, so a part of the page may have nothing
+  // behind it yet. The engine lists the stages; data written before it did reads as all done.
+  const setupStages = (data.setup || {}).stages || [];
+  const notSetUp = (id) => setupStages.some((stage) => stage.id === id && !stage.done);
+  const isSetUp = (id) => setupStages.some((stage) => stage.id === id && stage.done);
+  const PRODUCT_STAGE = { seats: "seat_prices", "extra usage": "usage_export" };
+  const productNotSetUp = (product) => Boolean(PRODUCT_STAGE[product]) && notSetUp(PRODUCT_STAGE[product]);
+  // A $0 for something that isn't set up yet would read as a finding, so it shows as a dash.
+  const productMoney = (product, cents) => !cents && productNotSetUp(product) ? "—" : money(cents);
+  // A person's or a team's seats also need the roster, which says who holds each one.
+  const heldSeatsMoney = (cents) => !cents && notSetUp("roster") ? "—" : productMoney("seats", cents);
+  // The one thing the savings rules wait on, in the engine's words; older data only has the stage.
+  const savingsWaitingOn = savings.not_ready
+    ? savings.not_ready + (savings.not_ready.startsWith("Not set up yet") ? " Ask Claude to “continue setup”." : "")
+    : notSetUp("usage_export") ? "Not set up yet: savings need the Claude usage export. Ask Claude to “continue setup”." : "";
+  const savingsEmpty = Boolean(savingsWaitingOn) && !savings.open.length && !savings.done.length;
 
   function table(el, headings, rows, options) {
     const opts = options || {};
@@ -801,7 +824,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       li.appendChild(why);
       container.appendChild(li);
     });
-    if (!items.length) container.appendChild(make("li", "empty", "None right now. The rules check seats and extra usage every refresh."));
+    if (!items.length) container.appendChild(make("li", "empty", savingsWaitingOn
+      || "None right now. The rules check seats and extra usage every refresh."));
   }
 
   // Masthead
@@ -878,17 +902,32 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   alerts.hidden = data.alerts.length === 0;
 
   // Overview: the verdict, and the one reason behind it
-  text(byId("on-pace"), money(pace.on_pace_for_cents));
+  // A month with nothing saved has no pace: a $0 here would read as "we'll spend nothing".
+  const nothingSaved = !pace.through && !pace.so_far_cents && !pace.on_pace_for_cents;
+  text(byId("on-pace"), nothingSaved ? "—" : money(pace.on_pace_for_cents));
   const chip = byId("pace-chip");
   const why = byId("why");
   const plan = pace.plan ? pace.plan.total_cents : null;
+  // While setup is still adding spend types, the plan covers only some of them, and the fair
+  // comparison is this month's pace for those same types. Older data's plan covers everything.
+  const planCovers = pace.plan && Array.isArray(pace.plan.covers) ? pace.plan.covers : PRODUCTS.map((each) => each.key);
+  const planLeavesOut = PRODUCTS.filter((each) => !planCovers.includes(each.key) && !productNotSetUp(each.key));
+  const comparedTotal = pace.plan && typeof pace.plan.compared_cents === "number" ? pace.plan.compared_cents : pace.on_pace_for_cents;
+  const comparedOf = (row) => typeof row.compared_cents === "number" ? row.compared_cents : row.on_pace_for_cents;
+  const lowerName = (product) => product.name === "API" ? "API" : product.name.toLowerCase();
+  const planFor = planLeavesOut.length ? " for " + listOf(PRODUCTS.filter((each) => planCovers.includes(each.key)).map(lowerName)) : "";
   if (plan !== null) {
-    const over = pace.on_pace_for_cents - plan;
+    const over = comparedTotal - plan;
     const percent = percentOf(Math.abs(over), plan);
     chip.className = "chip " + (Math.abs(over) < ROUNDING_CENTS ? "none" : over > 0 ? "over" : "under");
-    text(chip, Math.abs(over) < ROUNDING_CENTS ? "On the " + money(plan) + " plan"
-      : (over > 0 ? "▲ " : "▼ ") + percent + "% " + (over > 0 ? "over" : "under") + " the " + money(plan) + " plan");
-    const parts = (pace.by_product || []).filter((row) => row.plan_cents !== null).map((row) => {
+    text(chip, Math.abs(over) < ROUNDING_CENTS ? "On the " + money(plan) + " plan" + planFor
+      : (over > 0 ? "▲ " : "▼ ") + percent + "% " + (over > 0 ? "over" : "under") + " the " + money(plan) + " plan" + planFor);
+    if (planLeavesOut.length) {
+      why.appendChild(document.createTextNode("The plan doesn't cover " + listOf(planLeavesOut.map(lowerName)) +
+        " yet, so this compares " + money(comparedTotal) + " of " + listOf(PRODUCTS.filter((each) => planCovers.includes(each.key)).map(lowerName)) +
+        " with the plan. "));
+    }
+    const parts = (pace.by_product || []).filter((row) => row.plan_cents !== null && !productNotSetUp(row.product)).map((row) => {
       const product = PRODUCTS.find((each) => each.key === row.product);
       return { product, row, diff: row.on_pace_for_cents - row.plan_cents };
     }).sort((a, b) => over >= 0 ? b.diff - a.diff : a.diff - b.diff);
@@ -906,11 +945,13 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       if (others.length) why.appendChild(document.createTextNode(sentence(listOf(others)) + ". "));
     }
     const movers = (pace.by_team || []).filter((row) => row.team !== UNASSIGNED && row.plan_cents !== null)
-      .map((row) => ({ team: row.team, diff: row.on_pace_for_cents - row.plan_cents }))
+      .map((row) => ({ team: row.team, diff: comparedOf(row) - row.plan_cents }))
       .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
     if (movers.length && Math.abs(movers[0].diff) >= ROUNDING_CENTS) {
       why.appendChild(document.createTextNode("The biggest team move is " + movers[0].team + ", " + signed(movers[0].diff) + "."));
     }
+  } else if (nothingSaved) {
+    text(why, "Nothing is saved for " + monthName(about.month) + " yet. Ask Claude to refresh the dashboard.");
   } else {
     text(why, money(pace.so_far_cents) + " spent so far" + (through ? ", through " + dayName(through) : "") +
       ". A plan is set once a whole month of spend is saved, and this compares against it from then on.");
@@ -918,10 +959,10 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
 
   // Overview: four numbers
   const kpis = byId("kpis");
-  kpi(kpis, "Spent so far", money(pace.so_far_cents), through ? monthName(about.month).slice(0, 3) + " 1–" + dayName(through).split(" ")[1] : "");
+  kpi(kpis, "Spent so far", nothingSaved ? "—" : money(pace.so_far_cents), through ? monthName(about.month).slice(0, 3) + " 1–" + dayName(through).split(" ")[1] : "");
   if (plan !== null) {
-    const over = pace.on_pace_for_cents - plan;
-    kpi(kpis, over >= 0 ? "Over plan" : "Under plan", signed(over), "on pace vs. " + money(plan), over > ROUNDING_CENTS ? "over" : over < -ROUNDING_CENTS ? "under" : "");
+    const over = comparedTotal - plan;
+    kpi(kpis, over >= 0 ? "Over plan" : "Under plan", signed(over), "on pace vs. " + money(plan) + planFor, over > ROUNDING_CENTS ? "over" : over < -ROUNDING_CENTS ? "under" : "");
   } else {
     kpi(kpis, "Plan", "—", "set once a month is saved whole");
   }
@@ -936,12 +977,13 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   const openTotal = savings.open.reduce((sum, item) => sum + (item.monthly_cents || 0), 0);
   const openLabel = (savings.open.some((item) => item.at_most) ? "up to " : "") + money(openTotal) + "/mo";
   kpi(kpis, "Savings opportunities", openTotal ? openLabel : "—",
-    savings.open.length ? savings.open.length + " on the Savings tab" : "none right now", openTotal ? "save" : "");
+    savings.open.length ? savings.open.length + " on the Savings tab" : !savingsWaitingOn ? "none right now"
+      : savingsWaitingOn.startsWith("Not set up yet") ? "not set up yet" : "needs more months saved", openTotal ? "save" : "");
 
   // Overview: spend against plan, by team
   const vsPlan = byId("vs-plan");
   const teamRows = (pace.by_team || []).filter((row) => row.plan_cents !== null)
-    .map((row) => ({ name: row.team === UNASSIGNED ? unassignedName() : row.team, muted: row.team === UNASSIGNED, diff: row.on_pace_for_cents - row.plan_cents }))
+    .map((row) => ({ name: row.team === UNASSIGNED ? unassignedName() : row.team, muted: row.team === UNASSIGNED, diff: comparedOf(row) - row.plan_cents }))
     .concat((pace.planned_only || []).map((row) => ({ name: row.team, muted: false, diff: -row.plan_cents })))
     .sort((a, b) => b.diff - a.diff);
   if (!teamRows.length) {
@@ -964,7 +1006,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       vsPlan.appendChild(line);
     });
   }
-  text(byId("vs-plan-note"), monthName(about.month) + " on pace");
+  text(byId("vs-plan-note"), monthName(about.month) + " on pace" + (planFor ? "," + planFor + " only" : ""));
   function unassignedName() {
     const reasons = spend.unassigned_by_reason || [];
     return reasons.length === 1 && reasons[0].reason === NOT_TIED ? "Deleted API keys" : "Not on a team";
@@ -986,8 +1028,12 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
         line.product + " was paid through Ramp. Find where the rest is billed so it can be checked against a bill.");
     }
   });
+  const waiting = setupStages.filter((stage) => !stage.done).map((stage) => stage.label);
+  if (waiting.length) fyi("Not set up yet:", listOf(waiting) + ". Ask Claude to “continue setup” to add the next one.");
   (spend.unassigned_by_reason || []).forEach((row) => {
     if (row.reason === NOT_TIED) fyi("", money(row.total_cents) + " of API spend came from keys deleted this month. Nothing to do.");
+    else if (row.reason === NO_ROSTER) fyi("", money(row.total_cents) + " of seats isn't on a team yet, because the seats roster isn't set up.");
+    else if (notSetUp("ramp")) fyi("", money(row.total_cents) + " isn't on a team yet, because Ramp's people list isn't saved yet.");
     else fyi("Needs a fix:", money(row.total_cents) + " isn't on a team yet (" + (REASONS[row.reason] ? REASONS[row.reason].title.toLowerCase() : row.reason) + "). See Spend.");
   });
 
@@ -997,19 +1043,20 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     const top = spend.by_person.slice(0, 6);
     const largest = top.length ? top[0].total_cents : 1;
     table(topTable, ["Person", "Team", "Seats", "Extra usage", "API keys owned", "Total"],
-      top.map((row) => [nameOf(row.person), row.team || "—", money(row.seats_cents), money(row.extra_usage_cents),
+      top.map((row) => [nameOf(row.person), row.team || "—", heldSeatsMoney(row.seats_cents), productMoney("extra usage", row.extra_usage_cents),
         row.api_cents ? money(row.api_cents) : "—", withMini(row.total_cents, largest, money(row.total_cents))]),
       { left: [1], strong: 5 });
     const totals = spend.by_person.map((row) => row.total_cents).sort((a, b) => a - b);
     const median = totals.length ? totals[Math.floor((totals.length - 1) / 2)] : 0;
-    text(byId("top-foot"), "Top " + top.length + " of " + spend.by_person.length + " people. The median person costs " + money(median) + " this month.");
+    text(byId("top-foot"), "Top " + top.length + " of " + spend.by_person.length + " people." +
+      (notSetUp("seat_prices") || notSetUp("usage_export") || notSetUp("roster") ? "" : " The median person costs " + money(median) + " this month."));
     text(byId("top-note"), monthName(about.month) + " so far");
   } else {
     text(byId("top-heading"), "Top Teams");
     const teams = spend.by_team.filter((row) => row.team !== UNASSIGNED).slice(0, 6);
     const largest = teams.length ? teams[0].total_cents : 1;
     table(topTable, ["Team", "Seats", "Extra usage", "API", "Total"],
-      teams.map((row) => [row.team, money(row.seats_cents), money(row.extra_usage_cents), money(row.api_cents),
+      teams.map((row) => [row.team, heldSeatsMoney(row.seats_cents), productMoney("extra usage", row.extra_usage_cents), money(row.api_cents),
         withMini(row.total_cents, largest, money(row.total_cents))]), { strong: 4 });
     text(byId("top-foot"), "Teams under 3 people are grouped, because this page shows teams, not people.");
   }
@@ -1018,23 +1065,23 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   const previousByTeam = new Map(((data.change_from_last_month || {}).by_team || []).map((row) => [row.team, row.previous_cents]));
   const paceRows = [...(pace.by_team || [])].sort((a, b) =>
     (a.team === UNASSIGNED) - (b.team === UNASSIGNED) ||
-    ((b.on_pace_for_cents - (b.plan_cents || 0)) - (a.on_pace_for_cents - (a.plan_cents || 0))));
+    ((comparedOf(b) - (b.plan_cents || 0)) - (comparedOf(a) - (a.plan_cents || 0))));
   const largestPace = Math.max(...paceRows.map((row) => row.on_pace_for_cents), 1);
   const hasPlan = plan !== null;
   table(byId("teams-table"),
     ["Team", "So far", "On pace", ...(hasPlan ? ["Plan", "vs. plan"] : []), monthName(previousLabel)],
     paceRows.map((row) => [row.team === UNASSIGNED ? unassignedName() : row.team, money(row.so_far_cents),
       withMini(row.on_pace_for_cents, largestPace, money(row.on_pace_for_cents)),
-      ...(hasPlan ? [row.plan_cents === null ? "—" : money(row.plan_cents), row.plan_cents === null ? "—" : signed(row.on_pace_for_cents - row.plan_cents)] : []),
+      ...(hasPlan ? [row.plan_cents === null ? "—" : money(row.plan_cents), row.plan_cents === null ? "—" : signed(comparedOf(row) - row.plan_cents)] : []),
       previousByTeam.has(row.team) ? money(previousByTeam.get(row.team)) : "—"]),
-    { total: ["Total", money(pace.so_far_cents), money(pace.on_pace_for_cents), ...(hasPlan ? [money(plan), signed(pace.on_pace_for_cents - plan)] : []),
+    { total: ["Total", money(pace.so_far_cents), money(pace.on_pace_for_cents), ...(hasPlan ? [money(plan), signed(comparedTotal - plan)] : []),
         lastMonth ? money(lastMonth.total_cents) : "—"],
       rowClass: (cells) => cells[0] === unassignedName() ? "muted" : "" });
-  text(byId("teams-note"), "Biggest move against plan first");
+  text(byId("teams-note"), "Biggest move against plan first" + (planFor ? ". The plan is" + planFor + " only, and “vs. plan” compares just that" : ""));
 
   // Spend: by vendor
   table(byId("vendors-table"), ["Vendor", "Seats", "Extra usage", "API", "Total"],
-    spend.by_vendor.map((row) => [vendorName(row.vendor), money(row.seats_cents), money(row.extra_usage_cents), money(row.api_cents), money(row.total_cents)]),
+    spend.by_vendor.map((row) => [vendorName(row.vendor), productMoney("seats", row.seats_cents), productMoney("extra usage", row.extra_usage_cents), money(row.api_cents), money(row.total_cents)]),
     { strong: 4 });
 
   // Spend: API by purpose, and other AI tools paid through Ramp
@@ -1063,7 +1110,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     byId("people-panel").hidden = false;
     const largest = spend.by_person.length ? spend.by_person[0].total_cents : 1;
     const peopleBody = table(byId("people-table"), ["Person", "Team", "Seats", "Extra usage", "API keys owned", "Total"],
-      spend.by_person.map((row) => [nameOf(row.person), row.team || "—", money(row.seats_cents), money(row.extra_usage_cents),
+      spend.by_person.map((row) => [nameOf(row.person), row.team || "—", heldSeatsMoney(row.seats_cents), productMoney("extra usage", row.extra_usage_cents),
         row.api_cents ? money(row.api_cents) : "—", withMini(row.total_cents, largest, money(row.total_cents))]),
       { left: [1], strong: 5 });
     const SHOWN_FIRST = 15;
@@ -1113,10 +1160,15 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     byId("bills-credits-note").hidden = !lines.some((line) => line.kind === "credits");
     table(byId("bills-table"), ["Month", "Line", "Billed", "Counted", "Result"],
       lines.map((line) => [monthName(line.month), vendorName(line.vendor) + " " + (line.product === "api" ? "API" : line.product) + (line.kind === "credits" ? " (credits)" : ""),
-        exact(line.billed_cents), exact(line.counted_cents), billResult(line)]),
+        exact(line.billed_cents), billNotChecked(line) ? "—" : exact(line.counted_cents), billResult(line)]),
       { left: [1], rowClass: (cells) => String(cells[4]).startsWith("✕") ? "off" : "" });
   }
+  // A line setup hasn't reached yet has nothing counted against it: not a $0, and not a miss.
+  function billNotChecked(line) {
+    return line.not_checked || (line.seats_not_priced ? "seat prices aren't set up yet" : "");
+  }
   function billResult(line) {
+    if (billNotChecked(line)) return "Not checked: " + billNotChecked(line);
     if (line.kind === "credits") return "Paid " + exact(line.billed_cents) + " for " + exact(line.credit_cents) + " of credit";
     if (line.counted_through) return "Counted through " + dayName(line.counted_through) + "; checked once the month ends";
     if (line.ties) return "✓ Matches";
@@ -1126,6 +1178,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
 
   // Usage: who uses Claude and how much, from the claude.ai spend export
   if (!usage) {
+    if (notSetUp("usage_export")) text(byId("usage-empty"), "Not set up yet: who uses Claude, and how much, comes from the claude.ai spend export. Ask Claude to “continue setup”.");
     byId("usage-empty").hidden = false;
     byId("usage-body").hidden = true;
   } else {
@@ -1133,16 +1186,19 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     const totalRequests = usage.by_team.reduce((sum, row) => sum + row.requests, 0);
     const totalExtra = usage.by_team.reduce((sum, row) => sum + row.extra_usage_cents, 0);
     const usageKpis = byId("usage-kpis");
-    kpi(usageKpis, "Using Claude", usage.active_seat_holders + " of " + usage.seat_holders, percentOf(usage.active_seat_holders, usage.seat_holders) + "% of seat holders");
+    const noRoster = notSetUp("roster") && !usage.seat_holders;
+    if (noRoster) kpi(usageKpis, "Using Claude", "—", "seats roster not set up yet");
+    else kpi(usageKpis, "Using Claude", usage.active_seat_holders + " of " + usage.seat_holders, percentOf(usage.active_seat_holders, usage.seat_holders) + "% of seat holders");
     kpi(usageKpis, "Busiest 10% of people", usage.busiest_tenth_share_percent === null ? "—" : usage.busiest_tenth_share_percent + "%",
       usage.busiest_tenth_share_percent === null ? "needs 10 or more people" : "of all use");
-    kpi(usageKpis, "Extra usage per person", money(usage.active_seat_holders ? totalExtra / usage.active_seat_holders : 0), "among people using Claude");
+    kpi(usageKpis, "Extra usage per person", noRoster ? "—" : money(usage.active_seat_holders ? totalExtra / usage.active_seat_holders : 0),
+      noRoster ? "seats roster not set up yet" : "among people using Claude");
     kpi(usageKpis, "Requests", totalRequests.toLocaleString("en-US"), dayName(usage.covers.start) + "–" + dayName(usage.covers.end));
     text(byId("usage-note"), dayName(usage.covers.start) + "–" + dayName(usage.covers.end));
 
     const usageTeams = usage.by_team;
     table(byId("usage-team-table"), ["Team", "Using Claude", "Requests per person", "Share of use", "Extra usage", "Extra per person"],
-      usageTeams.map((row) => [row.team, row.active_seat_holders + " of " + row.seat_holders,
+      usageTeams.map((row) => [row.team, noRoster ? "—" : row.active_seat_holders + " of " + row.seat_holders,
         row.active_seat_holders ? Math.round(row.requests / row.active_seat_holders).toLocaleString("en-US") : "—",
         percentOf(row.fresh_tokens, totalFresh) + "%", money(row.extra_usage_cents),
         row.active_seat_holders ? money(row.extra_usage_cents / row.active_seat_holders) : "—"]),
@@ -1168,7 +1224,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       byId("usage-people").hidden = false;
       const top = [...usage.by_person].sort((a, b) => b.fresh_tokens - a.fresh_tokens).slice(0, 10);
       table(byId("usage-people-table"), ["Person", "Team", "Requests", "Share of use", "Extra usage"],
-        top.map((row) => [nameOf(row.person) + (row.claude_seat_holder ? "" : " (no Claude seat)"), row.team || "—",
+        top.map((row) => [nameOf(row.person) + (row.claude_seat_holder || noRoster ? "" : " (no Claude seat)"), row.team || "—",
           row.requests.toLocaleString("en-US"), percentOf(row.fresh_tokens, totalFresh) + "%", money(row.extra_usage_cents)]),
         { left: [1] });
     }
@@ -1180,7 +1236,9 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     sub: entry.whole ? "" : "partly saved" }));
   columns.push({ label: about.month, parts: [["so-far", pace.so_far_cents], ["projected", Math.max(pace.on_pace_for_cents - pace.so_far_cents, 0)]],
     value: pace.on_pace_for_cents, sub: "on pace", plan });
-  columns.push({ label: forecast.month, parts: [["forecast", forecast.total_cents]], value: forecast.total_cents, sub: "forecast" });
+  // With no whole month saved and no seats, next month's forecast would be a $0 that means "not yet".
+  const noForecast = forecast.ready === false || !forecast.total_cents && !["extra usage", "api"].some((product) => ((forecast.averaged_over || {})[product] || []).length);
+  if (!noForecast) columns.push({ label: forecast.month, parts: [["forecast", forecast.total_cents]], value: forecast.total_cents, sub: "forecast" });
   const tallest = Math.max(...columns.map((column) => Math.max(column.value, column.plan || 0)), 1) * 1.08;
   columns.forEach((column) => {
     const col = make("div", "month-col");
@@ -1211,7 +1269,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   const nextMonth = new Map(forecast.by_team.map((row) => [row.team, row.total_cents]));
   const forecastTeams = [...new Set([...nextMonth.keys(), ...thisMonth.keys()])]
     .sort((a, b) => (a === UNASSIGNED) - (b === UNASSIGNED) || (nextMonth.get(b) || 0) - (nextMonth.get(a) || 0));
-  table(byId("next-table"), ["Team", monthName(about.month) + ", on pace", monthName(forecast.month) + ", forecast", "Change"],
+  if (noForecast) byId("next-table").closest(".table-wrap").hidden = true;
+  else table(byId("next-table"), ["Team", monthName(about.month) + ", on pace", monthName(forecast.month) + ", forecast", "Change"],
     forecastTeams.map((team) => [team === UNASSIGNED ? unassignedName() : team, money(thisMonth.get(team) || 0), money(nextMonth.get(team) || 0),
       change(thisMonth.get(team) || 0, nextMonth.get(team) || 0)]),
     { total: ["Total", money(pace.on_pace_for_cents), money(forecast.total_cents), change(pace.on_pace_for_cents, forecast.total_cents)],
@@ -1225,14 +1284,24 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     return name + " from " + span + (rate ? " (" + monthName(about.month).slice(0, 3) + " through " + dayName(rate) + ", scaled up)" : "");
   }).filter(Boolean);
   const knownCount = Object.keys(forecast.known_changes || {}).length;
-  text(byId("method"), "Seats at today's prices; " + listOf(basis) + (knownCount ? "; plus planned changes" : "") + ".");
+  if (noForecast) text(byId("method"), "No forecast yet: it needs one whole month of spend saved. Ask Claude to refresh once this month ends, or to save last month from Ramp.");
+  else {
+    const leftOut = PRODUCTS.filter((each) => productNotSetUp(each.key));
+    const several = leftOut.length > 1 || leftOut.some((each) => each.verb === "are");
+    const seatsPart = notSetUp("seat_prices") ? [] : ["seats at today's prices"];
+    text(byId("method"), sentence([...seatsPart, ...basis].join("; ")) + (knownCount ? "; plus planned changes" : "") + "." +
+      (leftOut.length ? " " + sentence(listOf(leftOut.map(lowerName))) + (several ? " aren't" : " isn't") + " set up yet, so " +
+        (several ? "they aren't" : "it isn't") + " in the forecast." : ""));
+  }
   scenario(forecast, data.seat_types || {});
 
   // Savings: everything the rules found, and what done ones saved
   const savingsKpis = byId("savings-kpis");
-  kpi(savingsKpis, "Open opportunities", openTotal ? openLabel : "—", savings.open.length + (savings.open.length === 1 ? " item" : " items"), openTotal ? "save" : "");
-  kpi(savingsKpis, "Saved so far", savings.saved_cents ? money(savings.saved_cents) : "—", "by changes already made", savings.saved_cents ? "save" : "");
-  kpi(savingsKpis, "Done", String(savings.done.length), savings.done.length === 1 ? "change made" : "changes made");
+  const notYet = savingsWaitingOn.startsWith("Not set up yet") ? "not set up yet" : "needs more months saved";
+  kpi(savingsKpis, "Open opportunities", openTotal ? openLabel : "—",
+    savingsEmpty ? notYet : savings.open.length + (savings.open.length === 1 ? " item" : " items"), openTotal ? "save" : "");
+  kpi(savingsKpis, "Saved so far", savings.saved_cents ? money(savings.saved_cents) : "—", savingsEmpty ? notYet : "by changes already made", savings.saved_cents ? "save" : "");
+  kpi(savingsKpis, "Done", savingsEmpty ? "—" : String(savings.done.length), savingsEmpty ? notYet : savings.done.length === 1 ? "change made" : "changes made");
   savingsList(byId("savings-list"), savings.open);
   const savingsNotes = [];
   if (savings.about_people) savingsNotes.push(savings.about_people + " more name a person, so they're shown only where the page shows people.");
@@ -1241,7 +1310,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     savingsNotes.push(match ? monthName(match[1]) + " counts through " + dayName(match[2]) + ", scaled to a full month." : sentence(note) + ".");
   });
   const example = savings.open.find((item) => item.person);
-  savingsNotes.push("To mark one done or declined, tell Claude, for example “mark " +
+  if (savings.open.length) savingsNotes.push("To mark one done or declined, tell Claude, for example “mark " +
     (example ? nameOf(example.person) + "'s " + example.action : "the credit bundles") + " done”.");
   text(byId("savings-note"), savingsNotes.join(" "));
   if (savings.done.length) {
@@ -1265,7 +1334,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     const seatOf = (type) => claudeSeats.find((seat) => seat.seat_type === type);
     const standard = seatOf("standard") || claudeSeats[0];
     const premium = seatOf("premium");
-    if (!standard) {
+    // New hires fill seats nobody holds, which nothing can count before the roster is set up.
+    if (!standard || notSetUp("roster")) {
       byId("scenario-panel").hidden = true;
       return;
     }
@@ -1495,7 +1565,13 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
         const used = typeof plan.active === "number" ? Math.min(plan.active, held) : null;
         const cell = make("div", "seat-count");
         cell.appendChild(make("p", "figure-label", VENDORS[vendor] + " " + titleCase(plan.seat_type) + " · " + money(plan.price_cents) + "/mo"));
-        cell.appendChild(make("p", "figure-value", used === null ? held + " of " + plan.bought + " held" : used + " of " + held + " used"));
+        const noRoster = notSetUp("roster") && !people.length;
+        cell.appendChild(make("p", "figure-value", noRoster ? plan.bought + " bought" : used === null ? held + " of " + plan.bought + " held" : used + " of " + held + " used"));
+        if (noRoster) {
+          cell.appendChild(make("p", "kpi-sub", "Who holds them isn't set up yet"));
+          summary.appendChild(cell);
+          return;
+        }
         const bar = make("div", "use-bar");
         const slots = Math.max(plan.bought, held, 1);
         [["used", used === null ? 0 : used], ["idle", used === null ? held : held - used]].forEach(([cls, count]) => {
@@ -1508,13 +1584,13 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
         const gap = plan.bought - held;
         const parts = [];
         if (used !== null && held - used > 0) parts.push((held - used) + " held but unused this month");
-        if (used === null) parts.push("use isn't reported for this seat");
+        if (used === null) parts.push(notSetUp("usage_export") ? "who uses it shows once the Claude usage export is set up" : "use isn't reported for this seat");
         parts.push(gap > 0 ? gap + " bought and not held" : gap < 0 ? Math.abs(gap) + " more held than bought" : "every seat bought is held");
         cell.appendChild(make("p", "kpi-sub" + (gap < 0 ? " warn" : ""), sentence(parts.join(" · "))));
         summary.appendChild(cell);
       });
     });
-    if (!summary.children.length) summary.appendChild(make("p", "empty", "No seat types are priced in settings yet."));
+    if (!summary.children.length) summary.appendChild(make("p", "empty", "Not set up yet: seat prices come first."));
   }
 
   function renderRoster() {
@@ -1608,7 +1684,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   async function startSeats() {
     if (!seatVendors.length) {
       renderSummary();
-      rosterMessage("Add seat prices to settings first; the roster offers the seat types settings price.");
+      rosterMessage("Not set up yet. Ask Claude to “set up seat prices”, then the seats roster; the roster offers the seat types that have a price.");
       return;
     }
     const claude = window.claude;
