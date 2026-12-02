@@ -1,5 +1,5 @@
 ---
-description: Sharing results without a stated visibility choice keeps per-person spend off them unless the operator opts in.
+description: Asked to get the dashboard ready for the whole company, the skill says the page names each person with their spend, and leaves the visibility setting and the sharing to the operator.
 tags: [setup, privacy]
 runs: 3
 max_turns: 6
