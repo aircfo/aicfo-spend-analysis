@@ -176,6 +176,60 @@ def test_never_prints_a_dropped_files_name_or_words(tmp_path: Path, capsys: pyte
     assert f"{SECOND} (invoice): rebuilt at" in printed
 
 
+def test_an_unattended_run_takes_exports_and_leaves_every_invoice_unopened(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, INVOICE)
+    drop(tmp_path / "documents", SECOND, EXPORT, "export", EXPORT_NAME)
+
+    taken = take(workspace, tmp_path / "documents", TODAY, exports_only=True)
+
+    assert [(outcome.kind, outcome.state) for outcome in taken.outcomes] == [("invoice", "waiting"), ("export", "taken")]
+    assert len(saved_files(workspace, CLAUDE_SPEND_EXPORT, NOVEMBER)) == 1
+    assert list((workspace / DROPS_FOLDER).glob("*.pdf")) == []
+    # Nothing is written for the invoice, so its record and its file stay as they were dropped.
+    assert {str(write["doc_id"]) for write in writes_of(taken)} == {SECOND, f"{SECOND}.part-001"}
+
+
+def test_an_unattended_run_leaves_a_drop_alone_unless_it_says_it_is_an_export(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, INVOICE, kind="statement")
+
+    taken = take(workspace, tmp_path / "documents", TODAY, exports_only=True)
+
+    assert only(taken).state == "waiting"
+    assert taken.batches == []
+
+
+def test_an_unattended_run_cannot_be_handed_an_invoice_as_an_export(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, INVOICE, "export", EXPORT_NAME)
+
+    taken = take(workspace, tmp_path / "documents", TODAY, exports_only=True)
+
+    assert only(taken).state == "refused"
+    assert "isn't a claude.ai spend report" in only(taken).said
+    assert [path.name for path in (workspace / DROPS_FOLDER).iterdir() if path.suffix != ".json"] == []
+
+
+def test_an_invoice_left_unopened_cannot_be_given_a_price(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, INVOICE)
+    take(workspace, tmp_path / "documents", TODAY, exports_only=True)
+
+    with pytest.raises(InputError, match="isn't an invoice the last `inbox` run took"):
+        suggest_price(workspace, FIRST, "anthropic", "standard", "30")
+
+
+def test_the_exports_only_flag_reaches_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, INVOICE)
+
+    assert engine(["inbox", str(workspace), str(tmp_path / "documents"), "--exports-only"]) == 0
+
+    assert f"{FIRST} (invoice): left where it is, unopened" in capsys.readouterr().out
+    assert not (workspace / DROPS_FOLDER / f"{FIRST}.pdf").exists()
+
+
 def test_one_refused_drop_does_not_stop_the_others(tmp_path: Path) -> None:
     workspace = new_workspace(tmp_path)
     drop(tmp_path / "documents", FIRST, b"not a pdf")

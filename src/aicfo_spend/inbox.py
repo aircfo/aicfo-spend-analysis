@@ -4,7 +4,8 @@ Someone who can edit the page drops a claude.ai spend export (CSV) or a vendor's
 (PDF) onto it. The page stores the file in its database's `inbox` collection: base64 text
 cut into parts, then one record naming them, written last. `take` reads those documents
 from the folder they were read into, rebuilds each file, saves an export as a download and
-leaves an invoice in the workspace's inbox for whoever runs the refresh to read. It also
+leaves an invoice in the workspace's inbox for whoever runs the refresh to read. A run nobody is watching takes
+exports only and leaves every invoice unopened in the database. It also
 writes the database writes that mark each drop taken or refused and delete its parts.
 
 Everything in the collection is read as something a stranger may have made. A file's name
@@ -89,8 +90,13 @@ class Taken:
     strangers: int  # documents that aren't a drop or a part; left alone
 
 
-def take(workspace: Path, documents: Path, today: date) -> Taken:
-    """Rebuild every waiting drop into the workspace and write the database writes that record it."""
+def take(workspace: Path, documents: Path, today: date, exports_only: bool = False) -> Taken:
+    """Rebuild every waiting drop into the workspace and write the database writes that record it.
+
+    With exports_only, as a run nobody is watching passes, only spend exports are taken. An
+    invoice is a document from outside the company that an agent would have to read, so it's
+    neither rebuilt nor marked, and stays in the database for a session a person started.
+    """
     workspace = workspace.expanduser()
     if not (workspace / SETTINGS_FILE_NAME).is_file():
         raise InputError(f"{workspace} isn't a workspace; set one up with `aicfo-spend init`")
@@ -145,6 +151,13 @@ def take(workspace: Path, documents: Path, today: date) -> Taken:
             if _is_old(index.get("done_on"), today, KEEP_DAYS) and not index.get("prices"):
                 writes.append(_delete(drop_id))
                 tidied += 1
+            continue
+        if state == STATE_WAITING and exports_only and kind != KIND_EXPORT:
+            outcomes.append(Outcome(
+                drop_id, kind, STATE_WAITING,
+                "left where it is, unopened. Only a refresh a person started reads an invoice, "
+                "so say in the summary that one is waiting for someone to run the bill check",
+            ))
             continue
         if state == STATE_WAITING and taken_so_far >= MOST_DROPS:
             outcomes.append(Outcome(drop_id, kind, STATE_WAITING, f"left for the next run; one run takes {MOST_DROPS} files"))

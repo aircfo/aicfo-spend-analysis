@@ -357,7 +357,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
           <button class="drop-button" type="button" id="drop-choose">Choose files</button>
           <input type="file" id="drop-input" accept=".csv,.pdf,text/csv,application/pdf" multiple hidden>
         </div>
-        <p class="aside" id="drop-about" hidden>A file is kept with this page until the next refresh takes it, and only people who can edit the page can read it. Up to 3 MB each. Keep the name claude.ai gives the export.</p>
+        <p class="aside" id="drop-about" hidden>A file is kept with this page until it's taken, and only people who can edit the page can read it. The next refresh saves a spend export. An invoice waits until someone asks Claude to run the bill check. Up to 3 MB each. Keep the name claude.ai gives the export.</p>
         <p class="drop-status" id="drop-status" role="status"></p>
         <div id="drop-body">
           <div class="skeleton" aria-label="Loading the files">
@@ -1700,7 +1700,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
 
   function stateOf(drop) {
     const on = isDay(drop.done_on) ? " on " + dayName(drop.done_on) : "";
-    if (drop.state === "waiting") return ["Waiting for the next refresh", ""];
+    // An export is saved by any refresh; an invoice is only ever read in one a person started.
+    if (drop.state === "waiting") return [drop.kind === "export" ? "Waiting for the next refresh" : "Waiting for someone to run the bill check with Claude", ""];
     if (drop.state === "taken") return [(drop.kind === "export" ? "Saved" : "Read") + on, ""];
     if (drop.state === "refused") return ["Not used" + on + ". " + plain(drop.reason, 300), "refused"];
     return ["Not something this page stored", "refused"];
@@ -1723,7 +1724,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
 
   function render() {
     if (!drops.length) {
-      message("Nothing here yet. A spend export dropped here brings extra usage up to date at the next refresh; an invoice is checked against the month's numbers.");
+      message("Nothing here yet. A spend export dropped here brings extra usage up to date at the next refresh; an invoice is checked against the month's numbers when someone asks Claude to run the bill check.");
       return;
     }
     const list = make("ul", "drop-list");
@@ -1790,7 +1791,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       }
     }
     if (drops.filter((drop) => drop.state === "waiting").length >= MOST_WAITING) {
-      return [kind, "has to wait: " + MOST_WAITING + " files are already waiting for the next refresh."];
+      return [kind, "has to wait: " + MOST_WAITING + " files are already waiting to be taken."];
     }
     return [kind, null];
   }
@@ -1851,7 +1852,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       const problem = await storeFile(file).catch(() => file.name + ": Not stored. Try again.");
       if (problem) problems.push(problem); else stored += 1;
     }
-    const went = stored === 0 ? "" : stored === 1 ? "Stored 1 file. The next refresh takes it." : "Stored " + stored + " files. The next refresh takes them.";
+    const went = stored === 0 ? "" : stored === 1 ? "Stored 1 file." : "Stored " + stored + " files.";
     say([...problems, went].filter(Boolean).join(" "), problems.length > 0);
     busy = false;
     choose.disabled = false;

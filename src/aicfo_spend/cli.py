@@ -139,6 +139,11 @@ def _parser() -> argparse.ArgumentParser:
     take = commands.add_parser("inbox", help="take the files dropped on the dashboard page into the workspace")
     take.add_argument("folder", help="the workspace folder")
     take.add_argument("documents", help="the folder the page's inbox collection was read into")
+    take.add_argument(
+        "--exports-only",
+        action="store_true",
+        help="take spend exports and leave every invoice unopened in the database, as an unattended run must",
+    )
 
     price = commands.add_parser("inbox-price", help="note the seat price a dropped invoice shows, for a person to confirm")
     price.add_argument("folder", help="the workspace folder")
@@ -339,7 +344,7 @@ def _run_unpack(args: argparse.Namespace) -> int:
 
 
 def _run_inbox(args: argparse.Namespace) -> int:
-    print(inbox.describe(inbox.take(Path(args.folder), Path(args.documents), date.today())))
+    print(inbox.describe(inbox.take(Path(args.folder), Path(args.documents), date.today(), exports_only=args.exports_only)))
     return 0
 
 
