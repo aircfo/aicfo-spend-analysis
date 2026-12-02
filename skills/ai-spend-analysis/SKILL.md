@@ -110,8 +110,8 @@ Ask the operator only for the company's name and a folder. Everything else comes
    operator can forward, and carry on with what is connected.
 3. **Save Ramp's numbers.** Do Daily refresh step 1's first three items: API spend by key,
    Ramp's total for each vendor, and People. Then save the first two again for the whole
-   month before the one being refreshed, from its 1st to its last day, so the forecast, the
-   plan and the change from last month have something to stand on. Skip that step's other
+   month before the one being refreshed, from its 1st to its last day, so the forecast
+   and the change from last month have something to stand on. Skip that step's other
    items: they belong to later stages.
 4. **Run the numbers.** Run `report <month>`, `pace <month>` and `dashboard <month>` (Daily
    refresh step 3, without the bill check or the recommendations).
@@ -315,8 +315,8 @@ would help, and run the numbers and publish after any of them.
   Ramp names the payee, and check it with `settings`. For each one, say whether Ramp's AI
   spend settings can connect it, as `ramp_get_ai_token_spend_connections` shows for the
   providers already there; if so, the Ramp admin adds its key the same way. Until the
-  tool reads a vendor's own usage, its spend shows on the Spend tab as "Other AI tools",
-  kept out of the teams, totals and forecast.
+  tool reads a vendor's own usage, its spend counts in the totals, the pace and the forecast
+  as one group on no team, "Company-wide tools".
 - **What each API key is for.** The report splits API spend by cost category, such as R&D,
   go-to-market or cost of revenue, which is how a finance team books it. A key with a
   `Cost category` tag in Ramp uses that tag. For the rest, call `ramp_api_key_spend` for
@@ -461,8 +461,11 @@ never starts a stage. With someone there, finish by offering the next stage (ste
    new project's API key or a tool being retired, add it to `aicfo-spend.json` as an item of
    `known_changes`: `{"month": "YYYY-MM", "team": "<team>", "product": "api" or "extra usage",
    "amount_usd": <dollars a month, negative for a cut>, "note": "<what it is>"}`, and check it with
-   `settings`. The forecast adds it and says so. The shared page shows the amount and team but
+   `settings`. The forecast adds it and says so, from its month on. The team view shows the amount and team but
    not the note, which stays in the operator's own outputs.
+   If the operator says when seats renew on yearly billing, add it as `seat_renewals`:
+   `{"anthropic": "YYYY-MM-DD"}`. The page's Savings then says seat cuts take effect on that day.
+   Say "forecast", never "plan", for what a month is measured against: the engine does, in everything it prints.
    For a "what if" that isn't decided yet, such as hiring five engineers or a price rise at
    renewal, point the operator to the scenario on the page's Forecast tab instead; it saves nothing.
 6. **Show the results.** Give the page's link. If any source is more than 2 days behind
