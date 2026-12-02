@@ -25,7 +25,7 @@ def write_bills(folder: Path, lines: str) -> None:
 
 def september_checks(folder: Path) -> str:
     spend = build_month(folder, SEPTEMBER, load_settings(folder))
-    return summarize_bills(SEPTEMBER, check_bills(spend, read_bills(folder, load_settings(folder))))
+    return summarize_bills(SEPTEMBER, check_bills(spend, read_bills(folder, load_settings(folder)), load_settings(folder)))
 
 
 def test_a_seat_bill_within_a_dollar_ties(tmp_path: Path) -> None:
@@ -80,7 +80,7 @@ def test_a_usage_invoice_for_a_month_counted_only_in_part_cant_tie_yet(tmp_path:
     write_bills(folder, "2026-10,anthropic,api,500,,,,,\n")
     spend = build_month(folder, october, load_settings(folder))
 
-    checks = check_bills(spend, read_bills(folder, load_settings(folder)))
+    checks = check_bills(spend, read_bills(folder, load_settings(folder)), load_settings(folder))
 
     assert [check.ties for check in checks] == [None]
     assert "counted $300.00 through 2026-10-20, so it can't tie yet" in summarize_bills(october, checks)
@@ -124,7 +124,7 @@ def test_the_dashboard_shows_the_tie_out_in_the_team_view(tmp_path: Path) -> Non
 
     assert dashboard["bills"] == [{"month": "2026-09", "lines": [
         {"vendor": "anthropic", "product": "seats", "kind": "invoice", "billed_cents": 7500, "credit_cents": 7500,
-         "counted_cents": 7500, "counted_through": None, "ties": True}
+         "counted_cents": 7500, "counted_through": None, "ties": True, "seats_not_priced": False}
     ]}]
 
 

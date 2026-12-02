@@ -79,6 +79,13 @@ def test_puts_spend_on_teams_people_and_keys_with_every_unassigned_reason(dashbo
         assert sum(number(row, product) for row in rows(spend, "by_team")) > 0
 
 
+def test_is_a_company_that_has_finished_every_setup_stage(dashboard: dict[str, object]) -> None:
+    stages = rows(dashboard, "setup", "stages")
+
+    assert [stage["id"] for stage in stages] == ["ramp", "usage_export", "seat_prices", "roster", "bills", "schedule"]
+    assert all(stage["done"] is True for stage in stages)
+
+
 def test_shows_what_changed_from_last_month(dashboard: dict[str, object]) -> None:
     change = part(dashboard, "change_from_last_month")
 

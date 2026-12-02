@@ -3,7 +3,9 @@
 This month = seats + usage so far + the last 14 days' average daily usage × days left, plus
 any API spend no current key carries, counted as it stands and not projected.
 It's compared with the month's plan: the forecast for it made as of the last day of the
-month before, saved the first time the month's pace is checked so it never moves.
+month before, saved the first time the month's pace is checked so it never moves. The one
+exception is setup: a plan saved before a later setup stage was done is made again once,
+since spend the plan never knew about would otherwise read as overspending.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from aicfo_spend.months import Month
 from aicfo_spend.raw_store import saved_files
 from aicfo_spend.report import ZERO, MonthSpend, aligned, build_month, dollars, month_directory, total, untied_so_far
 from aicfo_spend.settings import AlertThresholds, Settings
+from aicfo_spend.setup_state import LABELS, forecast_stages_done
 from aicfo_spend.sources.people import read_people_file
 from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_SEATS, PRODUCTS, UNASSIGNED
 
@@ -46,6 +49,11 @@ class Plan:
     # Empty for a plan saved before plans kept it.
     by_product: dict[str, Decimal] = field(default_factory=dict)
     by_team: dict[str, Decimal] = field(default_factory=dict)
+    # The setup stages feeding the forecast that were done when the plan was saved. None for a
+    # plan saved before plans kept it, which is never made again.
+    stages: tuple[str, ...] | None = None
+    # The stages whose setup, later in the month, had the plan made again.
+    made_again_for: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -132,9 +140,9 @@ def pace_of(
     alerts = _spikes(this_month, last_month, through, month, settings.alerts, notes)
     ever_saved = [product for product, source in SOURCE_OF.items() if saved_files(workspace, source)]
     plan, plan_note = plan_for(workspace, settings, month, ever_saved, today)
-    if plan is None:
+    if plan_note:
         notes.append(plan_note)
-    else:
+    if plan is not None:
         alerts += _over_pace(month, sum(rounded_projected.values(), ZERO), plan, settings.alerts)
     return Pace(month, through, _cents(so_far), rounded_projected, plan, alerts, notes,
                 _cents(product_so_far), _cents(product_projected))
@@ -145,16 +153,28 @@ def plan_for(
 ) -> tuple[Plan | None, str]:
     """The month's saved plan, or a new one saved now if it has the history it needs.
 
-    Returns the plan, or None with the reason there isn't one yet. A plan is only saved
+    Returns the plan, or None, with a note when there's something to say: why there's no plan
+    yet, or that setup had it made again. A plan is only saved
     once every usage product in needed (each one with any download saved) has a complete
     month of history, because a frozen plan missing a product would make every later
     check look over pace, even on the 1st, before the month has a download of its own.
     A workspace with no usage download at all has no plan yet either: one saved then would
     be seats alone, the case setup hits when it publishes the page before the first refresh.
+
+    Setup is staged, so a plan can be saved from Ramp alone and the claude.ai export, seat
+    prices or the roster set up days later. Against that plan the month would read as over
+    pace for no reason but finishing setup, so the plan is made again, as of the same day,
+    the first time a check finds a stage done that the plan didn't have.
     """
     path = workspace / "out" / month.label / PLAN_FILE_NAME
+    stages = tuple(forecast_stages_done(workspace, settings))
+    made_again_for: tuple[str, ...] = ()
     if path.exists():
-        return _read_plan(path), ""
+        saved = _read_plan(path)
+        new_stages = tuple(stage for stage in stages if saved.stages is not None and stage not in saved.stages)
+        if not new_stages:
+            return saved, _made_again_note(saved)
+        made_again_for = (*saved.made_again_for, *new_stages)
     if month.first_day > today:
         return None, f"no plan yet: {month.label} hasn't started, so over pace isn't checked"
     needed = list(needed)
@@ -170,21 +190,31 @@ def plan_for(
         )
     by_team = {team: total(amounts) for team, amounts in forecast.by_team.items()}
     by_product = {product: sum((amounts[product] for amounts in forecast.by_team.values()), ZERO) for product in PRODUCTS}
-    plan = Plan(sum(by_team.values(), ZERO), made_as_of, today, by_product, by_team)
-    document = {
+    plan = Plan(sum(by_team.values(), ZERO), made_as_of, today, by_product, by_team, stages, made_again_for)
+    document: dict[str, object] = {
         "month": month.label,
         "made_as_of": made_as_of.isoformat(),
         "saved_on": today.isoformat(),
         "total_usd": f"{plan.total:f}",
         "by_team": {team: f"{amount:f}" for team, amount in sorted(by_team.items())},
         "by_product": {product: f"{amount:f}" for product, amount in by_product.items()},
+        "stages": list(stages),
     }
+    if made_again_for:
+        document["made_again_for"] = list(made_again_for)
     path.parent.mkdir(parents=True, exist_ok=True)
     # Written beside the final name, then renamed, so a crash can't leave half a plan.
     partial = path.with_suffix(".json.partial")
     partial.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     os.replace(partial, path)
-    return plan, ""
+    return plan, _made_again_note(plan)
+
+
+def _made_again_note(plan: Plan) -> str:
+    if not plan.made_again_for:
+        return ""
+    names = " and ".join(LABELS.get(stage, stage) for stage in plan.made_again_for)
+    return f"the plan was made again on {plan.saved_on}, once setup added {names}, so finishing setup doesn't read as overspending"
 
 
 def describe_pace(pace: Pace) -> str:
@@ -313,10 +343,15 @@ def _read_plan(path: Path) -> Plan:
     teams = document.get("by_team", {})
     if not all(isinstance(part, dict) and all(isinstance(value, str) for value in part.values()) for part in (products, teams)):
         raise InputError(problem)
+    stages, made_again_for = document.get("stages"), document.get("made_again_for", [])
+    if not all(part is None or (isinstance(part, list) and all(isinstance(stage, str) for stage in part))
+               for part in (stages, made_again_for)):
+        raise InputError(problem)
     try:
         return Plan(Decimal(total_text), date.fromisoformat(made_text), date.fromisoformat(saved_text),
                     {str(product): Decimal(value) for product, value in products.items()},
-                    {str(team): Decimal(value) for team, value in teams.items()})
+                    {str(team): Decimal(value) for team, value in teams.items()},
+                    None if stages is None else tuple(stages), tuple(made_again_for or ()))
     except (InvalidOperation, ValueError):
         raise InputError(problem) from None
 

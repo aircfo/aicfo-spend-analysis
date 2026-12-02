@@ -149,6 +149,11 @@ def priced_seats(folder: Path) -> dict[str, set[str]]:
 
 def read_roster(path: Path) -> object:
     """The roster's rows, from the Seats tab's download folder or from one rows file."""
+    if not path.exists():
+        raise RosterError(
+            f"there are no Seats tab rows at {path}. Read the page's seats collection into that folder first; "
+            "if nobody has set up the seats roster yet, skip this step and leave people.csv as it is"
+        )
     if not path.is_dir():
         return json.loads(path.read_text(encoding="utf-8"))
     # ArtifactData saves a collection's files under a folder named for it.
@@ -211,8 +216,8 @@ def main(argv: Sequence[str]) -> int:
     if len(argv) not in (2, 4) or (len(argv) == 4 and argv[2] != "--compare"):
         raise SystemExit(__doc__)
     folder, roster_file = Path(argv[0]).expanduser(), Path(argv[1]).expanduser()
-    roster = read_roster(roster_file)
     try:
+        roster = read_roster(roster_file)
         rows, summary = people_rows(roster, priced_seats(folder), newest_ramp_people(folder))
     except RosterError as error:
         raise SystemExit(f"roster_to_people: {error}") from None

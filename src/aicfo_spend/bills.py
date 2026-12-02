@@ -72,6 +72,8 @@ class BillCheck:
     credit: Decimal
     # The last day the counted usage reaches; a month's invoice can't tie before its end.
     counted_through: date | None
+    # A seat bill for a vendor whose seats settings don't price yet: there's nothing to compare it with.
+    seats_not_priced: bool = False
 
     @property
     def difference(self) -> Decimal:
@@ -79,8 +81,9 @@ class BillCheck:
 
     @property
     def ties(self) -> bool | None:
-        """Whether the bill matches, or None when it can't be judged: credits, or a month not yet counted in full."""
-        if self.kind == KIND_CREDITS or self.counted_through is not None:
+        """Whether the bill matches, or None when it can't be judged: credits, a month not yet
+        counted in full, or seats nobody has priced yet."""
+        if self.kind == KIND_CREDITS or self.counted_through is not None or self.seats_not_priced:
             return None
         return abs(self.difference) <= max(TOLERANCE_USD, abs(self.billed) * TOLERANCE_SHARE)
 
@@ -154,7 +157,7 @@ def _dollars(text: str, where: str) -> Decimal | None:
         raise InputError(f"{where} must be a dollar amount like 1200.00, not {text!r}") from None
 
 
-def check_bills(spend: MonthSpend, bills: list[Bill]) -> list[BillCheck]:
+def check_bills(spend: MonthSpend, bills: list[Bill], settings: Settings) -> list[BillCheck]:
     """One check per vendor, product and kind that has a bill paying for the month."""
     billed: dict[tuple[str, str, str], Decimal] = {}
     credit: dict[tuple[str, str, str], Decimal] = {}
@@ -169,8 +172,9 @@ def check_bills(spend: MonthSpend, bills: list[Bill]) -> list[BillCheck]:
         counted = sum((row.amount_usd for row in spend.rows if row.vendor == vendor and row.product == product), ZERO)
         through = spend.coverage.get(product)
         short_of_month_end = through is not None and through[1] < spend.month.last_day
+        seats_not_priced = product == PRODUCT_SEATS and not settings.seats.get(vendor)
         checks.append(BillCheck(vendor, product, kind, amount, counted, credit[(vendor, product, kind)],
-                                through[1] if through and short_of_month_end else None))
+                                through[1] if through and short_of_month_end else None, seats_not_priced))
     return checks
 
 
@@ -182,6 +186,8 @@ def summarize_bills(month: Month, checks: list[BillCheck]) -> str:
         name = f"{check.vendor} {check.product}"
         if check.kind == KIND_CREDITS:
             lines.append(f"  {name}: {dollars(check.billed)} paid for {dollars(check.credit)} of credits, {dollars(check.counted)} used")
+        elif check.seats_not_priced:
+            lines.append(f"  {name}: billed {dollars(check.billed)}; not checked, because {check.vendor}'s seat prices aren't set up yet")
         elif check.counted_through is not None:
             lines.append(f"  {name}: billed {dollars(check.billed)}; counted {dollars(check.counted)} through {check.counted_through}, so it can't tie yet")
         elif check.ties:

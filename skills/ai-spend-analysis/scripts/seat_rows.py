@@ -130,7 +130,7 @@ def read_defaults(folder: Path) -> dict[str, str]:
     document = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
     defaults = document.get("defaults") if isinstance(document, dict) else None
     if not isinstance(defaults, dict):
-        raise SeatRowsError(f"{path} has no defaults yet; ask the two default-seat questions first (Setup step 4.1)")
+        raise SeatRowsError(f"{path} has no defaults yet; ask the two default-seat questions first (Setup stage 4)")
     return {str(vendor).lower(): str(seat).strip() for vendor, seat in defaults.items()}
 
 

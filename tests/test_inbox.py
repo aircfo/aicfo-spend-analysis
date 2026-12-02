@@ -230,6 +230,16 @@ def test_an_invoice_left_unopened_cannot_be_given_a_price(tmp_path: Path) -> Non
         suggest_price(workspace, FIRST, "anthropic", "standard", "30")
 
 
+def test_the_first_seat_price_from_an_invoice_is_added_to_settings_not_compared(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    (workspace / SETTINGS_FILE_NAME).write_text('{"company_name": "Acme"}', encoding="utf-8")
+    drop(tmp_path / "documents", FIRST, INVOICE)
+    take(workspace, tmp_path / "documents", TODAY)
+
+    with pytest.raises(InputError, match="seat prices aren't set up yet, so there's no price to compare"):
+        suggest_price(workspace, FIRST, "anthropic", "standard", "30")
+
+
 def test_the_exports_only_flag_reaches_the_command(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     workspace = new_workspace(tmp_path)
     drop(tmp_path / "documents", FIRST, INVOICE)

@@ -51,6 +51,7 @@ from aicfo_spend.report import (
     totals_by,
 )
 from aicfo_spend.settings import Settings
+from aicfo_spend.setup_state import setup_stages
 from aicfo_spend.sources.people import PeopleFileRow, read_people_file
 from aicfo_spend.sources.ramp import read_people
 from aicfo_spend.spend_table import PRODUCT_EXTRA_USAGE, PRODUCTS, UNASSIGNED, SpendRow
@@ -126,26 +127,36 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
         "people_names": _people_names(workspace, month) if show_people else {},
         "usage": _usage_section(usage, team_name, show_people),
         "other_ai_vendors": _other_ai_section(other_ai_spend(workspace, month, settings)),
-        "bills": _bills_section([previous, spend], read_bills(workspace, settings)),
+        "bills": _bills_section([previous, spend], read_bills(workspace, settings), settings),
+        "setup": _setup_section(workspace, settings, today),
     }
 
 
-def _bills_section(months: list[MonthSpend], bills: list[Bill]) -> list[Json]:
+def _bills_section(months: list[MonthSpend], bills: list[Bill], settings: Settings) -> list[Json]:
     """Each month's check against its bills, last month first: early in a month the one just
     closed is the one that can tie. Company-wide lines name no one, so every view shows them."""
     section: list[Json] = []
     for spend in months:
-        checks = check_bills(spend, bills)
+        checks = check_bills(spend, bills, settings)
         if checks:
             section.append({"month": spend.month.label, "lines": [
                 {"vendor": check.vendor, "product": check.product, "kind": check.kind,
                  "billed_cents": cents(check.billed), "credit_cents": cents(check.credit),
                  "counted_cents": cents(check.counted),
                  "counted_through": check.counted_through.isoformat() if check.counted_through else None,
-                 "ties": check.ties}
+                 "ties": check.ties, "seats_not_priced": check.seats_not_priced}
                 for check in checks
             ]})
     return section
+
+
+def _setup_section(workspace: Path, settings: Settings, today: date) -> Json:
+    """Which setup stages are done, for the page's checklist. The words are the engine's own and
+    name no one, so both views show the same thing."""
+    return {"stages": [
+        {"id": stage.id, "label": stage.label, "done": stage.done, "adds": stage.adds}
+        for stage in setup_stages(workspace, settings, today)
+    ]}
 
 
 def write_dashboard(workspace: Path, month: Month, dashboard: Json) -> Path:

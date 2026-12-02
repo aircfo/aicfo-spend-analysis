@@ -220,6 +220,11 @@ def suggest_price(workspace: Path, drop_id: str, vendor: str, seat_type: str, pr
     seats = load_settings(workspace).seats
     vendor, seat_type = vendor.strip().lower(), seat_type.strip().lower()
     plan = seats.get(vendor, {}).get(seat_type)
+    if plan is None and not any(seats.values()):
+        raise InputError(
+            "seat prices aren't set up yet, so there's no price to compare. Show the operator the price the invoice "
+            f"shows and, once they confirm it, add the seat to {SETTINGS_FILE_NAME} with how many were bought."
+        )
     if plan is None:
         known = ", ".join(f"{name} {each}" for name, plans in sorted(seats.items()) for each in sorted(plans)) or "none yet"
         raise InputError(

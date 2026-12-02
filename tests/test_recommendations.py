@@ -99,6 +99,20 @@ def test_each_rule_finds_its_seat_from_three_whole_months(tmp_path: Path) -> Non
     }
 
 
+def test_without_seat_prices_or_a_roster_it_says_seats_arent_set_up_rather_than_finding_nothing(tmp_path: Path) -> None:
+    folder = company(tmp_path)
+    three_months(folder)
+    (folder / PEOPLE_FILE_NAME).write_text(PEOPLE_CSV_HEADER, encoding="utf-8")
+
+    found, no_roster = find_recommendations(folder, load_settings(folder), SEPTEMBER, TODAY)
+    (folder / SETTINGS_FILE_NAME).write_text("{}", encoding="utf-8")
+    _, no_prices = find_recommendations(folder, load_settings(folder), SEPTEMBER, TODAY)
+
+    assert [item.action for item in found if item.person] == []
+    assert "nobody is on the seats roster yet, so no seat changes are suggested" in no_roster
+    assert "seat prices aren't set up yet, so no seat changes are suggested" in no_prices
+
+
 def test_an_upgrade_saves_at_most_its_average_extra_usage_less_the_price_gap(tmp_path: Path) -> None:
     folder = company(tmp_path)
     three_months(folder)

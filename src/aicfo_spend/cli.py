@@ -20,6 +20,7 @@ from aicfo_spend.raw_store import DATES_IN_NAME, SOURCES, save_raw
 from aicfo_spend import inbox, page_store, recommendations
 from aicfo_spend.report import build_month, describe_change, summarize
 from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings, load_settings
+from aicfo_spend.setup_state import describe_setup, setup_stages
 from aicfo_spend.spend_table import write_spend_csv
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
 from aicfo_spend.workspace import create_workspace
@@ -30,6 +31,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands: dict[str, Callable[[argparse.Namespace], int]] = {
         "init": _run_init,
         "settings": _run_settings,
+        "setup": _run_setup,
         "save": _run_save,
         "report": _run_report,
         "forecast": _run_forecast,
@@ -62,7 +64,10 @@ def describe_settings(settings: Settings) -> str:
             for seat_type, plan in plans.items():
                 lines.append(f"  {vendor} {seat_type}: {plan.bought} bought at ${plan.price_usd:,.2f} a month")
     else:
-        lines.append(f"Seats: none yet; add each vendor's seat prices and seats bought to {SETTINGS_FILE_NAME}")
+        lines.append(
+            f"Seats: not set up yet. The dashboard works without them; add each vendor's seat prices "
+            f"and seats bought to {SETTINGS_FILE_NAME} when you have them"
+        )
     alerts = settings.alerts
     lines.append(
         f"Alerts: a spike is a team's day over {alerts.spike_multiple}× its 28-day median and "
@@ -85,6 +90,9 @@ def _parser() -> argparse.ArgumentParser:
 
     settings = commands.add_parser("settings", help="check a workspace's settings file and summarize it")
     settings.add_argument("folder", help="the workspace folder")
+
+    setup = commands.add_parser("setup", help="list the setup stages, which are done and what the next one adds")
+    setup.add_argument("folder", help="the workspace folder")
 
     save = commands.add_parser("save", help="save a download into the workspace, once and read-only")
     save.add_argument("folder", help="the workspace folder")
@@ -167,14 +175,20 @@ def _run_init(args: argparse.Namespace) -> int:
     for path in created:
         print(f"  created {path}")
     print(
-        f"Next: add your seat prices and seats bought to {SETTINGS_FILE_NAME}, "
-        f"then check it with `aicfo-spend settings {folder}`."
+        "Next: save Ramp's API spend and people list with `aicfo-spend save`, then run `report`, `pace` and "
+        f"`dashboard`. Seat prices and the rest can wait: `aicfo-spend setup {folder}` lists every stage."
     )
     return 0
 
 
 def _run_settings(args: argparse.Namespace) -> int:
     print(describe_settings(load_settings(Path(args.folder).expanduser())))
+    return 0
+
+
+def _run_setup(args: argparse.Namespace) -> int:
+    workspace = Path(args.folder).expanduser()
+    print(describe_setup(setup_stages(workspace, load_settings(workspace), date.today())))
     return 0
 
 
@@ -243,7 +257,7 @@ def _run_report(args: argparse.Namespace) -> int:
         if check:
             print("\n" + check)
     if (workspace / BILLS_FILE_NAME).exists():
-        print("\n" + summarize_bills(month, check_bills(spend, read_bills(workspace, settings))))
+        print("\n" + summarize_bills(month, check_bills(spend, read_bills(workspace, settings), settings)))
     other = other_ai_spend(workspace, month, settings)
     if other is not None:
         print("\n" + summarize_other_ai_spend(month, other))

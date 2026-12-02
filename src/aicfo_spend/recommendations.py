@@ -197,7 +197,13 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
     gap: Decimal | None = None
     if STANDARD in plans and PREMIUM in plans:
         gap = plans[PREMIUM].price_usd - plans[STANDARD].price_usd
-    else:
+    # Setup is staged: without seat prices or a roster there are no seats to judge, which isn't the
+    # same as finding nothing to change.
+    if not plans:
+        notes.append("seat prices aren't set up yet, so no seat changes are suggested")
+    elif not seats:
+        notes.append("nobody is on the seats roster yet, so no seat changes are suggested")
+    elif gap is None:
         notes.append(f"settings have no {VENDOR} {STANDARD} and {PREMIUM} seats, so there are no upgrades or downgrades to suggest")
     # Per month, the most fresh tokens a Standard holder used without paying extra: Premium use at
     # or under that fits in a Standard seat.
