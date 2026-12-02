@@ -1099,6 +1099,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     mix.appendChild(item);
   });
   mixBar.setAttribute("aria-label", "On pace for the month: " + mixLabel.join(", "));
+  mixBar.hidden = !mixBar.firstChild;
 
   const kpis = byId("kpis");
   const lastMonth = headline.last_month ? part(headline.last_month) : null;
