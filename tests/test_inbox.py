@@ -190,6 +190,16 @@ def test_an_unattended_run_takes_exports_and_leaves_every_invoice_unopened(tmp_p
     assert {str(write["doc_id"]) for write in writes_of(taken)} == {SECOND, f"{SECOND}.part-001"}
 
 
+def test_an_unattended_run_leaves_an_invoice_alone_even_when_its_record_is_odd(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, INVOICE, state="approved")
+
+    taken = take(workspace, tmp_path / "documents", TODAY, exports_only=True)
+
+    assert writes_of(taken) == []
+    assert list((workspace / DROPS_FOLDER).glob("*.pdf")) == []
+
+
 def test_an_unattended_run_leaves_a_drop_alone_unless_it_says_it_is_an_export(tmp_path: Path) -> None:
     workspace = new_workspace(tmp_path)
     drop(tmp_path / "documents", FIRST, INVOICE, kind="statement")
@@ -458,11 +468,11 @@ def test_refuses_a_drop_stored_in_a_format_this_version_does_not_read(tmp_path: 
 
 
 def test_refuses_a_drop_of_a_kind_the_page_does_not_offer(tmp_path: Path) -> None:
-    assert "didn't say whether" in refusal_of(tmp_path, kind="settings")
+    assert "wasn't marked as a spend export or an invoice" in refusal_of(tmp_path, kind="settings")
 
 
 def test_refuses_a_drop_in_a_state_the_page_does_not_write(tmp_path: Path) -> None:
-    assert "isn't one the page writes" in refusal_of(tmp_path, state="approved")
+    assert "has a record the page didn't write" in refusal_of(tmp_path, state="approved")
 
 
 def test_ignores_documents_whose_names_the_page_would_not_write(tmp_path: Path) -> None:

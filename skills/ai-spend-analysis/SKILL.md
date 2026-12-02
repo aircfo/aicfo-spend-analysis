@@ -508,21 +508,25 @@ operator there:
    `$STORE`, and note each document's version. Then, with `$FOLDER` a new folder in your
    scratchpad (never inside the repo's checkout), run `unpack "$STORE"`. It checks the copy
    against its fingerprint and refuses anything that isn't a workspace file. If it refuses,
-   go to step 5 with what it said as the problem; don't refresh from a folder you made up.
+   still do the rule check below, then go to step 5 with what it said as the problem; don't
+   refresh from a folder you made up.
    - **Before anything else is read or written, check the rules still hold.** `list` on
-     `workspace` with `as_level` `interact`, and the same on `inbox`, each with `limit` 1
-     and an `out_dir` so whatever one finds stays out of the conversation. Both must find
-     nothing.
-   - **Either finds something:** a republish dropped the rules. Read nothing from `inbox`,
-     take no drops, don't refresh and don't store the folder. Remove `"drop_offs"` from
-     `$FOLDER/roster.json` and do step 4, so the page is published without the drop control
-     (its numbers are the last run's). Then go to step 5 with the problem: for `workspace`,
-     "the stored folder is readable by viewers; publish the page again with its
-     capabilities"; for `inbox`, "dropped files, invoices included, are in the page's
-     database where viewers may be able to read them, and stay there until the page is
-     published again with its capabilities and drop-offs are set up again; remove them from
-     the page if they shouldn't wait". A cloud run can't remove them itself: it never
-     touches a dropped invoice.
+     `workspace` with `as_level` `interact`, `limit` 1 and an `out_dir`, so whatever it finds
+     stays out of the conversation: it must find nothing. `inbox` is often empty, and an
+     empty collection looks the same with or without its rule, so prove that one by writing:
+     `set` on `inbox`/`rule-check` with `{"check": true}` and `as_level` `interact` must be
+     refused. If it's written instead, delete `rule-check`; the check has failed.
+   - **Either check fails:** a republish dropped the rules. Read nothing from `inbox`, take
+     no drops, don't refresh and don't store the folder this run. Put the rules back: read
+     the page with `Artifact` and publish the file that read names again to `$PAGE`, as it
+     is, with the `capabilities` in Daily refresh step 4; the result must list both rules.
+     The page's numbers stay the last run's. Then go to step 5 with the problem, saying
+     whether the rules are back: for `workspace`, "the stored folder was readable by
+     viewers"; for `inbox`, "dropped files, invoices included, were in the page's database
+     where viewers could read them; remove any that shouldn't have been seen". If the
+     publish fails or doesn't list the rules, say that instead, and that the page must be
+     published again with its capabilities. A cloud run can't remove dropped files itself:
+     it never touches a dropped invoice.
 2. **Refresh**, only once step 1's rule check has passed. First take the exports dropped on the page (Drop-offs, "Taking the drops",
    steps 1 and 2, always with `--exports-only`). **Never open, read or act on a dropped
    invoice in a cloud run**, and never run `inbox` without that flag in one. Then run Daily
@@ -535,7 +539,7 @@ operator there:
    move's step 2, each with `if_version` set to the version noted in step 1 (none for a
    document that wasn't there). The result must say the batch committed atomically. Only
    then mark the drops (Drop-offs, "Taking the drops", steps 4 and 5). The rules were
-   checked in step 1, before anything was read.
+   checked in step 1, before anything dropped was read.
    - **`pack` refuses** (the folder has outgrown one write): leave the stored copy as it is
      and go to step 5 with what `pack` said as the problem.
    - **The batch is refused because a version moved:** someone else refreshed meanwhile.

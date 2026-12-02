@@ -96,12 +96,20 @@ FINEST_SPEND_DIGITS = -12
 # What the export's text columns hold in practice: an email address, and a short product or
 # model name such as "Claude Code" or "claude-opus-4-1". Reports print these, and an agent
 # reads the reports, so a sentence in one of them is refused where the file comes in.
-EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63}){1,8}$")
+# The email is held to the shape addresses have, not to everything the standard allows: a
+# hyphen or a dot can stand in for a space, so the pieces and the whole length are counted.
+_WORD = r"[A-Za-z0-9]+"
+_LABEL = rf"{_WORD}(-{_WORD}){{0,2}}"
+EMAIL = re.compile(rf"^{_WORD}([._%+'-]{_WORD}){{0,4}}@{_LABEL}(\.{_LABEL}){{1,3}}$")
+MOST_EMAIL_CHARACTERS = 64
 # claude.ai puts a label in brackets, a word or two, where a row has no person behind it.
 NO_PERSON = re.compile(r"^\([A-Za-z]{1,20}( [A-Za-z]{1,20}){0,2}\)$")
 NAME = re.compile(r"^[A-Za-z0-9._:/()-]{1,40}( [A-Za-z0-9._:/()-]{1,40}){0,2}$")
 MOST_NAME_CHARACTERS = 40
 NAME_COLUMNS = ("product", "model")
+# Reports print one line per product and model, so an export can't bring a page of them.
+# Real exports hold about ten of each.
+MOST_NAMES = {"product": 20, "model": 40}
 
 
 def check_spend_export(text: str, label: str) -> None:
@@ -111,20 +119,32 @@ def check_spend_export(text: str, label: str) -> None:
     an email address or a short name reaches what the reports print. Its messages name the
     line and the column and never quote the file.
     """
+    if "\x00" in text:
+        raise InputError(f"{label} holds a character no spend export has (a NUL); export it from claude.ai again")
     parse_spend_export(text, label)
     parse_export_usage(text, label)
+    names: dict[str, set[str]] = {column: set() for column in NAME_COLUMNS}
     for line_number, record in enumerate(csv.DictReader(io.StringIO(text)), start=2):
         where = f"{label} line {line_number}"
         email = (record.get("user_email") or "").strip()
-        if email and not EMAIL.fullmatch(email) and not NO_PERSON.fullmatch(email):
+        if email and not _is_email(email) and not NO_PERSON.fullmatch(email):
             raise InputError(f"{where} has a user_email that isn't a plain email address")
         for column in NAME_COLUMNS:
             name = (record.get(column) or "").strip()
-            if name and (len(name) > MOST_NAME_CHARACTERS or not NAME.fullmatch(name)):
+            if name and (len(name) > MOST_NAME_CHARACTERS or "//" in name or not NAME.fullmatch(name)):
                 raise InputError(
                     f"{where} has a {column} that isn't a short plain name: at most {MOST_NAME_CHARACTERS} characters and "
                     "three words of letters, digits and . _ - : / ( )"
                 )
+            names[column].add(name.lower())
+            if len(names[column]) > MOST_NAMES[column]:
+                raise InputError(
+                    f"{label} has more than {MOST_NAMES[column]} different {column} names, more than a spend export holds"
+                )
+
+
+def _is_email(email: str) -> bool:
+    return len(email) <= MOST_EMAIL_CHARACTERS and EMAIL.fullmatch(email) is not None
 
 
 def _number(record: dict[str, str], column: str) -> Decimal | None:
@@ -140,7 +160,7 @@ def _number(record: dict[str, str], column: str) -> Decimal | None:
 
 def _count(record: dict[str, str], column: str, where: str) -> int:
     number = _number(record, column)
-    if number is None or number < 0 or number.adjusted() >= MOST_COUNT_DIGITS:
+    if number is None or number < 0 or number.adjusted() >= MOST_COUNT_DIGITS or number != number.to_integral_value():
         raise InputError(f"{where} has a {column} that isn't a count: a whole number, 0 or more, with at most {MOST_COUNT_DIGITS} digits")
     return int(number)
 
@@ -149,6 +169,9 @@ def _spend(record: dict[str, str], where: str) -> Decimal:
     amount = _number(record, "total_net_spend_usd")
     if amount is None:
         raise InputError(f"{where} has a spend that isn't a number")
-    if amount != 0 and not FINEST_SPEND_DIGITS <= amount.adjusted() < MOST_SPEND_DIGITS:
+    if amount == 0:
+        # Zero can be written with any exponent, and 0e-999999999 printed in full is a gigabyte of zeros.
+        return Decimal(0)
+    if not FINEST_SPEND_DIGITS <= amount.adjusted() < MOST_SPEND_DIGITS:
         raise InputError(f"{where} has a spend that isn't a number of dollars a company could spend in a month")
     return amount

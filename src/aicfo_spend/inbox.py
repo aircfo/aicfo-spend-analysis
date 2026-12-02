@@ -154,7 +154,7 @@ def take(workspace: Path, documents: Path, today: date, exports_only: bool = Fal
                 writes.append(_delete(drop_id))
                 tidied += 1
             continue
-        if state == STATE_WAITING and exports_only and kind != KIND_EXPORT:
+        if exports_only and kind != KIND_EXPORT:
             outcomes.append(Outcome(
                 drop_id, kind, STATE_WAITING,
                 "left where it is, unopened. Only a refresh a person started reads an invoice, "
@@ -167,7 +167,7 @@ def take(workspace: Path, documents: Path, today: date, exports_only: bool = Fal
         taken_so_far += 1
         try:
             if state != STATE_WAITING:
-                raise _Refused("its record isn't one the page writes; drop the file again")
+                raise _Refused("has a record the page didn't write; drop the file again")
             content = _rebuilt(source, drop_id, index, present)
             if kind == KIND_EXPORT:
                 # Each save in one run gets its own second, since a saved file is named to the second.
@@ -175,7 +175,7 @@ def take(workspace: Path, documents: Path, today: date, exports_only: bool = Fal
             elif kind == KIND_INVOICE:
                 said = _keep_invoice(target, drop_id, content)
             else:
-                raise _Refused("the page didn't say whether it's a spend export or an invoice; drop the file again")
+                raise _Refused("wasn't marked as a spend export or an invoice; drop the file again")
         except _Refused as refusal:
             outcomes.append(Outcome(drop_id, kind, STATE_REFUSED, _reason(refusal)))
             writes += _finished(drop_id, present, {"state": STATE_REFUSED, "reason": _reason(refusal), "done_on": today.isoformat()})
