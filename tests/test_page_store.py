@@ -280,3 +280,79 @@ def test_unpacks_beside_an_engine_the_launcher_downloaded(acme: Path, tmp_path: 
     (tmp_path / "rebuilt" / ".engine").mkdir(parents=True)
 
     assert unpack(tmp_path / "documents", tmp_path / "rebuilt") > 200
+
+
+def test_refuses_to_pack_a_download_folder_that_is_not_a_month(tmp_path: Path) -> None:
+    workspace = build_acme_demo(tmp_path / "acme").parents[2]
+    duplicate = workspace / "raw" / "2026-11 copy"
+    duplicate.mkdir()
+    a_download = next(path for path in sorted((workspace / "raw" / "2026-11").iterdir()))
+    (duplicate / a_download.name).write_bytes(a_download.read_bytes())
+
+    with pytest.raises(InputError, match="isn't a month, so it can't be packed"):
+        pack(workspace, tmp_path / "documents", TODAY)
+
+
+def test_packing_beside_other_files_deletes_none_of_them(acme: Path, tmp_path: Path) -> None:
+    neighbour = tmp_path / "documents" / COLLECTION / "aicfo-spend.json"
+    neighbour.parent.mkdir(parents=True)
+    neighbour.write_text("{}", encoding="utf-8")
+
+    pack(acme, tmp_path / "documents", TODAY)
+
+    assert neighbour.read_text(encoding="utf-8") == "{}"
+
+
+def test_refuses_a_copy_that_unpacks_to_far_more_than_a_workspace(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    monkeypatch.setattr("aicfo_spend.page_store.MOST_UNPACKED_BYTES", 1000)
+
+    with pytest.raises(InputError, match="far more than a workspace holds"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert not (tmp_path / "rebuilt").exists()
+
+
+@pytest.mark.parametrize("archive", [b"not a compressed copy", gzip.compress(b"not an archive of files")])
+def test_says_plainly_when_the_copy_is_not_one_pack_made(acme: Path, tmp_path: Path, archive: bytes) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    repack(tmp_path / "documents", archive)
+
+    with pytest.raises(InputError, match="isn't a copy pack made|doesn't belong|no aicfo-spend.json"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+
+def test_a_refused_copy_leaves_no_half_built_folder(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    plain = io.BytesIO()
+    with tarfile.open(fileobj=plain, mode="w") as tar:
+        for name in ("aicfo-spend.json", "people.csv", "../outside.json"):
+            member = tarfile.TarInfo(name)
+            member.size = 2
+            tar.addfile(member, io.BytesIO(b"{}"))
+    repack(tmp_path / "documents", gzip.compress(plain.getvalue()))
+
+    with pytest.raises(InputError, match="doesn't belong in one"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert not (tmp_path / "rebuilt").exists()
+    assert not (tmp_path / "outside.json").exists()
+
+
+def test_refuses_an_index_that_lists_more_parts_than_pack_writes(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    index_path = tmp_path / "documents" / COLLECTION / "index.json"
+    index = json.loads(index_path.read_text(encoding="utf-8"))
+    index["parts"] = [f"part-{number:03d}" for number in range(1, MOST_PARTS + 2)]
+    index_path.write_text(json.dumps(index), encoding="utf-8")
+
+    with pytest.raises(InputError, match="never writes more than"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+
+def test_refuses_a_copy_whose_file_count_differs_from_its_index(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    repack(tmp_path / "documents", archive_holding("aicfo-spend.json"))
+
+    with pytest.raises(InputError, match="its index says"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt")

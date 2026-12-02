@@ -20,6 +20,7 @@ import io
 import json
 import re
 import tarfile
+import zlib
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
@@ -64,6 +65,8 @@ TOP_LEVEL_FILES = (
 )
 # The launcher keeps a downloaded engine in the folder, and may have put it there before unpack runs.
 ENGINE_FOLDER = ".engine"
+# Far more than a workspace that fits five parts unpacks to; a copy claiming more isn't one.
+MOST_UNPACKED_BYTES = 64 * 1024 * 1024
 MONTH_LABEL = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 PART_FILE_NAME = re.compile(r"^part-\d{3}\.json$")
 
@@ -94,7 +97,9 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
     folder = out.expanduser() / COLLECTION
     folder.mkdir(parents=True, exist_ok=True)
     for stale in folder.glob("*.json"):
-        stale.unlink()
+        # Only an earlier pack's own documents: the folder may hold other things.
+        if stale.name == INDEX_FILE_NAME or PART_FILE_NAME.fullmatch(stale.name):
+            stale.unlink()
     names = [f"part-{number:03d}" for number in range(1, len(parts) + 1)]
     index = {
         "format": FORMAT,
@@ -122,13 +127,17 @@ def unpack(documents: Path, folder: Path) -> int:
     names = index.get("parts")
     if not isinstance(names, list) or not names:
         raise InputError(f"{source / INDEX_FILE_NAME} doesn't list any parts; read the workspace from the database again")
+    if len(names) > MOST_PARTS:
+        raise InputError(f"{source / INDEX_FILE_NAME} lists {len(names)} parts, and pack never writes more than {MOST_PARTS}")
     pieces: list[str] = []
     for name in names:
-        if not isinstance(name, str) or not PART_FILE_NAME.match(f"{name}.json"):
+        if not isinstance(name, str) or not PART_FILE_NAME.fullmatch(f"{name}.json"):
             raise InputError(f"{source / INDEX_FILE_NAME} names a part this tool didn't write: {name!r}")
         content = _read_document(source / f"{name}.json").get("content")
         if not isinstance(content, str):
             raise InputError(f"{source / name}.json has no content; read the workspace from the database again")
+        if len(content) > PART_CHARACTERS:
+            raise InputError(f"{source / name}.json is longer than any part pack writes")
         pieces.append(content)
     try:
         archive = base64.b64decode("".join(pieces), validate=True)
@@ -150,24 +159,49 @@ def unpack(documents: Path, folder: Path) -> int:
     if target.exists() and (not target.is_dir() or any(path.name != ENGINE_FOLDER for path in target.iterdir())):
         raise InputError(f"{target} already has something in it; unpack into a new or empty folder")
 
-    written = 0
-    with tarfile.open(fileobj=io.BytesIO(gzip.decompress(archive)), mode="r:") as tar:
-        for member in tar.getmembers():
-            # The archive comes from a shared database, so only the files pack writes are let through.
-            if not member.isfile() or not _is_packable(member.name):
-                raise InputError(f"the packed workspace holds something that doesn't belong in one: {member.name!r}")
-            reader = tar.extractfile(member)
-            if reader is None:
-                raise InputError(f"the packed workspace's {member.name} can't be read")
-            path = target / member.name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(reader.read())
-            if member.name.startswith("raw/"):
-                path.chmod(0o444)
-            written += 1
+    # Everything is checked before anything is written, so a refused copy leaves no half-built folder.
+    files = _checked_files(archive)
+    if index.get("files") != len(files):
+        raise InputError(f"the packed workspace holds {len(files)} files and its index says {index.get('files')}")
+    for name, content in files.items():
+        path = target / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        if name.startswith("raw/"):
+            path.chmod(0o444)
     for name in ("raw", "out"):
         (target / name).mkdir(exist_ok=True)
-    return written
+    return len(files)
+
+
+def _checked_files(archive: bytes) -> dict[str, bytes]:
+    """The files in a packed copy, refusing anything pack wouldn't have written.
+
+    The copy comes from a shared database, so it's read as something a stranger may have made.
+    """
+    not_a_copy = InputError("the packed workspace isn't a copy pack made; read the workspace from the database again")
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(archive)) as compressed:
+            plain = compressed.read(MOST_UNPACKED_BYTES + 1)
+    except (OSError, EOFError, zlib.error):
+        raise not_a_copy from None
+    if len(plain) > MOST_UNPACKED_BYTES:
+        raise InputError("the packed workspace unpacks to far more than a workspace holds, so it wasn't unpacked")
+    files: dict[str, bytes] = {}
+    try:
+        with tarfile.open(fileobj=io.BytesIO(plain), mode="r:") as tar:
+            for member in tar.getmembers():
+                if not member.isfile() or not _is_packable(member.name) or member.name in files:
+                    raise InputError(f"the packed workspace holds something that doesn't belong in one: {member.name!r}")
+                reader = tar.extractfile(member)
+                if reader is None:
+                    raise InputError(f"the packed workspace's {member.name} can't be read")
+                files[member.name] = reader.read()
+    except tarfile.TarError:
+        raise not_a_copy from None
+    if SETTINGS_FILE_NAME not in files:
+        raise InputError(f"the packed workspace has no {SETTINGS_FILE_NAME}, so it isn't a workspace")
+    return files
 
 
 def _files_to_pack(workspace: Path, today: date) -> tuple[list[str], int]:
@@ -175,11 +209,18 @@ def _files_to_pack(workspace: Path, today: date) -> tuple[list[str], int]:
     kept += sorted(
         path.relative_to(workspace).as_posix()
         for path in (workspace / "out").glob(f"*/{PLAN_FILE_NAME}")
-        if MONTH_LABEL.match(path.parent.name)
+        if MONTH_LABEL.fullmatch(path.parent.name)
     )
     downloads = {source: saved_files(workspace, source) for source in (*MONTH_TO_DATE_SOURCES, RAMP_PEOPLE)}
     keep = _downloads_to_keep(downloads, today)
     every = [saved.path for files in downloads.values() for saved in files]
+    for path in every:
+        name = path.relative_to(workspace).as_posix()
+        if not _is_packable(name):
+            raise InputError(
+                f"{workspace / name} is in a folder that isn't a month, so it can't be packed. "
+                f"Move {path.parent} out of {workspace / 'raw'} and pack again."
+            )
     kept += sorted(path.relative_to(workspace).as_posix() for path in every if path in keep)
     return kept, len(every) - len(keep)
 
@@ -229,11 +270,11 @@ def _is_packable(name: str) -> bool:
     if name in TOP_LEVEL_FILES:
         return True
     parts = name.split("/")
-    if len(parts) != 3 or not MONTH_LABEL.match(parts[1]):
+    if len(parts) != 3 or not MONTH_LABEL.fullmatch(parts[1]):
         return False
     if parts[0] == "out":
         return parts[2] == PLAN_FILE_NAME
-    return parts[0] == "raw" and FILE_NAME.match(parts[2]) is not None
+    return parts[0] == "raw" and FILE_NAME.fullmatch(parts[2]) is not None
 
 
 def _write_document(path: Path, document: dict[str, object]) -> Path:

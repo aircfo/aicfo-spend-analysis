@@ -372,18 +372,25 @@ page's link and `$STORE` is a new folder in your scratchpad.
 **Moving a folder to the cloud** is done once, on the computer that has the folder, with the
 operator there:
 
-1. Run `pack "$STORE"` and write `$STORE/workspace/`'s files to the page in one `ArtifactData`
-   `batch`: a `set` for each, the parts first and `index` last, with `collection` `workspace`,
-   `doc_id` the file's name without `.json`, and `file_path` the file. The result must say
-   the batch committed atomically; if it says the writes went one at a time and one failed,
-   write the batch again before going on. The tool also answers with a note that the write looks like
-   embedded files and suggests uploading an asset. That note is expected. **Never upload the
-   folder as an asset**: an asset can be fetched by everyone who can open the page.
-2. Read the page, then publish it again to its link with the `capabilities` in Daily refresh
-   step 4. Then check the rule: `ArtifactData` `list` on `workspace` with `as_level` `view`,
-   and again with `as_level` `interact`, must both find nothing. If either finds documents,
-   delete them and stop.
-3. Tell the operator what this changes, and get a yes before creating the task: the folder's
+1. **Set the rule first, before any of the folder is stored.** Read the page, then publish it
+   again to its link with the `capabilities` in Daily refresh step 4. The publish result must
+   list `workspace read admin write admin`. Then prove it: `ArtifactData` `set` on
+   `workspace`/`rule-check` with `{"check": true}` and `as_level` `interact` must be refused,
+   and after you `set` the same document as yourself, a `get` of it with `as_level` `view`
+   and again with `interact` must both find nothing. Delete `rule-check`. If any of that
+   goes another way, stop: the folder isn't stored until the rule holds.
+2. **Store the folder.** Run `pack "$STORE"` and write `$STORE/workspace/`'s files to the page
+   in one `ArtifactData` `batch`: a `set` for each, the parts first and `index` last, with
+   `collection` `workspace`, `doc_id` the file's name without `.json`, and `file_path` the
+   file. The result must say the batch committed atomically. If it doesn't, or a write
+   failed, see "If a write lands in part" below. The tool also answers with a note that the
+   write looks like embedded files and suggests uploading an asset. That note is expected.
+   **Never upload the folder as an asset**: an asset can be fetched by everyone who can open
+   the page.
+3. **Prove the stored copy rebuilds.** Do Each run step 1 into a second scratch folder and
+   run `report` for the latest month there; it must print the same totals as in `$FOLDER`.
+   Keep the computer's folder until the first cloud run has worked.
+4. Tell the operator what this changes, and get a yes before creating the task: the folder's
    contents, which name people, are now also stored with the page; the task signs in to Ramp
    as them through the Ramp connector, whose sign-in lasts about a month; and the claude.ai
    spend export still needs a computer (unpack there as in Each run step 1, save the export,
@@ -395,8 +402,8 @@ operator there:
    sends anything." The version is the one in `scripts/run_engine.py`, so the task runs the
    release the operator installed, never unreleased work. The task's one source is the
    repo `https://github.com/aircfo/aicfo-spend-analysis`.
-4. Turn off any Cowork task that refreshes the same folder. From then on the page holds the
-   folder; a computer's copy goes stale, so start local work by unpacking as in step 1 below.
+5. Turn off any Cowork task that refreshes the same folder. From then on the page holds the
+   folder, so start local work by unpacking as in Each run step 1.
 
 **Each run:**
 
@@ -404,23 +411,35 @@ operator there:
    loaded. `ArtifactData` `list` on `workspace` at `$PAGE` with `out_dir`
    `$STORE`, and note each document's version. Then, with `$FOLDER` a new folder in your
    scratchpad (never inside the repo's checkout), run `unpack "$STORE"`. It checks the copy
-   against its fingerprint and refuses anything that isn't a workspace file.
+   against its fingerprint and refuses anything that isn't a workspace file. If it refuses,
+   go to step 5 with what it said as the problem; don't refresh from a folder you made up.
 2. **Refresh.** Run Daily refresh steps 1 and 3, skipping what needs a person or a browser:
    the spend export (the last one saved stays, and the page says how old it is), questions
    about bills, and recording what came of recommendations. Name each skipped thing in the
    summary. The roster step still runs, so the Seats tab stays the one roster.
 3. **Store the folder.** Run `pack "$STORE-new"` and write its files in one `batch` as in the
-   move's step 1, each with `if_version` set to the version noted in step 1 (none for a
-   document that wasn't there). One batch lands whole or not at all. If it's refused because
-   a version moved, someone else refreshed meanwhile: stop and say so, and write nothing more.
-4. **Update the page** as in Daily refresh step 4.
-5. **Write the status.** `set` `status`/`latest` to `{"ok": true or false, "checked_on":
-   "<today>", "through": "<yesterday>", "problem": "<plain words, or empty>"}`, with
-   `if_version` from a `get` when it exists. Write it when the run fails too. If Ramp's tools
+   move's step 2, each with `if_version` set to the version noted in step 1 (none for a
+   document that wasn't there). The result must say the batch committed atomically.
+   - **`pack` refuses** (the folder has outgrown one write): leave the stored copy as it is
+     and go to step 5 with what `pack` said as the problem.
+   - **The batch is refused because a version moved:** someone else refreshed meanwhile.
+     Don't write the folder or the page; go to step 5 and say so.
+4. **Update the page** as in Daily refresh step 4, publishing to `$PAGE`. If the folder's
+   `dashboard-url.txt` names another link, or none, stop and go to step 5: never publish a
+   new page from a cloud run.
+5. **Write the status**, whether the run worked or not. `set` `status`/`latest` to `{"ok":
+   true or false, "checked_on": "<today>", "through": "<yesterday>", "problem": "<plain
+   words, or empty>"}`, with `if_version` from a `get` when it exists. If Ramp's tools
    are missing or refuse the sign-in, the problem is "Ramp needs reconnecting: open
    claude.ai, Settings, Connectors, and connect Ramp again."
 6. **Finish with the summary** as in Daily refresh step 6, as your last message. Files on
    this machine are gone when the run ends, so don't write `summary.txt`.
+
+**If a write lands in part** (the result doesn't say atomically, or names a failed write),
+the stored copy may not rebuild. The good copy is still in `$FOLDER` on this machine, so fix
+it before the run ends: `list` `workspace` again for the versions now there, and write the
+same batch again with those. Repeat until one batch lands whole, then check it as in the
+move's step 3. If it can't be made whole, say so first in the status and the summary.
 
 ## Hard rules
 
