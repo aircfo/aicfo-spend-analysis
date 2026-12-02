@@ -253,7 +253,7 @@ def person_named(name: str) -> Person:
 API_KEYS: tuple[ApiKey, ...] = (
     ApiKey(
         "prod-support-bot", "ANTHROPIC",
-        ((date(2026, 8, 1), 120), (date(2026, 9, 1), 380), (date(2026, 10, 1), 520), (SUPPORT_BOT_LAUNCH, 1650)),
+        ((date(2026, 8, 1), 120), (date(2026, 9, 1), 380), (date(2026, 10, 1), 520), (SUPPORT_BOT_LAUNCH, 1900)),
         department_tag="Support", cost_category_tag="Cost of revenue",
     ),
     ApiKey("prod-doc-parser", "ANTHROPIC", growing(640), owner=person_named("Felix Brandt")),
@@ -377,6 +377,8 @@ def _write_roster_and_settings(workspace: Path, before_the_seat_changes: bool) -
         }],
         "api_cost_categories": API_COST_CATEGORIES,
         "other_ai_vendors": list(OTHER_AI_VENDORS),
+        # Claude seats are billed by the year, so cutting seats saves money from this day.
+        "seat_renewals": {"anthropic": "2027-03-01"},
     }
     (workspace / SETTINGS_FILE_NAME).write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
 
