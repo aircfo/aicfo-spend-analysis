@@ -8,6 +8,7 @@ Without Node the page-script tests are skipped, and the data checks still run.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 from datetime import date
@@ -31,7 +32,20 @@ OCTOBER = Month(2026, 10)
 TODAY = date(2026, 10, 22)
 RUN_PAGE = Path(__file__).with_name("run_page.js")
 NODE = shutil.which("node")
-needs_node = pytest.mark.skipif(NODE is None, reason="running the page's script needs Node")
+NO_NODE = "Node isn't installed, so the page's own script wasn't run and what the page shows wasn't checked"
+
+
+@pytest.fixture
+def node() -> str:
+    """Locally a missing Node skips these tests and says why. In CI it fails: a green run must mean the page was checked."""
+    if NODE is None:
+        if os.environ.get("CI"):
+            pytest.fail(NO_NODE)
+        pytest.skip(NO_NODE)
+    return NODE
+
+
+needs_node = pytest.mark.usefixtures("node")
 
 Shown = dict[str, str]
 

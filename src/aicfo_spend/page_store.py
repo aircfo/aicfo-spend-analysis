@@ -90,7 +90,7 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
     if len(parts) > MOST_PARTS:
         raise InputError(
             f"{workspace} packs to {len(parts)} parts, and one database write holds {MOST_PARTS}. "
-            "Nothing was written. Keep the folder on a computer for now, and report this at "
+            "Nothing was written, and the copy stored with the page is as it was. Report this at "
             "github.com/aircfo/aicfo-spend-analysis/issues"
         )
 

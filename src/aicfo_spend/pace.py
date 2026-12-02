@@ -214,6 +214,8 @@ def plan_for(
     """
     path = workspace / "out" / month.label / PLAN_FILE_NAME
     saved = _read_plan(path) if path.exists() else None
+    if saved is not None and not all(amount.is_finite() for amount in (saved.total, *saved.by_team.values(), *saved.by_product.values())):
+        raise InputError(f"{path} isn't a plan the tool wrote: an amount in it isn't a number. Removing it lets the next check save a new plan")
     needed = list(needed)
     if saved is not None and (saved.parts is None or month.last_day < today):
         return saved, _plan_notes(saved, month, needed, set())

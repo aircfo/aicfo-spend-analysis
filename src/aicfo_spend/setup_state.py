@@ -118,6 +118,14 @@ def scheduled_where(workspace: Path) -> str | None:
     return where if isinstance(where, str) and where in SCHEDULE_PLACES else None
 
 
+def describe_schedule(workspace: Path) -> str:
+    """The record in fixed words, for a run to check before it refreshes: two schedulers must never refresh one page."""
+    where = scheduled_where(workspace)
+    if where is None:
+        return "Daily refresh: none recorded."
+    return f"Daily refresh: recorded as running {'on a computer' if where == ON_THIS_COMPUTER else 'in the cloud'} ({where})."
+
+
 def record_schedule(workspace: Path, where: str, today: date) -> str:
     """Record where the daily refresh runs, or that none does, keeping everything else roster.json holds."""
     if where not in (*SCHEDULE_PLACES, NOT_SCHEDULED):

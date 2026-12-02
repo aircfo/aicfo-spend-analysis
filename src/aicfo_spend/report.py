@@ -136,6 +136,10 @@ def summarize(spend: MonthSpend, company_name: str = "") -> str:
     vendors = sorted(by_vendor, key=lambda vendor: -total(by_vendor[vendor]))
 
     title = f"AI spend for {spend.month.label}" + (f" ({company_name})" if company_name else "")
+    if not spend.rows:
+        # A table of $0.00 would read as a month with no spend, when nothing is saved to count.
+        lines = [title, "", f"Nothing is saved for {spend.month.label} yet, so there's no spend to show."]
+        return "\n".join(lines + (["", "Notes:", *(f"  - {note}" for note in spend.notes)] if spend.notes else []))
     lines = [title, "", *breakdown("Team", team_order(by_team), by_team, with_total=True, not_set_up=spend.not_set_up)]
     lines += ["", *breakdown("Vendor", vendors, by_vendor, with_total=False, not_set_up=spend.not_set_up)]
     if by_reason:
@@ -213,7 +217,7 @@ def _api_rows(
     files = saved_files(workspace, RAMP_API_KEYS, month)
     saved = fullest_in_month(files, month)
     if saved is None:
-        notes.append(f"no Ramp API spend is saved for {month.label}, so API shows $0")
+        notes.append(f"no Ramp API spend is saved for {month.label}, so API is left out")
         return [], None
     if saved.end != month.last_day:
         notes.append(f"Ramp API spend covers {saved.start} to {saved.end}, not the whole month")

@@ -20,7 +20,7 @@ from aicfo_spend.raw_store import DATES_IN_NAME, REPLACED_NOTE, SOURCES, save_ra
 from aicfo_spend import inbox, page_store, recommendations
 from aicfo_spend.report import build_month, describe_change, summarize
 from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings, load_settings
-from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_setup, record_schedule, setup_problems, setup_stages
+from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_schedule, describe_setup, record_schedule, setup_problems, setup_stages
 from aicfo_spend.spend_table import write_spend_csv
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
 from aicfo_spend.workspace import create_workspace
@@ -96,12 +96,13 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("folder", help="the workspace folder")
 
     schedule = commands.add_parser(
-        "schedule", help="record where the daily refresh runs, or that none does, so setup and the dashboard can say so"
+        "schedule", help="record where the daily refresh runs, or that none does, so setup and the dashboard can say so; or show the record"
     )
     schedule.add_argument("folder", help="the workspace folder")
     schedule.add_argument(
-        "where", choices=(ON_THIS_COMPUTER, IN_THE_CLOUD, NOT_SCHEDULED),
-        help="computer: a scheduled task on this computer; cloud: a cloud scheduled task; none: no task, or it was removed",
+        "where", nargs="?", choices=(ON_THIS_COMPUTER, IN_THE_CLOUD, NOT_SCHEDULED),
+        help="computer: a scheduled task on this computer; cloud: a cloud scheduled task; none: no task, or it was removed. "
+        "Leave it out to see what's recorded",
     )
 
     save = commands.add_parser("save", help="save a download into the workspace, once and read-only")
@@ -211,7 +212,7 @@ def _run_setup(args: argparse.Namespace) -> int:
 def _run_schedule(args: argparse.Namespace) -> int:
     workspace = Path(args.folder).expanduser()
     load_settings(workspace)
-    print(record_schedule(workspace, args.where, date.today()))
+    print(record_schedule(workspace, args.where, date.today()) if args.where else describe_schedule(workspace))
     return 0
 
 

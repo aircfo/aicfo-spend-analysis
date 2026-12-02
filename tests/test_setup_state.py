@@ -756,3 +756,47 @@ def test_an_over_pace_alert_stays_when_an_unattended_run_saves_a_dropped_export(
     assert [alert.startswith("Over pace: 2026-10 is on pace for $1,427.14 of API, 376% above") for alert in after.alerts] == [True]
     assert [alert.startswith("Over pace") for alert in month_end.alerts] == [True]
     assert after.plan is not None and after.plan == month_end.plan == before.plan
+
+
+def test_the_schedule_command_with_no_place_says_what_is_recorded_and_changes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    assert main(["schedule", str(folder)]) == 0
+    record_schedule(folder, "cloud", TODAY)
+    before = (folder / ROSTER_FILE_NAME).read_text(encoding="utf-8")
+
+    assert main(["schedule", str(folder)]) == 0
+
+    said = capsys.readouterr().out.splitlines()
+    assert said == ["Daily refresh: none recorded.", "Daily refresh: recorded as running in the cloud (cloud)."]
+    assert (folder / ROSTER_FILE_NAME).read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-Infinity"])
+def test_a_plan_file_with_an_amount_that_isnt_a_number_is_refused_in_plain_words(
+    tmp_path: Path, amount: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    path = folder / "out/2026-10/plan.json"
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    plan["parts"]["api"]["by_team"]["Engineering"] = amount
+    path.write_text(json.dumps(plan), encoding="utf-8")
+
+    assert main(["pace", str(folder), "2026-10"]) == 1
+
+    assert "isn't a plan the tool wrote" in capsys.readouterr().err
+
+
+def test_a_report_for_a_month_with_nothing_saved_says_so_instead_of_zero_dollars(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+
+    assert main(["report", str(folder), "2026-10"]) == 0
+
+    said = capsys.readouterr().out
+    assert "Nothing is saved for 2026-10 yet, so there's no spend to show." in said
+    assert "$0" not in said
