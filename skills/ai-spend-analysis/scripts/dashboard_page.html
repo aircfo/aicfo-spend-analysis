@@ -1671,7 +1671,9 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     if (stopListening) stopListening();
     rosterBody.replaceChildren(make("p", "empty", "Loading the roster…"));
     stopListening = store.collection("seats").onSnapshot((snapshot) => {
-      people = snapshot.docs.filter((doc) => doc.exists).map((doc) => ({ ...doc.data(), id: doc.id }));
+      // A row with no email isn't a person: the daily rule proof writes one for a moment.
+      people = snapshot.docs.filter((doc) => doc.exists && typeof doc.data().email === "string" && doc.data().email)
+        .map((doc) => ({ ...doc.data(), id: doc.id }));
       renderRoster();
     }, () => {
       stopListening = null;

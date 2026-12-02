@@ -57,6 +57,9 @@ from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME, PEOPLE_FILE_NAME, git
 COLLECTION = "workspace"
 INDEX_FILE_NAME = "index.json"
 FORMAT = 1
+# The skill's first store writes an index of this format first, only to have a version to pin
+# its one write to. Nothing rebuilds from it.
+FIRST_STORE_PLACEHOLDER = 0
 # A database document holds 256 KiB; base64 is plain ASCII, so this leaves room to spare.
 PART_CHARACTERS = 180_000
 # One database write holds 1 MiB, and the index and every part have to go in together.
@@ -133,6 +136,11 @@ def unpack(documents: Path, folder: Path) -> int:
     if (source / COLLECTION).is_dir():
         source = source / COLLECTION
     index = _read_document(source / INDEX_FILE_NAME)
+    if index.get("format") == FIRST_STORE_PLACEHOLDER:
+        raise InputError(
+            f"{source / INDEX_FILE_NAME} is the placeholder a first store writes before the folder: that store "
+            "didn't finish, so the page holds no folder yet. Store the folder again from the setup that made it, or start setup again"
+        )
     if index.get("format") != FORMAT:
         raise InputError(
             f"{source / INDEX_FILE_NAME} was packed in a format this version doesn't read; update the tool and unpack again"

@@ -500,3 +500,11 @@ def test_a_rebuilt_workspace_has_the_folders_later_steps_write_into(acme: Path, 
     unpack(tmp_path / "documents", tmp_path / "rebuilt")
 
     assert all((tmp_path / "rebuilt" / name).is_dir() for name in ("raw", "out", "inbox"))
+
+
+def test_says_a_first_store_didnt_finish_when_only_its_placeholder_index_is_there(tmp_path: Path) -> None:
+    (tmp_path / "documents" / COLLECTION).mkdir(parents=True)
+    (tmp_path / "documents" / COLLECTION / "index.json").write_text('{"format": 0}', encoding="utf-8")
+
+    with pytest.raises(InputError, match="that store didn't finish, so the page holds no folder yet"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt")

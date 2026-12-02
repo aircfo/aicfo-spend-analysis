@@ -14,8 +14,10 @@ It can also be one JSON file of rows: {"rows": [{"name", "email", "team", "seats
 
 This writes <folder>/people.csv: one row per seat held. The rows are read as something
 anyone with edit access may have written: a row that isn't a plain email, name and team is
-left out and counted, a seat type the settings file doesn't price is left out with its
-holder named, and nothing else from such a row is printed. Name and team are written only where the engine can't get them from
+left out and counted when it holds no seat (a name or team that isn't plain is left blank, and the seat kept), and
+no value from such a row is printed. A seat type the settings file doesn't price, or a
+seat on a row without a plain email, refuses the write, naming at most who holds it and never
+the value, and people.csv stays as it was. Name and team are written only where the engine can't get them from
 Ramp's newest people list: for someone Ramp doesn't know, or a team that differs from
 Ramp's. That way a team changed in Ramp still flows through for everyone else.
 
@@ -58,7 +60,7 @@ TEAM_PUNCTUATION = set(" .'-&/")
 MOST_LISTED = 10
 
 NOT_A_PERSON = "aren't a person with a plain email address"
-ODD_NAME = "have a name or a team that isn't a few plain words"
+ODD_NAME = "have a name or a team that isn't a few plain words; their seats were kept and that name or team left blank"
 TWICE = "repeat someone already on the roster"
 
 
@@ -77,6 +79,11 @@ def is_plain(value: str, most_characters: int, most_words: int, punctuation: set
     return all(character.isalnum() or character in punctuation for character in value)
 
 
+def _holds_a_seat(row: dict[object, object]) -> bool:
+    seats = row.get("seats")
+    return isinstance(seats, dict) and any(_text(value).lower() not in NO_SEAT for value in seats.values())
+
+
 def people_rows(
     roster: object, priced: dict[str, set[str]], ramp_people: dict[str, tuple[str, str]]
 ) -> tuple[list[dict[str, str]], list[str]]:
@@ -92,6 +99,7 @@ def people_rows(
     ramp_teams = {team.casefold() for _, team in ramp_people.values() if team}
     left_out: Counter[str] = Counter()
     unpriced: list[str] = []
+    seats_nobody_holds = 0
     out: list[dict[str, str]] = []
     held: Counter[tuple[str, str]] = Counter()
     seen: set[str] = set()
@@ -102,16 +110,23 @@ def people_rows(
         email, name, team = (_text(row.get(field)) for field in ("email", "name", "team"))
         email = email.lower()
         if not is_email(email):
-            left_out[NOT_A_PERSON] += 1
+            if _holds_a_seat(row):
+                seats_nobody_holds += 1
+            else:
+                left_out[NOT_A_PERSON] += 1
             continue
         if email in seen:
             left_out[TWICE] += 1
             continue
         seen.add(email)
+        # The seat is what costs money, so it's kept: only the odd words are dropped. Blank, a
+        # name or team falls back to Ramp's, or to Unassigned for someone Ramp doesn't know.
         team_is_plain = team.casefold() in ramp_teams or is_plain(team, MOST_TEAM_CHARACTERS, MOST_TEAM_WORDS, TEAM_PUNCTUATION)
-        if not team_is_plain or not is_plain(name, MOST_NAME_CHARACTERS, MOST_NAME_WORDS, NAME_PUNCTUATION):
+        name_is_plain = is_plain(name, MOST_NAME_CHARACTERS, MOST_NAME_WORDS, NAME_PUNCTUATION)
+        if not team_is_plain or not name_is_plain:
             left_out[ODD_NAME] += 1
-            continue
+            team = team if team_is_plain else ""
+            name = name if name_is_plain else ""
         listed_seats = row.get("seats")
         seats = listed_seats if isinstance(listed_seats, dict) else {}
         for vendor, value in sorted(seats.items(), key=lambda item: str(item[0])):
@@ -133,18 +148,27 @@ def people_rows(
                 "seat_type": seat,
             })
             held[(vendor, seat)] += 1
+    if seats_nobody_holds:
+        # Dropping the row would drop its seat, and the seat would then read as bought and empty.
+        raise RosterError(
+            f"people.csv was left as it was: {seats_nobody_holds} roster rows hold a seat but have no plain email address. "
+            "Fix or remove them on the page's roster"
+        )
+    if unpriced:
+        # Writing people.csv without these seats would show them as bought and held by nobody,
+        # which is a finding about a real person. So nothing is written, and the last file stands.
+        known = "; ".join(f"{vendor} {', '.join(sorted(types))}" for vendor, types in sorted(priced.items()) if types) or "none yet"
+        raise RosterError(
+            f"people.csv was left as it was: the roster gives {_first_few(sorted(unpriced))} a seat type settings don't price. "
+            f"Settings price: {known}. Fix the seat on the page's roster, or price that seat type in settings"
+        )
     summary = [f"{vendor} {seat}: {count} held" for (vendor, seat), count in sorted(held.items())]
     missing = sorted({row["email"] for row in out if row["email"] not in ramp_people})
     if missing:
         summary.append(f"not in Ramp, so their name and team come from the roster: {_first_few(missing)}")
-    if unpriced:
-        known = "; ".join(f"{vendor} {', '.join(sorted(types))}" for vendor, types in sorted(priced.items()) if types) or "none yet"
-        summary.append(
-            f"LEFT OUT a seat for {_first_few(sorted(unpriced))}: it isn't a seat type settings price ({known}). "
-            "Fix it on the page's roster, or price that seat type in settings."
-        )
     for why, count in sorted(left_out.items()):
-        summary.append(f"LEFT OUT {count} roster rows that {why}. Nothing from them was read; fix or remove them on the page's roster.")
+        fix = "Fix them on the page's roster." if why == ODD_NAME else "Nothing from them was read; fix or remove them on the page's roster."
+        summary.append(f"LEFT OUT {count} roster rows that {why}. {fix}")
     return out, summary
 
 

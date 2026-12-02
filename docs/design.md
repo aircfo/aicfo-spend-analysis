@@ -299,6 +299,7 @@ The tool uses only what comes with Python 3.10 or later, with no add-on packages
 - How big and how slow the daily list, unpack, pack and store are for a real company's folder, and the real size a batch write takes: the tool's description says 1 MiB and 50 writes, and nothing larger than 900 KB has been tried. The sizes below are from made-up data.
 - That the first store commits whole. The tool promises all-or-nothing only for a batch with a pinned entry, so the first store writes a placeholder `index` (`{"format": 0}`, which `unpack` refuses) and pins the batch to it; the proof that the copy rebuilds follows either way.
 - That a `seats` rule of `admin` read and write leaves the page's roster working for editors, and that the three proofs a day (a refused write and two empty reads per collection) run in a scheduled task without an approval nobody is there to give.
+- That a first store which stops after its placeholder index (`{"format": 0}`) is picked up by the next setup, pinned to that index's version.
 - What a lapsed or missing Ramp connector looks like to a run, and what Chrome's MTD preset gives on the 1st (the steps use Last month that day).
 - That a link `Artifact` returns and the link in a task's instruction share the id the steps compare.
 - That a session can see, and turn off, a scheduled task of the other kind. The steps ask the operator to confirm instead.
