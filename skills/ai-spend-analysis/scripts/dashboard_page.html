@@ -790,7 +790,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // Masthead: what's known even from the oldest data
   byId("eyebrow").textContent = "AI spend" + (thisMonth ? " · " + thisMonth + " " + month.slice(0, 4) : "");
   byId("title").textContent = words(about.company) || "Your company";
-  byId("made-with").textContent = "Made " + dayName(about.made_on) + " by " + (words(about.tool) || "aicfo-spend") + " and airCFO · read-only on Ramp and claude.ai";
+  byId("made-with").textContent = "Made " + (about.made_on ? dayName(about.made_on) + " " : "") + "by " + (words(about.tool) || "aicfo-spend") + " and airCFO · read-only on Ramp and claude.ai";
 
   // Tabs, routed on the link's #name so a tab can be bookmarked or sent. Settings joins the row
   // only once the page knows the viewer can edit it; until then its link shows the Overview.
@@ -1489,7 +1489,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   if (pastMonths.length) key("sw past", "Past months, in total");
   types.filter((row) => isNumber(row.on_pace_for_cents)).forEach((row) => key("sw " + (Object.hasOwn(TYPE_CLASS, row.type) ? TYPE_CLASS[row.type] : "bg-tools"), words(row.label)));
   key("k-pending", "Not yet spent");
-  key("k-ahead", "Forecast");
+  if (columns.some((column) => column.kind === "ahead")) key("k-ahead", "Forecast");
   if (columns.some((column) => isNumber(column.forecast))) key("k-line", "What was forecast");
   table(byId("months-table"), [heading("Month"), heading("Spend"), heading("What was forecast"), heading("", "l")],
     columns.map((column) => [monthName(column.month), money(column.total), column.kind === "ahead" ? "" : money(column.forecast),

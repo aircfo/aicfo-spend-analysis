@@ -254,6 +254,7 @@ Rules the page keeps:
 - **Not set up is never $0.** A figure whose stage isn't done reads "not set up yet" or a dash, with the stage it needs; a month with nothing saved shows a dash and says so.
 - **Nothing from the data is markup.** Every value is set as text; the data sits in the page as JSON with `<` escaped.
 - **The roster is corrections only.** It reads as a list until "Edit roster", and says "This doesn't change anyone's real seat."
+- **It says what is waiting.** Data an older version of the tool wrote gets one line asking for a refresh and nothing else. When there is no forecast yet for the months ahead, the Forecast tab says so and hides the panels that would be empty. Until Ramp's people list is saved, API keys and people with no team aren't counted as things to fix; the page says spend isn't on teams yet.
 - **It works alone.** Every tab renders from the data inside the page. Reading the refresh status or numbers from the page's database, a CSV download and a print view aren't built yet.
 
 Its main script also runs in Node against stand-in elements (`tests/skill/run_page.js`), which is how the tests read the words it shows at each setup stage.
