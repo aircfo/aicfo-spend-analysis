@@ -240,6 +240,20 @@ tr.off td:last-child { color: var(--over); font-weight: 600; }
 .skeleton { display: flex; flex-direction: column; gap: 8px; }
 .skeleton-row { height: 36px; border-radius: 6px; background: var(--skeleton); }
 
+/* Drop-offs: files for the next refresh, shown only to people who can edit the page */
+.drop-zone { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; border: 1px dashed var(--muted); border-radius: 8px; padding: 14px 16px; font-size: 14px; color: var(--ink-2); }
+.drop-zone.over { border-color: var(--under); background: var(--under-soft); }
+.drop-button { appearance: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--surface); background: var(--under); border: none; border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+.drop-button:disabled { opacity: 0.6; cursor: default; }
+.drop-status { font-size: 13px; color: var(--muted); min-height: 18px; }
+.drop-status.failed { color: var(--over); }
+.drop-list { list-style: none; margin: 0; padding: 0; }
+.drop-row { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.drop-name { font-weight: 600; overflow-wrap: anywhere; }
+.drop-state { grid-column: 1; font-size: 13px; color: var(--ink-2); }
+.drop-state.refused { color: var(--over); }
+.drop-price { grid-column: 1 / -1; font-size: 13px; color: var(--warning); }
+
 footer { padding-block: 0 36px; font-size: 13px; color: var(--muted); }
 footer details { margin-top: 6px; }
 footer summary { cursor: pointer; color: var(--ink-2); }
@@ -331,6 +345,24 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
         <div class="panel-foot">
           <span id="top-foot"></span>
           <button class="link-button" type="button" data-go="spend">Everyone on Spend →</button>
+        </div>
+      </section>
+      <section class="panel" id="drop-panel" aria-labelledby="drop-heading" data-ready="__DROP_OFFS__" hidden>
+        <div class="panel-head">
+          <h2 id="drop-heading">Files for the Next Refresh</h2>
+          <span class="aside">Only people who can edit this page see this</span>
+        </div>
+        <div class="drop-zone" id="drop-zone" hidden>
+          <span>Drop the claude.ai spend export (CSV) or a vendor's invoice or receipt (PDF) here.</span>
+          <button class="drop-button" type="button" id="drop-choose">Choose files</button>
+          <input type="file" id="drop-input" accept=".csv,.pdf,text/csv,application/pdf" multiple hidden>
+        </div>
+        <p class="aside" id="drop-about" hidden>A file is kept with this page until it's taken, and only people who can edit the page can read it. The next refresh saves a spend export. An invoice waits until someone asks Claude to run the bill check. Up to 3 MB each. Keep the name claude.ai gives the export.</p>
+        <p class="drop-status" id="drop-status" role="status"></p>
+        <div id="drop-body">
+          <div class="skeleton" aria-label="Loading the files">
+            <div class="skeleton-row"></div><div class="skeleton-row"></div>
+          </div>
         </div>
       </section>
     </section>
@@ -1563,7 +1595,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     if (stopListening) stopListening();
     rosterBody.replaceChildren(make("p", "empty", "Loading the roster…"));
     stopListening = store.collection("seats").onSnapshot((snapshot) => {
-      people = snapshot.docs.filter((doc) => doc.exists).map((doc) => ({ id: doc.id, ...doc.data() }));
+      people = snapshot.docs.filter((doc) => doc.exists).map((doc) => ({ ...doc.data(), id: doc.id }));
       renderRoster();
     }, () => {
       stopListening = null;
@@ -1592,5 +1624,281 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     listen();
   }
   startSeats();
+})();
+</script>
+<script>
+// Drop-offs. Someone who can edit the page drops the claude.ai spend export or an invoice, and the
+// next refresh takes it. The file goes into the page's database, in a collection only editors can
+// read: base64 text cut into parts, then one record naming them, written last so a refresh never
+// sees half a file. This block stands alone, so a fault here can't take the tabs down with it.
+(function () {
+  "use strict";
+  // These five match the engine's inbox module, which checks every drop again; a test compares them.
+  const DROP_COLLECTION = "inbox";
+  const DROP_FORMAT = 1;
+  const DROP_PART_CHARACTERS = 240_000;
+  const DROP_MOST_BYTES = 3 * 1024 * 1024;
+  const DROP_DATES_IN_NAME = /(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})/;
+  const MOST_WAITING = 10;
+  const MOST_SHOWN = 20;
+  const MOST_PARTS = Math.ceil(Math.ceil(DROP_MOST_BYTES / 3) * 4 / DROP_PART_CHARACTERS);
+  const KINDS = { export: "Spend export", invoice: "Invoice" };
+  const VENDOR_NAMES = { anthropic: "Claude", openai: "ChatGPT" };
+
+  const byId = (id) => document.getElementById(id);
+  const make = (tag, cls, value) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (value !== undefined) el.textContent = value;
+    return el;
+  };
+  // Everything read from the database is someone else's input: text only, and only so much of it.
+  const plain = (value, most) => typeof value === "string" ? value.slice(0, most || 200) : "";
+  const isDay = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const dayName = (iso) => {
+    const [year, month, day] = iso.split("-").map(Number);
+    return new Date(Date.UTC(year, month - 1, day)).toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+  };
+  const hex = (bytes) => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+  const panel = byId("drop-panel");
+  const zone = byId("drop-zone");
+  const body = byId("drop-body");
+  const choose = byId("drop-choose");
+  const input = byId("drop-input");
+  const status = byId("drop-status");
+  let store = null;
+  let viewer = null;
+  let stopListening = null;
+  let drops = [];
+  let busy = false;
+
+  function say(message, failed) {
+    status.classList.toggle("failed", Boolean(failed));
+    status.textContent = message;
+  }
+
+  function message(words, retry) {
+    const box = make("div", "seat-tools");
+    box.appendChild(make("p", "empty", words));
+    if (retry) {
+      const button = make("button", "link-button", "Try again");
+      button.type = "button";
+      button.addEventListener("click", retry);
+      box.appendChild(button);
+    }
+    body.replaceChildren(box);
+  }
+
+  function failure(error) {
+    const code = error && error.code;
+    if (code === "quota_exceeded") return "This page's storage is full. Remove files you no longer need below, then try again.";
+    if (code === "resource_exhausted") return "Too much was sent at once. Wait a minute, then try again.";
+    if (code === "invalid_argument") return "You can open this page but can't add files to it. Ask whoever shared it for edit access.";
+    return "Not stored. Try again.";
+  }
+
+  function stateOf(drop) {
+    const on = isDay(drop.done_on) ? " on " + dayName(drop.done_on) : "";
+    // An export is saved by any refresh; an invoice is only ever read in one a person started.
+    if (drop.state === "waiting") return [drop.kind === "export" ? "Waiting for the next refresh" : "Waiting for someone to run the bill check with Claude", ""];
+    if (drop.state === "taken") return [(drop.kind === "export" ? "Saved" : "Read") + on, ""];
+    if (drop.state === "refused") return ["Not used" + on + ". " + plain(drop.reason, 300), "refused"];
+    return ["Not something this page stored", "refused"];
+  }
+
+  function priceLines(drop) {
+    if (!Array.isArray(drop.prices)) return [];
+    const amount = (value) => typeof value === "string" && /^\d{1,6}\.\d{2}$/.test(value) ? "$" + value : null;
+    return drop.prices.slice(0, 10).map((price) => {
+      if (!price || typeof price !== "object") return null;
+      const invoice = amount(price.invoice_usd);
+      const settings = amount(price.settings_usd);
+      const vendor = plain(price.vendor, 40);
+      const seat = plain(price.seat_type, 40);
+      if (!invoice || !settings || !vendor || !seat) return null;
+      return (Object.hasOwn(VENDOR_NAMES, vendor) ? VENDOR_NAMES[vendor] : vendor) + " " + seat + " seat: this invoice shows " + invoice + " a month and the dashboard uses "
+        + settings + ". Ask Claude to “confirm the seat price” if the invoice is right.";
+    }).filter(Boolean);
+  }
+
+  function render() {
+    if (!drops.length) {
+      message("Nothing here yet. A spend export dropped here brings extra usage up to date at the next refresh; an invoice is checked against the month's numbers when someone asks Claude to run the bill check.");
+      return;
+    }
+    const list = make("ul", "drop-list");
+    drops.slice(0, MOST_SHOWN).forEach((drop) => {
+      const row = make("li", "drop-row");
+      const name = plain(drop.name) || "A file with no name";
+      row.appendChild(make("span", "drop-name", name));
+      const remove = make("button", "link-button", drop.state === "waiting" ? "Remove" : "Clear");
+      remove.type = "button";
+      remove.setAttribute("aria-label", (drop.state === "waiting" ? "Remove " : "Clear ") + name);
+      remove.addEventListener("click", () => removeDrop(drop, remove));
+      row.appendChild(remove);
+      const [words, cls] = stateOf(drop);
+      row.appendChild(make("span", "drop-state" + (cls ? " " + cls : ""), (Object.hasOwn(KINDS, drop.kind) ? KINDS[drop.kind] : "File") + " · " + words));
+      priceLines(drop).forEach((line) => row.appendChild(make("span", "drop-price", line)));
+      list.appendChild(row);
+    });
+    body.replaceChildren(list);
+    if (drops.length > MOST_SHOWN) body.appendChild(make("p", "aside", "Showing the newest " + MOST_SHOWN + " of " + drops.length + "."));
+  }
+
+  function listen() {
+    if (stopListening) stopListening();
+    message("Loading the files…");
+    // Only the records: a part holds a slice of a file, and nothing here needs to read one back.
+    stopListening = store.collection(DROP_COLLECTION).where("type", "==", "drop").onSnapshot((snapshot) => {
+      drops = snapshot.docs.filter((doc) => doc.exists).map((doc) => ({ ...doc.data(), id: doc.id }))
+        .sort((a, b) => plain(b.dropped_on).localeCompare(plain(a.dropped_on)) || a.id.localeCompare(b.id));
+      render();
+    }, () => {
+      stopListening = null;
+      message("The files didn't load.", listen);
+    });
+  }
+
+  function partId(id, number) { return id + ".part-" + String(number).padStart(3, "0"); }
+
+  async function removeDrop(drop, button) {
+    button.disabled = true;
+    const count = Number.isInteger(drop.parts) && drop.parts > 0 && drop.parts <= MOST_PARTS ? drop.parts : MOST_PARTS;
+    try {
+      // The record first, so a refresh never finds a record whose parts are going.
+      await store.doc(DROP_COLLECTION + "/" + drop.id).delete();
+      for (let number = 1; number <= count; number += 1) await store.doc(DROP_COLLECTION + "/" + partId(drop.id, number)).delete();
+      say("Removed.");
+    } catch (error) {
+      button.disabled = false;
+      say("Not removed. Try again.", true);
+    }
+  }
+
+  // A file's kind, and why it can't be dropped, in words that follow its name; null when it can.
+  function problemWith(file) {
+    const name = file.name.toLowerCase();
+    const kind = name.endsWith(".csv") ? "export" : name.endsWith(".pdf") ? "invoice" : null;
+    if (!kind) return [null, "isn't a CSV or a PDF. Drop the claude.ai spend export as it downloaded, or an invoice as a PDF."];
+    if (!file.size) return [kind, "is empty."];
+    if (file.size > DROP_MOST_BYTES) return [kind, "is over 3 MB, the most one file can be."];
+    if (kind === "export") {
+      const days = DROP_DATES_IN_NAME.exec(file.name);
+      if (!days) return [kind, "isn't named for the days it covers. Keep the name claude.ai gave it, like spend-report-…-2026-10-01-to-2026-10-28.csv."];
+      if (!days[1].endsWith("-01") || days[1].slice(0, 7) !== days[2].slice(0, 7)) {
+        return [kind, "has to start on a month's 1st and stay within that month. Export it again with the MTD or Last month preset."];
+      }
+    }
+    if (drops.filter((drop) => drop.state === "waiting").length >= MOST_WAITING) {
+      return [kind, "has to wait: " + MOST_WAITING + " files are already waiting to be taken."];
+    }
+    return [kind, null];
+  }
+
+  function base64Of(bytes) {
+    // In slices whose length divides by 3, so the pieces join into one valid base64 text.
+    const pieces = [];
+    for (let start = 0; start < bytes.length; start += 24000) {
+      pieces.push(btoa(String.fromCharCode.apply(null, bytes.subarray(start, start + 24000))));
+    }
+    return pieces.join("");
+  }
+
+  // Resolves to null once the file is stored, else to the problem as a sentence.
+  async function storeFile(file) {
+    const [kind, problem] = problemWith(file);
+    if (problem) return file.name + " " + problem;
+    if (file.name.length > 200) return "That file's name is too long to store. Shorten it, keeping the dates if it's the spend export, and drop it again.";
+    if (!window.crypto || !window.crypto.subtle) return "This browser can't fingerprint a file, so " + file.name + " wasn't stored. Try another browser.";
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (kind === "invoice" && String.fromCharCode.apply(null, bytes.subarray(0, 5)) !== "%PDF-") {
+      return file.name + " isn't a PDF inside. Save the invoice as a PDF and drop that.";
+    }
+    const sha256 = hex(new Uint8Array(await window.crypto.subtle.digest("SHA-256", bytes)));
+    const text = base64Of(bytes);
+    const id = "drop-" + hex(window.crypto.getRandomValues(new Uint8Array(8)));
+    const droppedOn = new Date().toISOString().slice(0, 10);
+    const count = Math.ceil(text.length / DROP_PART_CHARACTERS);
+    // Who dropped it is a courtesy; a page that can't say must still store the file.
+    const by = viewer && typeof viewer.id === "function" ? await Promise.resolve().then(() => viewer.id()).catch(() => null) : null;
+    let written = 0;
+    try {
+      for (let number = 1; number <= count; number += 1) {
+        say("Storing " + file.name + " (part " + number + " of " + count + ")…");
+        const content = text.slice((number - 1) * DROP_PART_CHARACTERS, number * DROP_PART_CHARACTERS);
+        await store.doc(DROP_COLLECTION + "/" + partId(id, number)).set({ type: "part", dropped_on: droppedOn, content });
+        written = number;
+      }
+      await store.doc(DROP_COLLECTION + "/" + id).set({
+        type: "drop", format: DROP_FORMAT, kind, name: file.name, size: bytes.length, sha256, parts: count,
+        dropped_on: droppedOn, by, state: "waiting",
+      });
+    } catch (error) {
+      // Take back what was stored, so half a file doesn't sit in the database.
+      for (let number = 1; number <= written; number += 1) {
+        await store.doc(DROP_COLLECTION + "/" + partId(id, number)).delete().catch(() => {});
+      }
+      return file.name + ": " + failure(error);
+    }
+    return null;
+  }
+
+  async function storeFiles(files) {
+    if (!files.length) return;
+    if (busy) { say("Wait for the current file to finish, then add the next one.", true); return; }
+    busy = true;
+    choose.disabled = true;
+    let stored = 0;
+    const problems = [];
+    for (const file of files) {
+      // Each file's problem is kept, so one that fails early isn't lost behind one stored later.
+      const problem = await storeFile(file).catch(() => file.name + ": Not stored. Try again.");
+      if (problem) problems.push(problem); else stored += 1;
+    }
+    const went = stored === 0 ? "" : stored === 1 ? "Stored 1 file." : "Stored " + stored + " files.";
+    say([...problems, went].filter(Boolean).join(" "), problems.length > 0);
+    busy = false;
+    choose.disabled = false;
+    input.value = "";
+  }
+
+  // A file dropped beside the box must not make the browser open it in place of the page.
+  ["dragover", "drop"].forEach((kind) => document.addEventListener(kind, (event) => event.preventDefault()));
+  choose.addEventListener("click", () => input.click());
+  input.addEventListener("change", () => storeFiles([...input.files]));
+  zone.addEventListener("dragover", (event) => { event.preventDefault(); zone.classList.add("over"); });
+  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+  zone.addEventListener("drop", (event) => {
+    event.preventDefault();
+    zone.classList.remove("over");
+    storeFiles([...(event.dataTransfer ? event.dataTransfer.files : [])]);
+  });
+
+  function open() {
+    // The page is built with this switch on only once Claude has proven that just editors can
+    // read the collection; without that rule every viewer could read a dropped file. It's part
+    // of the published page, not the database, so only someone who can edit the page can flip it.
+    if (panel.dataset.ready !== "yes") {
+      message("Dropping files isn't set up for this page yet. Ask Claude to “set up drop-offs on the AI spend page”.");
+      return;
+    }
+    zone.hidden = false;
+    byId("drop-about").hidden = false;
+    listen();
+  }
+
+  async function start() {
+    const claude = window.claude;
+    if (!claude || !claude.use) return;
+    viewer = await claude.use("user").catch(() => null);
+    // A viewer who can't edit sees nothing of this, and nothing is read from the database for them.
+    if (!viewer || !(await viewer.canEdit().catch(() => false))) return;
+    store = await claude.use("db").catch(() => null);
+    if (!store) return;
+    panel.hidden = false;
+    open();
+  }
+  start();
 })();
 </script>

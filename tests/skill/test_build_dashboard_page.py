@@ -49,6 +49,16 @@ class BuildPageTest(unittest.TestCase):
 
         self.assertNotIn(builder.DATA_SLOT, page)
         self.assertNotIn(builder.TITLE_SLOT, page)
+        self.assertNotIn(builder.DROP_OFFS_SLOT, page)
+
+    def test_a_value_cannot_turn_the_drop_control_on(self) -> None:
+        data = dashboard()
+        data["notes"] = [builder.DROP_OFFS_SLOT, 'data-ready="yes"']
+
+        page = builder.build_page(data, builder.TEMPLATE.read_text(encoding="utf-8"))
+
+        self.assertEqual(page.count('data-ready="no"'), 1)
+        self.assertEqual(page.count('data-ready="yes"'), 0)
 
     def test_the_page_shows_the_logo_published_beside_it(self) -> None:
         page = builder.build_page(dashboard(), builder.TEMPLATE.read_text(encoding="utf-8"))
@@ -93,6 +103,32 @@ class FolderTest(unittest.TestCase):
         builder.main([str(self.folder)])
 
         self.assertEqual((self.folder / "out/2026-10/aircfo-logo.png").read_bytes(), builder.LOGO.read_bytes())
+
+    def built(self) -> str:
+        self.save("2026-10")
+        builder.main([str(self.folder)])
+        return (self.folder / "out/2026-10/dashboard.html").read_text(encoding="utf-8")
+
+    def test_the_drop_control_is_off_until_the_folder_says_its_rule_is_proven(self) -> None:
+        self.assertIn('data-ready="no"', self.built())
+
+    def test_the_drop_control_is_on_once_the_folder_says_its_rule_is_proven(self) -> None:
+        (self.folder / "roster.json").write_text('{"kept_in": "dashboard", "drop_offs": true}', encoding="utf-8")
+
+        self.assertIn('data-ready="yes"', self.built())
+
+    def test_the_drop_control_stays_off_for_anything_but_a_plain_yes(self) -> None:
+        for roster in ('{"drop_offs": "true"}', '{"drop_offs": 1}', '["drop_offs"]', "{not json", '{"drop_offs": false}'):
+            with self.subTest(roster=roster):
+                (self.folder / "roster.json").write_text(roster, encoding="utf-8")
+                page = self.folder / "out/2026-10/dashboard.html"
+                if page.exists():
+                    page.parent.joinpath("dashboard.json").unlink()
+                    page.unlink()
+                    page.parent.joinpath(builder.LOGO.name).unlink()
+                    page.parent.rmdir()
+
+                self.assertIn('data-ready="no"', self.built())
 
     def test_says_what_to_run_when_there_is_no_data(self) -> None:
         with self.assertRaises(SystemExit) as refused:

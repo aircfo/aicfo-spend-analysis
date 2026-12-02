@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import re
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date
@@ -17,8 +16,8 @@ from aicfo_spend.forecast import describe_forecast, describe_score, forecast_aft
 from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend, summarize_other_ai_spend
 from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
-from aicfo_spend.raw_store import SOURCES, save_raw
-from aicfo_spend import page_store, recommendations
+from aicfo_spend.raw_store import DATES_IN_NAME, SOURCES, save_raw
+from aicfo_spend import inbox, page_store, recommendations
 from aicfo_spend.report import build_month, describe_change, summarize
 from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings, load_settings
 from aicfo_spend.spend_table import write_spend_csv
@@ -40,6 +39,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "decide": _run_decide,
         "pack": _run_pack,
         "unpack": _run_unpack,
+        "inbox": _run_inbox,
+        "inbox-price": _run_inbox_price,
+        "inbox-refuse": _run_inbox_refuse,
     }
     try:
         return commands[args.command](args)
@@ -133,6 +135,27 @@ def _parser() -> argparse.ArgumentParser:
     unpack = commands.add_parser("unpack", help="rebuild a workspace from the documents pack wrote")
     unpack.add_argument("folder", help="a new or empty folder to rebuild the workspace in")
     unpack.add_argument("documents", help="the folder the documents were read into")
+
+    take = commands.add_parser("inbox", help="take the files dropped on the dashboard page into the workspace")
+    take.add_argument("folder", help="the workspace folder")
+    take.add_argument("documents", help="the folder the page's inbox collection was read into")
+    take.add_argument(
+        "--exports-only",
+        action="store_true",
+        help="take spend exports and leave every invoice unopened in the database, as an unattended run must",
+    )
+
+    price = commands.add_parser("inbox-price", help="note the seat price a dropped invoice shows, for a person to confirm")
+    price.add_argument("folder", help="the workspace folder")
+    price.add_argument("drop", help="the invoice's drop, as `inbox` named it")
+    price.add_argument("vendor", help="the vendor, as settings name it, like anthropic")
+    price.add_argument("seat_type", help="the seat type, as settings name it, like standard")
+    price.add_argument("price", help="the monthly price of one seat on the invoice, like 30.00")
+
+    refuse = commands.add_parser("inbox-refuse", help="mark a dropped invoice the refresh couldn't use, with the reason")
+    refuse.add_argument("folder", help="the workspace folder")
+    refuse.add_argument("drop", help="the invoice's drop, as `inbox` named it")
+    refuse.add_argument("--reason", required=True, help="why, in a few plain words; the page shows it to people who can edit it")
     return parser
 
 
@@ -178,11 +201,6 @@ def _run_save(args: argparse.Namespace) -> int:
         download.unlink()
         print(f"Removed {download}")
     return 0
-
-
-# claude.ai names its spend export after the days it covers, like
-# spend-report-acme-2026-10-01-to-2026-10-28.csv; a file named for other days is the wrong one.
-DATES_IN_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})")
 
 
 def _check_dates_in_name(download: Path, start: date, end: date) -> None:
@@ -322,4 +340,19 @@ def _run_pack(args: argparse.Namespace) -> int:
 def _run_unpack(args: argparse.Namespace) -> int:
     written = page_store.unpack(Path(args.documents), Path(args.folder))
     print(f"Rebuilt {Path(args.folder).expanduser()} from {written} files")
+    return 0
+
+
+def _run_inbox(args: argparse.Namespace) -> int:
+    print(inbox.describe(inbox.take(Path(args.folder), Path(args.documents), date.today(), exports_only=args.exports_only)))
+    return 0
+
+
+def _run_inbox_price(args: argparse.Namespace) -> int:
+    print(inbox.suggest_price(Path(args.folder), args.drop, args.vendor, args.seat_type, args.price))
+    return 0
+
+
+def _run_inbox_refuse(args: argparse.Namespace) -> int:
+    print(inbox.refuse(Path(args.folder), args.drop, args.reason))
     return 0
