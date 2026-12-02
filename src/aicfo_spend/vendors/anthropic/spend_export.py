@@ -95,7 +95,7 @@ FINEST_SPEND_DIGITS = -12
 
 # What the export's text columns hold in practice: an email address, and a short product or
 # model name such as "Claude Code" or "claude-opus-4-1". Reports print these, and an agent
-# reads the reports, so a sentence in one of them is refused where the file comes in.
+# reads the reports, so anything else in one of them is replaced where the file comes in.
 # The email is held to the shape addresses have, not to everything the standard allows: a
 # hyphen or a dot can stand in for a space, so the pieces and the whole length are counted.
 _WORD = r"[A-Za-z0-9]+"
@@ -107,40 +107,50 @@ NO_PERSON = re.compile(r"^\([A-Za-z]{1,20}( [A-Za-z]{1,20}){0,2}\)$")
 NAME = re.compile(r"^[A-Za-z0-9._:/()-]{1,40}( [A-Za-z0-9._:/()-]{1,40}){0,2}$")
 MOST_NAME_CHARACTERS = 40
 NAME_COLUMNS = ("product", "model")
-# Reports print one line per product and model, so an export can't bring a page of them.
-# Real exports hold about ten of each.
-MOST_NAMES = {"product": 20, "model": 40}
+# What stands in for a value that isn't one of those. Each passes its own column's rule.
+UNREADABLE_EMAIL = "(unreadable address)"
+OTHER_NAME = "(other)"
 
 
-def check_spend_export(text: str, label: str) -> None:
-    """Refuse an export that a later command couldn't read, or whose text columns hold more than names.
+def clean_spend_export(text: str, label: str) -> str:
+    """The export as it's safe to save: refused if a later command couldn't read it, its odd text replaced.
 
     Run where a file comes in, so one that saves can never break a report, and so nothing but
-    an email address or a short name reaches what the reports print. Its messages name the
-    line and the column and never quote the file.
+    an email address or a short name reaches what the reports print. A number that can't be
+    read refuses the file, in words that name the line and never quote it. An email or a name
+    that isn't plain doesn't: one odd address shouldn't cost a company its month, so that
+    value alone is replaced and the row's numbers stay. A file with nothing to replace comes
+    back exactly as it was.
     """
     if "\x00" in text:
         raise InputError(f"{label} holds a character no spend export has (a NUL); export it from claude.ai again")
     parse_spend_export(text, label)
     parse_export_usage(text, label)
-    names: dict[str, set[str]] = {column: set() for column in NAME_COLUMNS}
-    for line_number, record in enumerate(csv.DictReader(io.StringIO(text)), start=2):
-        where = f"{label} line {line_number}"
-        email = (record.get("user_email") or "").strip()
-        if email and not _is_email(email) and not NO_PERSON.fullmatch(email):
-            raise InputError(f"{where} has a user_email that isn't a plain email address")
-        for column in NAME_COLUMNS:
-            name = (record.get(column) or "").strip()
-            if name and (len(name) > MOST_NAME_CHARACTERS or "//" in name or not NAME.fullmatch(name)):
-                raise InputError(
-                    f"{where} has a {column} that isn't a short plain name: at most {MOST_NAME_CHARACTERS} characters and "
-                    "three words of letters, digits and . _ - : / ( )"
-                )
-            names[column].add(name.lower())
-            if len(names[column]) > MOST_NAMES[column]:
-                raise InputError(
-                    f"{label} has more than {MOST_NAMES[column]} different {column} names, more than a spend export holds"
-                )
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows:
+        return text
+    header = rows[0]
+    replaced = False
+    for row in rows[1:]:
+        for position, column in enumerate(header):
+            if position >= len(row):
+                break
+            value = row[position].strip()
+            if not value:
+                continue
+            if column == "user_email" and not _is_email(value) and not NO_PERSON.fullmatch(value):
+                row[position], replaced = UNREADABLE_EMAIL, True
+            elif column in NAME_COLUMNS and not _is_name(value):
+                row[position], replaced = OTHER_NAME, True
+    if not replaced:
+        return text
+    cleaned = io.StringIO()
+    csv.writer(cleaned, lineterminator="\n").writerows(rows)
+    return cleaned.getvalue()
+
+
+def _is_name(name: str) -> bool:
+    return len(name) <= MOST_NAME_CHARACTERS and "//" not in name and NAME.fullmatch(name) is not None
 
 
 def _is_email(email: str) -> bool:
