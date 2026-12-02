@@ -2,6 +2,12 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semantic versioning](https://semver.org/). Each release's wheel is attached to its GitHub Release. The `ai-spend-analysis` skill ships in the same release; a copy of its folder on its own pins that wheel by SHA-256.
 
+## Unreleased
+
+### Added
+
+- `demo/acme.py` builds Acme, a made-up company's six months of AI spend, by running made-up downloads through the engine. The public demo dashboard is made from it.
+
 ## [0.3.3] — 2026-10-29
 
 ### Changed
