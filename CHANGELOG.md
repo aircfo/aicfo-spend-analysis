@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Changed
 
-- A claude.ai spend export is checked more strictly when it's saved, by `save` or from a drop: every email must be a plain address, every product and model a short plain name, and every spend and count a finite number of believable size. A file with a sentence in a name, or with a number like `Infinity` or `1e999999999` that would break or stall `report`, `pace` or `dashboard`, is refused in plain words that never quote the file.
+- A claude.ai spend export is checked more strictly when it's saved, by `save` or from a drop: every email must be a plain address (or the short bracketed label claude.ai writes where a row has no person), every product and model a short plain name, and every spend and count a finite number of believable size. A file with a sentence in a name, or with a number like `Infinity` or `1e999999999` that would break or stall `report`, `pace` or `dashboard`, is refused in plain words that never quote the file.
 
 ### Added
 

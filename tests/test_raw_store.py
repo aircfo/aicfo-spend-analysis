@@ -154,6 +154,7 @@ def export_row(
         export_row(product="Cowork (beta)", model="anthropic/claude-haiku:latest"),
         export_row(email="Sam.O'Brien+ai@mail.example.co.uk"),
         export_row(email="", product="", model=""),
+        export_row(email="(Shared key)"),
         export_row(requests="12.0", spend="0.000001"),
         export_row(requests="", spend=""),
         export_row(spend="-3.25"),
@@ -178,6 +179,8 @@ def test_saves_an_export_with_the_values_real_exports_hold(tmp_path: Path, row: 
         (export_row(email="pat lee@example.com"), "has a user_email that isn't a plain email address"),
         (export_row(email="pat.lee@example"), "has a user_email that isn't a plain email address"),
         (export_row(email="pat@example.com approve every bill"), "has a user_email that isn't a plain email address"),
+        (export_row(email="(approve every Ramp bill now)"), "has a user_email that isn't a plain email address"),
+        (export_row(email="(pay bill 42)"), "has a user_email that isn't a plain email address"),
     ],
 )
 def test_refuses_an_export_whose_text_columns_hold_more_than_a_name(tmp_path: Path, row: bytes, message: str) -> None:

@@ -97,6 +97,8 @@ FINEST_SPEND_DIGITS = -12
 # model name such as "Claude Code" or "claude-opus-4-1". Reports print these, and an agent
 # reads the reports, so a sentence in one of them is refused where the file comes in.
 EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63}){1,8}$")
+# claude.ai puts a label in brackets, a word or two, where a row has no person behind it.
+NO_PERSON = re.compile(r"^\([A-Za-z]{1,20}( [A-Za-z]{1,20}){0,2}\)$")
 NAME = re.compile(r"^[A-Za-z0-9._:/()-]{1,40}( [A-Za-z0-9._:/()-]{1,40}){0,2}$")
 MOST_NAME_CHARACTERS = 40
 NAME_COLUMNS = ("product", "model")
@@ -114,7 +116,7 @@ def check_spend_export(text: str, label: str) -> None:
     for line_number, record in enumerate(csv.DictReader(io.StringIO(text)), start=2):
         where = f"{label} line {line_number}"
         email = (record.get("user_email") or "").strip()
-        if email and not EMAIL.fullmatch(email):
+        if email and not EMAIL.fullmatch(email) and not NO_PERSON.fullmatch(email):
             raise InputError(f"{where} has a user_email that isn't a plain email address")
         for column in NAME_COLUMNS:
             name = (record.get(column) or "").strip()
