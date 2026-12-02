@@ -81,7 +81,7 @@ def test_notes_say_which_inputs_are_missing_or_partial(tmp_path: Path) -> None:
     notes = build_month(folder, SEPTEMBER, load_settings(folder)).notes
 
     assert "no Ramp people list is saved, so only people.csv places people on teams" in notes
-    assert "no claude.ai spend export is saved for 2026-09, so extra usage shows $0" in notes
+    assert "extra usage isn't set up yet: no claude.ai spend export is saved, so it's left out" in notes
     assert "Ramp API spend covers 2026-09-01 to 2026-09-16, not the whole month" in notes
 
 

@@ -2,20 +2,25 @@
 
 Setup runs in stages, each ending in a dashboard, and only the first is needed. Nobody ticks
 a stage off: it's done when the folder holds what the stage puts there, so the checklist on
-the dashboard can't drift from the numbers beside it. Every word here is fixed, and none of
-it comes from a file's contents, so the checklist is safe on a shared page in either view.
+the dashboard can't drift from the numbers beside it. The one stage that leaves nothing of
+its own in the folder is the daily refresh, a task kept by Claude's scheduler, so the skill
+records it here when it creates or confirms that task. Every word here is fixed, and none
+of it comes from a file's contents, so the checklist is safe on a shared page in either view.
 """
 
 from __future__ import annotations
 
+import json
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 from aicfo_spend.bills import read_bills
+from aicfo_spend.errors import InputError
 from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PEOPLE, saved_files
-from aicfo_spend.settings import Settings
+from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings
 from aicfo_spend.sources.people import read_people_file
 
 RAMP = "ramp"
@@ -35,13 +40,18 @@ STAGES: tuple[tuple[str, str, str], ...] = (
     (SCHEDULE, "Daily refresh", "Fresh numbers every day without asking, and alerts the day spend spikes."),
 )
 LABELS = {stage_id: label for stage_id, label, _ in STAGES}
-# The stages whose inputs next month's forecast is built from. A month's plan records which
-# of them were done when it was saved, so finishing one later doesn't read as overspending.
-FORECAST_STAGES = (RAMP, USAGE_EXPORT, SEAT_PRICES, ROSTER)
+# The stages a folder shows by what it holds; the daily refresh is recorded instead.
+FOLDER_STAGES = (RAMP, USAGE_EXPORT, SEAT_PRICES, ROSTER)
 
-# A refresh that runs by itself leaves a download most days; one run by hand now and then doesn't.
-SCHEDULE_WINDOW_DAYS = 7
-SCHEDULE_DAYS_NEEDED = 3
+# The daily refresh is a task in Claude's scheduler, which the engine can't see. The skill says
+# where it runs, and it's kept in the skill's own roster.json, which is already packed with the
+# folder, so a cloud run and an older engine both read the folder as before.
+ROSTER_FILE_NAME = "roster.json"
+SCHEDULE_KEY = "daily_refresh"
+ON_THIS_COMPUTER = "computer"
+IN_THE_CLOUD = "cloud"
+NOT_SCHEDULED = "none"
+SCHEDULE_PLACES = (ON_THIS_COMPUTER, IN_THE_CLOUD)
 
 
 @dataclass(frozen=True)
@@ -59,38 +69,87 @@ def setup_stages(workspace: Path, settings: Settings, today: date) -> list[Stage
 
 
 def done_stages(workspace: Path, settings: Settings, today: date) -> set[str]:
-    done = set(forecast_stages_done(workspace, settings))
+    """`today` is unused now that no stage depends on the day; it stays so callers needn't change."""
+    done = set(folder_stages_done(workspace, settings))
     if read_bills(workspace, settings):
         done.add(BILLS)
-    if _refreshed_most_days([saved.saved_at for saved in saved_files(workspace, RAMP_API_KEYS)], today):
+    if scheduled_where(workspace) is not None:
         done.add(SCHEDULE)
     return done
 
 
-def forecast_stages_done(workspace: Path, settings: Settings) -> list[str]:
-    """The done stages that feed the forecast, in order. None of them depends on the day."""
+def folder_stages_done(workspace: Path, settings: Settings) -> list[str]:
+    """The done stages that the folder's own contents show, in order."""
+    priced = {(vendor, seat_type) for vendor, plans in settings.seats.items() for seat_type in plans}
     checks = {
         RAMP: bool(saved_files(workspace, RAMP_API_KEYS)) and bool(saved_files(workspace, RAMP_PEOPLE)),
         USAGE_EXPORT: bool(saved_files(workspace, CLAUDE_SPEND_EXPORT)),
-        SEAT_PRICES: any(plans for plans in settings.seats.values()),
-        ROSTER: any(row.vendor for row in read_people_file(workspace)),
+        SEAT_PRICES: bool(priced),
+        # A seat settings don't price costs nothing in any report, so it isn't a roster yet.
+        ROSTER: any((row.vendor, row.seat_type) in priced for row in read_people_file(workspace)),
     }
-    return [stage_id for stage_id in FORECAST_STAGES if checks[stage_id]]
+    return [stage_id for stage_id in FOLDER_STAGES if checks[stage_id]]
 
 
-def _refreshed_most_days(saved_at: Sequence[str], today: date) -> bool:
-    """Whether Ramp's API spend was saved on at least 3 of the 7 days ending today.
+def setup_problems(workspace: Path, settings: Settings) -> list[str]:
+    """What stands in a stage's way, in fixed words. A roster seat with no price stops every
+    report, so the checklist says so rather than ticking the roster as done."""
+    priced = {(vendor, seat_type) for vendor, plans in settings.seats.items() for seat_type in plans}
+    held = {(row.vendor, row.seat_type) for row in read_people_file(workspace) if row.vendor}
+    unpriced = len(held - priced)
+    if not unpriced:
+        return []
+    kinds = "1 seat type on the roster has" if unpriced == 1 else f"{unpriced} seat types on the roster have"
+    return [
+        f"{kinds} no price in {SETTINGS_FILE_NAME}, so reports and the dashboard stop until that's fixed. "
+        "Add the price in settings, or change the seat on the roster; `report` names each one."
+    ]
 
-    Nothing in the folder records a schedule, so this reads what one leaves behind. It takes
-    a few days to show after the schedule is made, and it stops showing if the refresh stops.
-    """
-    window = {(today - timedelta(days=back)).strftime("%Y%m%d") for back in range(SCHEDULE_WINDOW_DAYS)}
-    return len({stamp[:8] for stamp in saved_at} & window) >= SCHEDULE_DAYS_NEEDED
+
+def scheduled_where(workspace: Path) -> str | None:
+    """Where the recorded daily refresh runs, or None when none is recorded. A roster.json that
+    can't be read records nothing: the checklist then says the stage isn't done, which is safe."""
+    try:
+        document: object = json.loads((workspace / ROSTER_FILE_NAME).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    record = document.get(SCHEDULE_KEY) if isinstance(document, dict) else None
+    where = record.get("runs") if isinstance(record, dict) else None
+    return where if isinstance(where, str) and where in SCHEDULE_PLACES else None
 
 
-def describe_setup(stages: Sequence[Stage]) -> str:
+def record_schedule(workspace: Path, where: str, today: date) -> str:
+    """Record where the daily refresh runs, or that none does, keeping everything else roster.json holds."""
+    if where not in (*SCHEDULE_PLACES, NOT_SCHEDULED):
+        raise InputError(f"say where the daily refresh runs: {ON_THIS_COMPUTER}, {IN_THE_CLOUD} or {NOT_SCHEDULED}, not {where!r}")
+    path = workspace / ROSTER_FILE_NAME
+    document: object = {}
+    if path.exists():
+        try:
+            document = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            document = None
+        if not isinstance(document, dict):
+            raise InputError(f"{path} can't be read as the skill wrote it, so nothing was recorded. Fix or remove it, then run this again.")
+    assert isinstance(document, dict)
+    if where == NOT_SCHEDULED:
+        document.pop(SCHEDULE_KEY, None)
+    else:
+        document[SCHEDULE_KEY] = {"runs": where, "recorded_on": today.isoformat()}
+    # Written beside the final name, then renamed, so a crash can't leave half a file.
+    partial = path.with_suffix(".json.partial")
+    partial.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    os.replace(partial, path)
+    if where == NOT_SCHEDULED:
+        return "Recorded: no daily refresh is scheduled. Setup and the dashboard show that stage as not done."
+    place = "on this computer" if where == ON_THIS_COMPUTER else "in the cloud"
+    return f"Recorded: a daily refresh runs {place}. Setup and the dashboard show that stage as done."
+
+
+def describe_setup(stages: Sequence[Stage], problems: Sequence[str] = ()) -> str:
     lines = ["Setup, by stage:"]
     lines += [f"  [{'done' if stage.done else '    '}] {stage.label}: {stage.adds}" for stage in stages]
+    lines += [f"To fix: {problem}" for problem in problems]
     waiting = [stage for stage in stages if not stage.done]
     if not waiting:
         lines.append("Every stage is done.")

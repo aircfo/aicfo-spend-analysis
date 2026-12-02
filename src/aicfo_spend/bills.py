@@ -20,7 +20,7 @@ from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
 from aicfo_spend.report import ZERO, MonthSpend, dollars
 from aicfo_spend.settings import Settings
-from aicfo_spend.spend_table import PRODUCT_SEATS, PRODUCTS
+from aicfo_spend.spend_table import PRODUCT_EXTRA_USAGE, PRODUCT_SEATS, PRODUCTS
 
 BILLS_FILE_NAME = "bills.csv"
 BILLS_COLUMNS = ("month", "vendor", "product", "amount_usd", "months", "kind", "credit_usd", "charge_id", "note")
@@ -74,16 +74,28 @@ class BillCheck:
     counted_through: date | None
     # A seat bill for a vendor whose seats settings don't price yet: there's nothing to compare it with.
     seats_not_priced: bool = False
+    # An extra-usage bill before any claude.ai spend export is saved: nothing was counted to compare.
+    export_not_set_up: bool = False
 
     @property
     def difference(self) -> Decimal:
         return self.counted - self.billed
 
     @property
+    def not_checked(self) -> str:
+        """Why setup hasn't reached this line yet, in fixed words, or "" when it can be checked.
+        Such a line has no counted amount worth showing: nothing was counted."""
+        if self.seats_not_priced:
+            return "seat prices aren't set up yet"
+        if self.export_not_set_up:
+            return "the Claude usage export isn't set up yet"
+        return ""
+
+    @property
     def ties(self) -> bool | None:
         """Whether the bill matches, or None when it can't be judged: credits, a month not yet
-        counted in full, or seats nobody has priced yet."""
-        if self.kind == KIND_CREDITS or self.counted_through is not None or self.seats_not_priced:
+        counted in full, or a spend type setup hasn't reached."""
+        if self.kind == KIND_CREDITS or self.counted_through is not None or self.not_checked:
             return None
         return abs(self.difference) <= max(TOLERANCE_USD, abs(self.billed) * TOLERANCE_SHARE)
 
@@ -158,7 +170,10 @@ def _dollars(text: str, where: str) -> Decimal | None:
 
 
 def check_bills(spend: MonthSpend, bills: list[Bill], settings: Settings) -> list[BillCheck]:
-    """One check per vendor, product and kind that has a bill paying for the month."""
+    """One check per vendor, product and kind that has a bill paying for the month.
+
+    Setup is staged, so a bill can arrive for seats nobody has priced or for extra usage
+    before any export is saved. Those lines aren't off; they're not checked yet."""
     billed: dict[tuple[str, str, str], Decimal] = {}
     credit: dict[tuple[str, str, str], Decimal] = {}
     for bill in bills:
@@ -173,8 +188,9 @@ def check_bills(spend: MonthSpend, bills: list[Bill], settings: Settings) -> lis
         through = spend.coverage.get(product)
         short_of_month_end = through is not None and through[1] < spend.month.last_day
         seats_not_priced = product == PRODUCT_SEATS and not settings.seats.get(vendor)
+        export_not_set_up = product == PRODUCT_EXTRA_USAGE and PRODUCT_EXTRA_USAGE in spend.not_set_up
         checks.append(BillCheck(vendor, product, kind, amount, counted, credit[(vendor, product, kind)],
-                                through[1] if through and short_of_month_end else None, seats_not_priced))
+                                through[1] if through and short_of_month_end else None, seats_not_priced, export_not_set_up))
     return checks
 
 
@@ -184,10 +200,12 @@ def summarize_bills(month: Month, checks: list[BillCheck]) -> str:
     lines = [f"Against the bills ({BILLS_FILE_NAME}):"]
     for check in checks:
         name = f"{check.vendor} {check.product}"
-        if check.kind == KIND_CREDITS:
+        if check.kind == KIND_CREDITS and check.not_checked:
+            lines.append(f"  {name}: {dollars(check.billed)} paid for {dollars(check.credit)} of credits; what was used isn't known, because {check.not_checked}")
+        elif check.kind == KIND_CREDITS:
             lines.append(f"  {name}: {dollars(check.billed)} paid for {dollars(check.credit)} of credits, {dollars(check.counted)} used")
-        elif check.seats_not_priced:
-            lines.append(f"  {name}: billed {dollars(check.billed)}; not checked, because {check.vendor}'s seat prices aren't set up yet")
+        elif check.not_checked:
+            lines.append(f"  {name}: billed {dollars(check.billed)}; not checked, because {check.not_checked}")
         elif check.counted_through is not None:
             lines.append(f"  {name}: billed {dollars(check.billed)}; counted {dollars(check.counted)} through {check.counted_through}, so it can't tie yet")
         elif check.ties:

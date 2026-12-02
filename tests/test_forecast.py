@@ -52,7 +52,7 @@ def test_leaves_out_months_not_complete_by_the_as_of_date(workspace: Path) -> No
     # August isn't complete on Aug 30, so July carries the API forecast, and no extra usage history exists.
     assert forecast.history == {PRODUCT_EXTRA_USAGE: [], PRODUCT_API: [JULY]}
     assert forecast.by_team["Engineering"][PRODUCT_API] == Decimal("120")
-    assert "no complete month of extra usage is saved before 2026-08-30, so it's forecast at $0" in forecast.notes
+    assert "no complete month of extra usage is saved before 2026-08-30, so it isn't in the forecast" in forecast.notes
 
 
 def test_a_month_still_in_progress_is_left_out_of_the_averages(workspace: Path) -> None:

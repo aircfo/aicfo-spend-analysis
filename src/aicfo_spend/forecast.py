@@ -31,13 +31,14 @@ from aicfo_spend.report import (
     build_month,
     dollars,
     month_directory,
+    products_not_set_up,
     team_order,
     total,
     totals_by,
 )
 from aicfo_spend.settings import KnownChange, Settings
 from aicfo_spend.sources.people import read_people_file
-from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_EXTRA_USAGE, PRODUCTS
+from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_EXTRA_USAGE, PRODUCT_SEATS, PRODUCTS
 
 HISTORY_MONTHS = 3
 # The API forecast is the newest complete month alone; see the module's note.
@@ -62,6 +63,8 @@ class Forecast:
     # For each usage product whose newest month is this month so far, scaled to a whole month:
     # the last day that month's downloads reach.
     run_rate: dict[str, date] = field(default_factory=dict)
+    # The spend types whose setup stage isn't done: left out, and shown as a dash, never as $0.
+    not_set_up: frozenset[str] = frozenset()
 
 
 def known_change_note(team: str, change: KnownChange, with_note: bool = True) -> str:
@@ -76,6 +79,7 @@ def forecast_after(workspace: Path, settings: Settings, as_of: date) -> Forecast
     """Forecast the month after as_of's month, using only months complete by as_of."""
     target = Month.of(as_of).next_month()
     notes: list[str] = []
+    not_set_up = products_not_set_up(workspace, settings)
     people_file = read_people_file(workspace)
     directory = month_directory(workspace, target, people_file, notes)
     seats, seat_notes = seat_rows(target, people_file, settings, directory)
@@ -104,8 +108,11 @@ def forecast_after(workspace: Path, settings: Settings, as_of: date) -> Forecast
             scale[current] = Decimal(current.last_day.day) / Decimal(covered[1].day)
         months = months[-API_HISTORY_MONTHS:] if product == PRODUCT_API else months[-HISTORY_MONTHS:]
         history[product] = months
+        if not months and product in not_set_up:
+            notes.append(f"{product} isn't set up yet, so it isn't in the forecast")
+            continue
         if not months:
-            notes.append(f"no complete month of {product} is saved before {as_of}, so it's forecast at $0")
+            notes.append(f"no complete month of {product} is saved before {as_of}, so it isn't in the forecast")
             continue
         for month in months:
             product_rows = (
@@ -128,13 +135,20 @@ def forecast_after(workspace: Path, settings: Settings, as_of: date) -> Forecast
                for team, amounts in by_team.items()}
     return Forecast(target, as_of, rounded, history, notes, applied, {
         product: through for product, through in run_rate.items() if current in history[product]
-    })
+    }, not_set_up)
 
 
 def describe_forecast(forecast: Forecast) -> str:
     lines = [f"Forecast for {forecast.month.label}, as of {forecast.as_of}", ""]
-    lines += breakdown("Team", team_order(forecast.by_team), forecast.by_team, with_total=True)
-    lines += ["", f"Seats: today's people.csv and seat prices for {forecast.month.label}."]
+    if not any(forecast.history.values()):
+        # Nothing to project from: a table of $0 would read as a forecast of no spend.
+        lines += ["No forecast yet: it needs one whole month of spend saved before this date.", ""]
+        return "\n".join(lines + ["Notes:", *(f"  - {note}" for note in forecast.notes)])
+    lines += breakdown("Team", team_order(forecast.by_team), forecast.by_team, with_total=True, not_set_up=forecast.not_set_up)
+    if PRODUCT_SEATS not in forecast.not_set_up:
+        lines += ["", f"Seats: today's people.csv and seat prices for {forecast.month.label}."]
+    else:
+        lines.append("")
     for product in USAGE_PRODUCTS:
         months = forecast.history[product]
         if months:
@@ -175,7 +189,12 @@ def describe_score(forecast: Forecast, actual: MonthSpend) -> str:
         f"the months before {forecast.as_of} are read from today's downloads and people list, so this replays the "
         "forecast with today's view of those months; one made on the day could differ if they were revised since",
     ]
+    if PRODUCT_SEATS in forecast.not_set_up:
+        notes[0] = "seats aren't set up yet, so the forecast and the actual both leave them out"
     for product in USAGE_PRODUCTS:
+        if product in forecast.not_set_up:
+            notes.append(f"{product} isn't set up yet, so it's in neither the forecast nor the actual")
+            continue
         used = len(forecast.history[product])
         if used < (API_HISTORY_MONTHS if product == PRODUCT_API else HISTORY_MONTHS):
             notes.append(f"{product} was averaged over {_months(used)} of history, not {HISTORY_MONTHS}; the score is a thin read")

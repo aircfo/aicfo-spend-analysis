@@ -713,7 +713,11 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   const productMoney = (product, cents) => !cents && productNotSetUp(product) ? "—" : money(cents);
   // A person's or a team's seats also need the roster, which says who holds each one.
   const heldSeatsMoney = (cents) => !cents && notSetUp("roster") ? "—" : productMoney("seats", cents);
-  const SAVINGS_NOT_SET_UP = "Not set up yet: savings need the Claude usage export. Ask Claude to “continue setup”.";
+  // The one thing the savings rules wait on, in the engine's words; older data only has the stage.
+  const savingsWaitingOn = savings.not_ready
+    ? savings.not_ready + (savings.not_ready.startsWith("Not set up yet") ? " Ask Claude to “continue setup”." : "")
+    : notSetUp("usage_export") ? "Not set up yet: savings need the Claude usage export. Ask Claude to “continue setup”." : "";
+  const savingsEmpty = Boolean(savingsWaitingOn) && !savings.open.length && !savings.done.length;
 
   function table(el, headings, rows, options) {
     const opts = options || {};
@@ -820,8 +824,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       li.appendChild(why);
       container.appendChild(li);
     });
-    if (!items.length) container.appendChild(make("li", "empty", notSetUp("usage_export") ? SAVINGS_NOT_SET_UP
-      : "None right now. The rules check seats and extra usage every refresh."));
+    if (!items.length) container.appendChild(make("li", "empty", savingsWaitingOn
+      || "None right now. The rules check seats and extra usage every refresh."));
   }
 
   // Masthead
@@ -898,16 +902,31 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   alerts.hidden = data.alerts.length === 0;
 
   // Overview: the verdict, and the one reason behind it
-  text(byId("on-pace"), money(pace.on_pace_for_cents));
+  // A month with nothing saved has no pace: a $0 here would read as "we'll spend nothing".
+  const nothingSaved = !pace.through && !pace.so_far_cents && !pace.on_pace_for_cents;
+  text(byId("on-pace"), nothingSaved ? "—" : money(pace.on_pace_for_cents));
   const chip = byId("pace-chip");
   const why = byId("why");
   const plan = pace.plan ? pace.plan.total_cents : null;
+  // While setup is still adding spend types, the plan covers only some of them, and the fair
+  // comparison is this month's pace for those same types. Older data's plan covers everything.
+  const planCovers = pace.plan && Array.isArray(pace.plan.covers) ? pace.plan.covers : PRODUCTS.map((each) => each.key);
+  const planLeavesOut = PRODUCTS.filter((each) => !planCovers.includes(each.key) && !productNotSetUp(each.key));
+  const comparedTotal = pace.plan && typeof pace.plan.compared_cents === "number" ? pace.plan.compared_cents : pace.on_pace_for_cents;
+  const comparedOf = (row) => typeof row.compared_cents === "number" ? row.compared_cents : row.on_pace_for_cents;
+  const lowerName = (product) => product.name === "API" ? "API" : product.name.toLowerCase();
+  const planFor = planLeavesOut.length ? " for " + listOf(PRODUCTS.filter((each) => planCovers.includes(each.key)).map(lowerName)) : "";
   if (plan !== null) {
-    const over = pace.on_pace_for_cents - plan;
+    const over = comparedTotal - plan;
     const percent = percentOf(Math.abs(over), plan);
     chip.className = "chip " + (Math.abs(over) < ROUNDING_CENTS ? "none" : over > 0 ? "over" : "under");
-    text(chip, Math.abs(over) < ROUNDING_CENTS ? "On the " + money(plan) + " plan"
-      : (over > 0 ? "▲ " : "▼ ") + percent + "% " + (over > 0 ? "over" : "under") + " the " + money(plan) + " plan");
+    text(chip, Math.abs(over) < ROUNDING_CENTS ? "On the " + money(plan) + " plan" + planFor
+      : (over > 0 ? "▲ " : "▼ ") + percent + "% " + (over > 0 ? "over" : "under") + " the " + money(plan) + " plan" + planFor);
+    if (planLeavesOut.length) {
+      why.appendChild(document.createTextNode("The plan doesn't cover " + listOf(planLeavesOut.map(lowerName)) +
+        " yet, so this compares " + money(comparedTotal) + " of " + listOf(PRODUCTS.filter((each) => planCovers.includes(each.key)).map(lowerName)) +
+        " with the plan. "));
+    }
     const parts = (pace.by_product || []).filter((row) => row.plan_cents !== null && !productNotSetUp(row.product)).map((row) => {
       const product = PRODUCTS.find((each) => each.key === row.product);
       return { product, row, diff: row.on_pace_for_cents - row.plan_cents };
@@ -926,11 +945,13 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       if (others.length) why.appendChild(document.createTextNode(sentence(listOf(others)) + ". "));
     }
     const movers = (pace.by_team || []).filter((row) => row.team !== UNASSIGNED && row.plan_cents !== null)
-      .map((row) => ({ team: row.team, diff: row.on_pace_for_cents - row.plan_cents }))
+      .map((row) => ({ team: row.team, diff: comparedOf(row) - row.plan_cents }))
       .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff));
     if (movers.length && Math.abs(movers[0].diff) >= ROUNDING_CENTS) {
       why.appendChild(document.createTextNode("The biggest team move is " + movers[0].team + ", " + signed(movers[0].diff) + "."));
     }
+  } else if (nothingSaved) {
+    text(why, "Nothing is saved for " + monthName(about.month) + " yet. Ask Claude to refresh the dashboard.");
   } else {
     text(why, money(pace.so_far_cents) + " spent so far" + (through ? ", through " + dayName(through) : "") +
       ". A plan is set once a whole month of spend is saved, and this compares against it from then on.");
@@ -938,10 +959,10 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
 
   // Overview: four numbers
   const kpis = byId("kpis");
-  kpi(kpis, "Spent so far", money(pace.so_far_cents), through ? monthName(about.month).slice(0, 3) + " 1–" + dayName(through).split(" ")[1] : "");
+  kpi(kpis, "Spent so far", nothingSaved ? "—" : money(pace.so_far_cents), through ? monthName(about.month).slice(0, 3) + " 1–" + dayName(through).split(" ")[1] : "");
   if (plan !== null) {
-    const over = pace.on_pace_for_cents - plan;
-    kpi(kpis, over >= 0 ? "Over plan" : "Under plan", signed(over), "on pace vs. " + money(plan), over > ROUNDING_CENTS ? "over" : over < -ROUNDING_CENTS ? "under" : "");
+    const over = comparedTotal - plan;
+    kpi(kpis, over >= 0 ? "Over plan" : "Under plan", signed(over), "on pace vs. " + money(plan) + planFor, over > ROUNDING_CENTS ? "over" : over < -ROUNDING_CENTS ? "under" : "");
   } else {
     kpi(kpis, "Plan", "—", "set once a month is saved whole");
   }
@@ -956,12 +977,13 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   const openTotal = savings.open.reduce((sum, item) => sum + (item.monthly_cents || 0), 0);
   const openLabel = (savings.open.some((item) => item.at_most) ? "up to " : "") + money(openTotal) + "/mo";
   kpi(kpis, "Savings opportunities", openTotal ? openLabel : "—",
-    savings.open.length ? savings.open.length + " on the Savings tab" : notSetUp("usage_export") ? "not set up yet" : "none right now", openTotal ? "save" : "");
+    savings.open.length ? savings.open.length + " on the Savings tab" : !savingsWaitingOn ? "none right now"
+      : savingsWaitingOn.startsWith("Not set up yet") ? "not set up yet" : "needs more months saved", openTotal ? "save" : "");
 
   // Overview: spend against plan, by team
   const vsPlan = byId("vs-plan");
   const teamRows = (pace.by_team || []).filter((row) => row.plan_cents !== null)
-    .map((row) => ({ name: row.team === UNASSIGNED ? unassignedName() : row.team, muted: row.team === UNASSIGNED, diff: row.on_pace_for_cents - row.plan_cents }))
+    .map((row) => ({ name: row.team === UNASSIGNED ? unassignedName() : row.team, muted: row.team === UNASSIGNED, diff: comparedOf(row) - row.plan_cents }))
     .concat((pace.planned_only || []).map((row) => ({ name: row.team, muted: false, diff: -row.plan_cents })))
     .sort((a, b) => b.diff - a.diff);
   if (!teamRows.length) {
@@ -984,7 +1006,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       vsPlan.appendChild(line);
     });
   }
-  text(byId("vs-plan-note"), monthName(about.month) + " on pace");
+  text(byId("vs-plan-note"), monthName(about.month) + " on pace" + (planFor ? "," + planFor + " only" : ""));
   function unassignedName() {
     const reasons = spend.unassigned_by_reason || [];
     return reasons.length === 1 && reasons[0].reason === NOT_TIED ? "Deleted API keys" : "Not on a team";
@@ -1011,6 +1033,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   (spend.unassigned_by_reason || []).forEach((row) => {
     if (row.reason === NOT_TIED) fyi("", money(row.total_cents) + " of API spend came from keys deleted this month. Nothing to do.");
     else if (row.reason === NO_ROSTER) fyi("", money(row.total_cents) + " of seats isn't on a team yet, because the seats roster isn't set up.");
+    else if (notSetUp("ramp")) fyi("", money(row.total_cents) + " isn't on a team yet, because Ramp's people list isn't saved yet.");
     else fyi("Needs a fix:", money(row.total_cents) + " isn't on a team yet (" + (REASONS[row.reason] ? REASONS[row.reason].title.toLowerCase() : row.reason) + "). See Spend.");
   });
 
@@ -1026,7 +1049,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     const totals = spend.by_person.map((row) => row.total_cents).sort((a, b) => a - b);
     const median = totals.length ? totals[Math.floor((totals.length - 1) / 2)] : 0;
     text(byId("top-foot"), "Top " + top.length + " of " + spend.by_person.length + " people." +
-      (notSetUp("seat_prices") || notSetUp("usage_export") ? "" : " The median person costs " + money(median) + " this month."));
+      (notSetUp("seat_prices") || notSetUp("usage_export") || notSetUp("roster") ? "" : " The median person costs " + money(median) + " this month."));
     text(byId("top-note"), monthName(about.month) + " so far");
   } else {
     text(byId("top-heading"), "Top Teams");
@@ -1042,19 +1065,19 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   const previousByTeam = new Map(((data.change_from_last_month || {}).by_team || []).map((row) => [row.team, row.previous_cents]));
   const paceRows = [...(pace.by_team || [])].sort((a, b) =>
     (a.team === UNASSIGNED) - (b.team === UNASSIGNED) ||
-    ((b.on_pace_for_cents - (b.plan_cents || 0)) - (a.on_pace_for_cents - (a.plan_cents || 0))));
+    ((comparedOf(b) - (b.plan_cents || 0)) - (comparedOf(a) - (a.plan_cents || 0))));
   const largestPace = Math.max(...paceRows.map((row) => row.on_pace_for_cents), 1);
   const hasPlan = plan !== null;
   table(byId("teams-table"),
     ["Team", "So far", "On pace", ...(hasPlan ? ["Plan", "vs. plan"] : []), monthName(previousLabel)],
     paceRows.map((row) => [row.team === UNASSIGNED ? unassignedName() : row.team, money(row.so_far_cents),
       withMini(row.on_pace_for_cents, largestPace, money(row.on_pace_for_cents)),
-      ...(hasPlan ? [row.plan_cents === null ? "—" : money(row.plan_cents), row.plan_cents === null ? "—" : signed(row.on_pace_for_cents - row.plan_cents)] : []),
+      ...(hasPlan ? [row.plan_cents === null ? "—" : money(row.plan_cents), row.plan_cents === null ? "—" : signed(comparedOf(row) - row.plan_cents)] : []),
       previousByTeam.has(row.team) ? money(previousByTeam.get(row.team)) : "—"]),
-    { total: ["Total", money(pace.so_far_cents), money(pace.on_pace_for_cents), ...(hasPlan ? [money(plan), signed(pace.on_pace_for_cents - plan)] : []),
+    { total: ["Total", money(pace.so_far_cents), money(pace.on_pace_for_cents), ...(hasPlan ? [money(plan), signed(comparedTotal - plan)] : []),
         lastMonth ? money(lastMonth.total_cents) : "—"],
       rowClass: (cells) => cells[0] === unassignedName() ? "muted" : "" });
-  text(byId("teams-note"), "Biggest move against plan first");
+  text(byId("teams-note"), "Biggest move against plan first" + (planFor ? ". The plan is" + planFor + " only, and “vs. plan” compares just that" : ""));
 
   // Spend: by vendor
   table(byId("vendors-table"), ["Vendor", "Seats", "Extra usage", "API", "Total"],
@@ -1137,11 +1160,15 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     byId("bills-credits-note").hidden = !lines.some((line) => line.kind === "credits");
     table(byId("bills-table"), ["Month", "Line", "Billed", "Counted", "Result"],
       lines.map((line) => [monthName(line.month), vendorName(line.vendor) + " " + (line.product === "api" ? "API" : line.product) + (line.kind === "credits" ? " (credits)" : ""),
-        exact(line.billed_cents), exact(line.counted_cents), billResult(line)]),
+        exact(line.billed_cents), billNotChecked(line) ? "—" : exact(line.counted_cents), billResult(line)]),
       { left: [1], rowClass: (cells) => String(cells[4]).startsWith("✕") ? "off" : "" });
   }
+  // A line setup hasn't reached yet has nothing counted against it: not a $0, and not a miss.
+  function billNotChecked(line) {
+    return line.not_checked || (line.seats_not_priced ? "seat prices aren't set up yet" : "");
+  }
   function billResult(line) {
-    if (line.seats_not_priced) return "Not checked: seat prices aren't set up yet";
+    if (billNotChecked(line)) return "Not checked: " + billNotChecked(line);
     if (line.kind === "credits") return "Paid " + exact(line.billed_cents) + " for " + exact(line.credit_cents) + " of credit";
     if (line.counted_through) return "Counted through " + dayName(line.counted_through) + "; checked once the month ends";
     if (line.ties) return "✓ Matches";
@@ -1210,7 +1237,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   columns.push({ label: about.month, parts: [["so-far", pace.so_far_cents], ["projected", Math.max(pace.on_pace_for_cents - pace.so_far_cents, 0)]],
     value: pace.on_pace_for_cents, sub: "on pace", plan });
   // With no whole month saved and no seats, next month's forecast would be a $0 that means "not yet".
-  const noForecast = !forecast.total_cents && !["extra usage", "api"].some((product) => ((forecast.averaged_over || {})[product] || []).length);
+  const noForecast = forecast.ready === false || !forecast.total_cents && !["extra usage", "api"].some((product) => ((forecast.averaged_over || {})[product] || []).length);
   if (!noForecast) columns.push({ label: forecast.month, parts: [["forecast", forecast.total_cents]], value: forecast.total_cents, sub: "forecast" });
   const tallest = Math.max(...columns.map((column) => Math.max(column.value, column.plan || 0)), 1) * 1.08;
   columns.forEach((column) => {
@@ -1258,15 +1285,23 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   }).filter(Boolean);
   const knownCount = Object.keys(forecast.known_changes || {}).length;
   if (noForecast) text(byId("method"), "No forecast yet: it needs one whole month of spend saved. Ask Claude to refresh once this month ends, or to save last month from Ramp.");
-  else if (notSetUp("seat_prices")) text(byId("method"), sentence(listOf(basis)) + (knownCount ? "; plus planned changes" : "") + ". Seat prices aren't set up yet, so seats aren't in the forecast.");
-  else text(byId("method"), "Seats at today's prices; " + listOf(basis) + (knownCount ? "; plus planned changes" : "") + ".");
+  else {
+    const leftOut = PRODUCTS.filter((each) => productNotSetUp(each.key));
+    const several = leftOut.length > 1 || leftOut.some((each) => each.verb === "are");
+    const seatsPart = notSetUp("seat_prices") ? [] : ["seats at today's prices"];
+    text(byId("method"), sentence([...seatsPart, ...basis].join("; ")) + (knownCount ? "; plus planned changes" : "") + "." +
+      (leftOut.length ? " " + sentence(listOf(leftOut.map(lowerName))) + (several ? " aren't" : " isn't") + " set up yet, so " +
+        (several ? "they aren't" : "it isn't") + " in the forecast." : ""));
+  }
   scenario(forecast, data.seat_types || {});
 
   // Savings: everything the rules found, and what done ones saved
   const savingsKpis = byId("savings-kpis");
-  kpi(savingsKpis, "Open opportunities", openTotal ? openLabel : "—", savings.open.length + (savings.open.length === 1 ? " item" : " items"), openTotal ? "save" : "");
-  kpi(savingsKpis, "Saved so far", savings.saved_cents ? money(savings.saved_cents) : "—", "by changes already made", savings.saved_cents ? "save" : "");
-  kpi(savingsKpis, "Done", String(savings.done.length), savings.done.length === 1 ? "change made" : "changes made");
+  const notYet = savingsWaitingOn.startsWith("Not set up yet") ? "not set up yet" : "needs more months saved";
+  kpi(savingsKpis, "Open opportunities", openTotal ? openLabel : "—",
+    savingsEmpty ? notYet : savings.open.length + (savings.open.length === 1 ? " item" : " items"), openTotal ? "save" : "");
+  kpi(savingsKpis, "Saved so far", savings.saved_cents ? money(savings.saved_cents) : "—", savingsEmpty ? notYet : "by changes already made", savings.saved_cents ? "save" : "");
+  kpi(savingsKpis, "Done", savingsEmpty ? "—" : String(savings.done.length), savingsEmpty ? notYet : savings.done.length === 1 ? "change made" : "changes made");
   savingsList(byId("savings-list"), savings.open);
   const savingsNotes = [];
   if (savings.about_people) savingsNotes.push(savings.about_people + " more name a person, so they're shown only where the page shows people.");
@@ -1275,7 +1310,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     savingsNotes.push(match ? monthName(match[1]) + " counts through " + dayName(match[2]) + ", scaled to a full month." : sentence(note) + ".");
   });
   const example = savings.open.find((item) => item.person);
-  if (savings.open.length || !notSetUp("usage_export")) savingsNotes.push("To mark one done or declined, tell Claude, for example “mark " +
+  if (savings.open.length) savingsNotes.push("To mark one done or declined, tell Claude, for example “mark " +
     (example ? nameOf(example.person) + "'s " + example.action : "the credit bundles") + " done”.");
   text(byId("savings-note"), savingsNotes.join(" "));
   if (savings.done.length) {
@@ -1549,7 +1584,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
         const gap = plan.bought - held;
         const parts = [];
         if (used !== null && held - used > 0) parts.push((held - used) + " held but unused this month");
-        if (used === null) parts.push("use isn't reported for this seat");
+        if (used === null) parts.push(notSetUp("usage_export") ? "who uses it shows once the Claude usage export is set up" : "use isn't reported for this seat");
         parts.push(gap > 0 ? gap + " bought and not held" : gap < 0 ? Math.abs(gap) + " more held than bought" : "every seat bought is held");
         cell.appendChild(make("p", "kpi-sub" + (gap < 0 ? " warn" : ""), sentence(parts.join(" · "))));
         summary.appendChild(cell);

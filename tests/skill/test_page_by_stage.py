@@ -1,0 +1,270 @@
+"""The built page at three points of setup: Ramp alone, part-way, and Acme with every stage done.
+
+Each test first checks the data handed to the page, then runs the page's own script on it and
+checks the words it shows. The script runs in Node against stand-in elements (run_page.js), so
+this covers what the page says, not how it looks or anything that needs a click or its database.
+Without Node the page-script tests are skipped, and the data checks still run.
+"""
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+import build_dashboard_page as builder
+from aicfo_spend.bills import BILLS_FILE_NAME
+from aicfo_spend.dashboard import build_dashboard, write_dashboard
+from aicfo_spend.months import Month
+from aicfo_spend.pace import pace_of
+from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PEOPLE, save_raw
+from aicfo_spend.settings import load_settings
+from aicfo_spend.workspace import create_workspace
+from demo.acme import THIS_MONTH, build_acme_demo
+from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp_user, usage_export
+from tests.workspaces import SAVED_AT, SEPTEMBER, save_month
+
+OCTOBER = Month(2026, 10)
+TODAY = date(2026, 10, 22)
+RUN_PAGE = Path(__file__).with_name("run_page.js")
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="running the page's script needs Node")
+
+Shown = dict[str, str]
+
+
+def ramp_only(folder: Path) -> Path:
+    """Stage 1 alone: September whole ($300), October through the 21st ($210), and Ramp's people list."""
+    create_workspace(folder, "Acme")
+    save_month(folder, SEPTEMBER, backend_cents=30000)
+    keys = ramp_keys_answer(ramp_key("backend", 21000, "sam.cho@example.com"))
+    save_raw(folder, RAMP_API_KEYS, OCTOBER.first_day, date(2026, 10, 21), keys, saved_at=SAVED_AT)
+    people = ramp_people_answer(ramp_user("pat.lee@example.com", "Sales"), ramp_user("sam.cho@example.com", "Engineering"))
+    save_raw(folder, RAMP_PEOPLE, OCTOBER.first_day, OCTOBER.first_day, people, saved_at=SAVED_AT)
+    return folder
+
+
+def part_way(folder: Path) -> Path:
+    """Ramp, then a plan saved from it, then this month's export and two bills, with no seat prices yet."""
+    ramp_only(folder)
+    pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 20))
+    export = usage_export(("pat.lee@example.com", "Chat", 400, 100000, 5000, 20000, "60.00"))
+    save_raw(folder, CLAUDE_SPEND_EXPORT, OCTOBER.first_day, date(2026, 10, 21), export, saved_at=SAVED_AT)
+    (folder / BILLS_FILE_NAME).write_text(
+        "month,vendor,product,amount_usd,months,kind,credit_usd,charge_id,note\n"
+        "2026-09,anthropic,seats,75.00,,,,c1,\n"
+        "2026-09,anthropic,api,300.00,,,,c2,\n",
+        encoding="utf-8",
+    )
+    return folder
+
+
+def built(folder: Path, month: Month, today: date) -> tuple[dict[str, object], Path]:
+    settings = load_settings(folder)
+    write_dashboard(folder, month, build_dashboard(folder, settings, month, today))
+    assert builder.main([str(folder), month.label]) == 0
+    page = folder / "out" / month.label / "dashboard.html"
+    text = page.read_text(encoding="utf-8")
+    start = text.index('id="spend-data">') + len('id="spend-data">')
+    data: object = json.loads(text[start:text.index("</script>", start)])
+    assert isinstance(data, dict)
+    return data, page
+
+
+def shown_by(page: Path) -> Shown:
+    """What the page's script puts in each element it fills, by the element's id. Hidden ones read as empty."""
+    assert NODE is not None
+    ran = subprocess.run([NODE, str(RUN_PAGE), str(page)], capture_output=True, text=True, timeout=60)
+    assert ran.returncode == 0, ran.stderr
+    said: object = json.loads(ran.stdout)
+    assert isinstance(said, dict)
+    return {str(name): "" if element["hidden"] else str(element["text"]) for name, element in said.items()}
+
+
+def part(value: object, *keys: str) -> object:
+    for key in keys:
+        assert isinstance(value, dict), f"expected an object holding {key!r}"
+        value = value[key]
+    return value
+
+
+def stages_done(data: dict[str, object]) -> dict[str, object]:
+    stages = part(data, "setup", "stages")
+    assert isinstance(stages, list)
+    return {str(stage["id"]): stage["done"] for stage in stages}
+
+
+@pytest.fixture(scope="module")
+def ramp_only_page(tmp_path_factory: pytest.TempPathFactory) -> tuple[dict[str, object], Path]:
+    return built(ramp_only(tmp_path_factory.mktemp("ramp-only") / "acme"), OCTOBER, TODAY)
+
+
+@pytest.fixture(scope="module")
+def part_way_page(tmp_path_factory: pytest.TempPathFactory) -> tuple[dict[str, object], Path]:
+    return built(part_way(tmp_path_factory.mktemp("part-way") / "acme"), OCTOBER, TODAY)
+
+
+@pytest.fixture(scope="module")
+def acme_page(tmp_path_factory: pytest.TempPathFactory) -> tuple[dict[str, object], Path]:
+    folder = tmp_path_factory.mktemp("demo") / "acme"
+    build_acme_demo(folder)
+    assert builder.main([str(folder), THIS_MONTH.label]) == 0
+    page = folder / "out" / THIS_MONTH.label / "dashboard.html"
+    data: object = json.loads((folder / "out" / THIS_MONTH.label / "dashboard.json").read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data, page
+
+
+def test_ramp_alone_hands_the_page_its_stages_and_what_savings_wait_on(ramp_only_page: tuple[dict[str, object], Path]) -> None:
+    data, _ = ramp_only_page
+
+    assert stages_done(data) == {
+        "ramp": True, "usage_export": False, "seat_prices": False, "roster": False, "bills": False, "schedule": False,
+    }
+    assert part(data, "savings", "not_ready") == "Not set up yet: seat recommendations need the Claude usage export."
+    assert part(data, "savings", "notes") == []
+    assert part(data, "pace", "plan", "covers") == ["api"]
+    assert part(data, "usage") is None
+    notes = part(data, "notes")
+    assert isinstance(notes, list) and not any("$0" in str(note) for note in notes)
+
+
+@needs_node
+def test_ramp_alone_shows_dashes_for_seats_and_extra_usage_never_zero_dollars(ramp_only_page: tuple[dict[str, object], Path]) -> None:
+    shown = shown_by(ramp_only_page[1])
+
+    assert "Sam Cho | Engineering | — | — | $210 | $210" in shown["top-table"]
+    assert "Anthropic | — | — | $210 | $210" in shown["vendors-table"]
+    assert "Sam Cho | Engineering | — | — | $210 | $210" in shown["people-table"]
+    for table in ("top-table", "vendors-table", "people-table"):
+        assert "$0" not in shown[table]
+
+
+@needs_node
+def test_ramp_alone_says_not_set_up_yet_wherever_a_later_stage_would_show(ramp_only_page: tuple[dict[str, object], Path]) -> None:
+    shown = shown_by(ramp_only_page[1])
+
+    assert shown["usage-empty"].startswith("Not set up yet: who uses Claude")
+    assert shown["usage-body"] == ""
+    waiting = "Not set up yet: seat recommendations need the Claude usage export. Ask Claude to “continue setup”."
+    assert shown["overview-savings"] == shown["savings-list"] == waiting
+    assert shown["savings-kpis"].count("not set up yet") == 3
+    assert shown["savings-note"] == ""
+    assert shown["kpis"].endswith("Savings opportunities\n—\nnot set up yet")
+    assert shown["seat-summary"] == "Not set up yet: seat prices come first."
+    assert shown["method"] == (
+        "API from Oct (Oct through Oct 21, scaled up). Seats and extra usage aren't set up yet, so they aren't in the forecast."
+    )
+    everything = "\n".join(shown.values())
+    for words in ("None right now", "0 items", "changes made", "To mark one done", "median person", "Needs a fix"):
+        assert words not in everything
+
+
+@needs_node
+def test_ramp_alone_lists_the_stages_still_to_do_under_the_checks(ramp_only_page: tuple[dict[str, object], Path]) -> None:
+    shown = shown_by(ramp_only_page[1])
+
+    assert shown["overview-checks"] == (
+        "Not set up yet: Claude usage export, Seat prices, Teams and seats, Bills and Daily refresh. "
+        "Ask Claude to “continue setup” to add the next one."
+    )
+
+
+@needs_node
+def test_ramp_alone_compares_the_month_with_the_plan_ramp_made(ramp_only_page: tuple[dict[str, object], Path]) -> None:
+    shown = shown_by(ramp_only_page[1])
+
+    assert shown["on-pace"] == "$310"
+    assert shown["pace-chip"] == "▲ 3% over the $300 plan"
+    assert "doesn't cover" not in shown["why"]
+    assert "Total | $210 | $310 | $300 | +$10 | $300" in shown["teams-table"]
+
+
+def test_part_way_hands_the_page_a_plan_in_parts_and_bills_not_checked(part_way_page: tuple[dict[str, object], Path]) -> None:
+    data, _ = part_way_page
+
+    assert stages_done(data) == {
+        "ramp": True, "usage_export": True, "seat_prices": False, "roster": False, "bills": True, "schedule": False,
+    }
+    assert part(data, "pace", "plan") == {
+        "total_cents": 30000, "made_as_of": "2026-09-30", "saved_on": "2026-10-20", "covers": ["api"], "compared_cents": 31000,
+    }
+    on_pace = part(data, "pace", "on_pace_for_cents")
+    assert isinstance(on_pace, int) and on_pace > 31000
+    by_product = part(data, "pace", "by_product")
+    assert isinstance(by_product, list)
+    assert {row["product"]: row["plan_cents"] for row in by_product} == {"seats": None, "extra usage": None, "api": 30000}
+    assert str(part(data, "savings", "not_ready")).startswith("Needs 2 months of the usage export; 1 saved.")
+    bills = part(data, "bills")
+    assert isinstance(bills, list)
+    lines = {line["product"]: (line["ties"], line["not_checked"]) for section in bills for line in section["lines"]}
+    assert lines == {"seats": (None, "seat prices aren't set up yet"), "api": (True, None)}
+
+
+@needs_node
+def test_part_way_compares_only_what_the_plan_covers_and_says_what_it_leaves_out(part_way_page: tuple[dict[str, object], Path]) -> None:
+    shown = shown_by(part_way_page[1])
+
+    assert shown["pace-chip"] == "▲ 3% over the $300 plan for API"
+    assert shown["why"].startswith("The plan doesn't cover extra usage yet, so this compares $310 of API with the plan. ")
+    assert "Over plan\n+$10\non pace vs. $300 for API" in shown["kpis"]
+    assert shown["vs-plan-note"] == "October on pace, for API only"
+    assert shown["teams-note"].endswith("The plan is for API only, and “vs. plan” compares just that")
+    total = shown["teams-table"].splitlines()[-1].split(" | ")
+    assert total[0] == "Total" and total[3:5] == ["$300", "+$10"]
+
+
+@needs_node
+def test_part_way_shows_a_bill_setup_hasnt_reached_as_not_checked_with_a_dash(part_way_page: tuple[dict[str, object], Path]) -> None:
+    shown = shown_by(part_way_page[1])
+
+    assert "September | Anthropic seats | $75.00 | — | Not checked: seat prices aren't set up yet" in shown["bills-table"]
+    assert "September | Anthropic API | $300.00 | $300.00 | ✓ Matches" in shown["bills-table"]
+    assert "✕" not in shown["bills-table"] and "$0.00" not in shown["bills-table"]
+
+
+@needs_node
+def test_part_way_says_how_many_months_savings_need_and_lists_only_the_stages_left(part_way_page: tuple[dict[str, object], Path]) -> None:
+    shown = shown_by(part_way_page[1])
+
+    waiting = "Needs 2 months of the usage export; 1 saved. A month counts once it's saved whole; this month counts from the 14th."
+    assert shown["overview-savings"] == shown["savings-list"] == waiting
+    assert shown["savings-kpis"].count("needs more months saved") == 3
+    assert shown["savings-note"] == ""
+    assert shown["overview-checks"].startswith(
+        "Not set up yet: Seat prices, Teams and seats and Daily refresh. Ask Claude to “continue setup” to add the next one."
+    )
+    # Extra usage is set up now, so it shows as money; seats still aren't, so they stay a dash.
+    assert "Pat Lee | Sales | — | $60 | — | $60" in shown["people-table"]
+    assert shown["method"].endswith("Seats aren't set up yet, so they aren't in the forecast.")
+
+
+def test_acme_hands_the_page_every_stage_done_and_nothing_waiting(acme_page: tuple[dict[str, object], Path]) -> None:
+    data, _ = acme_page
+
+    assert set(stages_done(data).values()) == {True}
+    assert part(data, "savings", "not_ready") is None
+    assert part(data, "pace", "plan", "covers") == ["seats", "extra usage", "api"]
+    assert part(data, "pace", "plan", "compared_cents") == part(data, "pace", "on_pace_for_cents")
+    bills = part(data, "bills")
+    assert isinstance(bills, list) and bills
+    assert all(line["not_checked"] is None for section in bills for line in section["lines"])
+
+
+@needs_node
+def test_acme_shows_money_everywhere_and_nothing_as_not_set_up(acme_page: tuple[dict[str, object], Path]) -> None:
+    data, page = acme_page
+    shown = shown_by(page)
+
+    everything = "\n".join(shown.values())
+    assert "Not set up yet" not in everything and "not set up yet" not in everything
+    assert "Not checked" not in everything
+    assert "doesn't cover" not in shown["why"] and " for API" not in shown["pace-chip"]
+    assert "—" not in shown["vendors-table"]
+    assert "items" in shown["savings-kpis"] and "To mark one done or declined" in shown["savings-note"]
+    assert "The median person costs" in shown["top-foot"]
+    open_items = part(data, "savings", "open")
+    assert isinstance(open_items, list) and len(shown["savings-list"].splitlines()) == len(open_items)

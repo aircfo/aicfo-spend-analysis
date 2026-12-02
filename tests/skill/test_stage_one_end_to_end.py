@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import build_dashboard_page as builder
+from aicfo_spend import cli, dashboard, pace
 from aicfo_spend.cli import main as engine
 from aicfo_spend.months import Month
 from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp_totals_answer, ramp_user
@@ -27,8 +28,20 @@ def part(value: object, *keys: str) -> object:
     return value
 
 
-def test_ramp_alone_goes_from_an_empty_folder_to_a_built_page(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    today = date.today()
+class TheTwentySecond(date):
+    """The commands ask the clock for today, and the page they build depends on the day."""
+
+    @classmethod
+    def today(cls) -> TheTwentySecond:
+        return cls(2026, 10, 22)
+
+
+def test_ramp_alone_goes_from_an_empty_folder_to_a_built_page(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for module in (cli, pace, dashboard):
+        monkeypatch.setattr(module, "date", TheTwentySecond)
+    today = date(2026, 10, 22)
     yesterday = today - timedelta(days=1)
     month = Month.of(yesterday)
     before = month.previous_month()
@@ -60,6 +73,9 @@ def test_ramp_alone_goes_from_an_empty_folder_to_a_built_page(tmp_path: Path, ca
     said = capsys.readouterr()
     assert said.err == ""
     assert "Next: Claude usage export." in said.out
+    # Step 7 shows this output to the owner as it is: nothing later stages add may read as a $0.
+    assert "$0.00" not in said.out and "shows $0" not in said.out
+    assert "(— seats and extra usage: not set up yet)" in said.out
     data = embedded((folder / "out" / month.label / "dashboard.html").read_text(encoding="utf-8"))
     assert part(data, "spend", "total_cents") == 31200
     assert part(data, "spend", "by_team") == [
@@ -71,8 +87,13 @@ def test_ramp_alone_goes_from_an_empty_folder_to_a_built_page(tmp_path: Path, ca
     assert [(stage["id"], stage["done"]) for stage in stages] == [
         ("ramp", True), ("usage_export", False), ("seat_prices", False), ("roster", False), ("bills", False), ("schedule", False),
     ]
-    assert part(data, "pace", "plan", "total_cents") == 62400
-    # Whether the month reads as over pace depends on the day this runs, so alerts aren't checked.
+    assert part(data, "about", "made_on") == "2026-10-22"
+    assert part(data, "pace", "plan") == {
+        "total_cents": 62400, "made_as_of": "2026-09-30", "saved_on": "2026-10-22", "covers": ["api"],
+        "compared_cents": part(data, "pace", "on_pace_for_cents"),
+    }
+    assert part(data, "alerts") == []
+    assert part(data, "savings", "not_ready") == "Not set up yet: seat recommendations need the Claude usage export."
     assert part(data, "forecast", "by_team")
     assert part(data, "bills") == []
     assert part(data, "savings", "open") == []

@@ -138,7 +138,7 @@ def seat_rows(
     priced = any(plans for plans in settings.seats.values())
     roster_set_up = bool(held)
     if not priced:
-        notes.append(f"seat prices aren't set up yet, so seats show $0; add them to {SETTINGS_FILE_NAME} when you have them")
+        notes.append(f"seats aren't set up yet: add seat prices to {SETTINGS_FILE_NAME} when you have them; until then seats are left out")
     elif not roster_set_up and any(plan.bought for plans in settings.seats.values() for plan in plans.values()):
         notes.append(
             "nobody is on the seats roster yet, so the seats bought show as Unassigned, not on a team, until it's set up"

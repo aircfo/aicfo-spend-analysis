@@ -124,7 +124,7 @@ def test_the_dashboard_shows_the_tie_out_in_the_team_view(tmp_path: Path) -> Non
 
     assert dashboard["bills"] == [{"month": "2026-09", "lines": [
         {"vendor": "anthropic", "product": "seats", "kind": "invoice", "billed_cents": 7500, "credit_cents": 7500,
-         "counted_cents": 7500, "counted_through": None, "ties": True, "seats_not_priced": False}
+         "counted_cents": 7500, "counted_through": None, "ties": True, "seats_not_priced": False, "not_checked": None}
     ]}]
 
 
