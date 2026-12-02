@@ -800,3 +800,38 @@ def test_a_report_for_a_month_with_nothing_saved_says_so_instead_of_zero_dollars
     said = capsys.readouterr().out
     assert "Nothing is saved for 2026-10 yet, so there's no spend to show." in said
     assert "$0" not in said
+
+
+def test_a_month_with_seats_but_no_api_spend_saved_shows_a_dash_for_api_never_zero_dollars(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    save_export(folder)
+    price_seats(folder)
+    fill_roster(folder)
+
+    assert main(["report", str(folder), "2026-12"]) == 0
+
+    said = capsys.readouterr().out
+    assert "(— extra usage and api: nothing saved for this month yet)" in said
+    team_table = said.split("\n\n")[1]
+    assert "—" in team_table and "$0.00" not in team_table
+    assert "no Ramp API spend is saved for 2026-12, so API is left out" in said
+
+
+def test_a_plan_that_isnt_one_the_tool_wrote_says_a_person_removes_it_not_a_run_nobody_watches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    path = folder / "out/2026-10/plan.json"
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    plan["parts"]["api"]["by_team"]["Engineering"] = "NaN"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+
+    assert main(["pace", str(folder), "2026-10"]) == 1
+
+    said = capsys.readouterr().err
+    assert "Nothing was changed" in said and "a run nobody is watching leaves it and reports this" in said

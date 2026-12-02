@@ -7,13 +7,20 @@ and out of the database never reads a download, so nothing in one can be retyped
 
 Only what can't be worked out again is packed: the settings, the roster and its defaults,
 the bills, the recommendations, the page's link, each month's frozen plan and the saved
-downloads. Old months keep only the downloads a whole-month report reads, which keeps the
-copy small enough to replace in one database write.
+downloads. The copy has to be small enough to replace in one database write, so it keeps
+of each download only what something reads:
+
+- old months keep only the downloads a whole-month report reads;
+- a download saved again for the same days keeps only its last save, the one every reader picks;
+- a spend export from an earlier day of the two newest months keeps each person's extra
+  usage and nothing else, which is all the day-by-day view takes from it. Each month's
+  fullest export, the one usage and the report read, stays whole.
 """
 
 from __future__ import annotations
 
 import base64
+import csv
 import gzip
 import hashlib
 import io
@@ -30,6 +37,7 @@ from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
 from aicfo_spend.pace import PLAN_FILE_NAME
 from aicfo_spend.raw_store import (
+    CLAUDE_SPEND_EXPORT,
     FILE_NAME,
     MONTH_TO_DATE_SOURCES,
     RAMP_API_KEYS,
@@ -43,6 +51,7 @@ from aicfo_spend.raw_store import (
 )
 from aicfo_spend.recommendations import LEDGER_FILE_NAME
 from aicfo_spend.settings import SETTINGS_FILE_NAME
+from aicfo_spend.vendors.anthropic.spend_export import spend_per_person
 from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME, PEOPLE_FILE_NAME, git_repo_containing
 
 COLLECTION = "workspace"
@@ -75,7 +84,8 @@ PART_FILE_NAME = re.compile(r"^part-\d{3}\.json$")
 class Packed:
     documents: list[Path]  # the index first, then the parts
     files: int
-    left_out: int  # downloads from old months that a whole-month report doesn't read
+    left_out: int  # downloads nothing reads: an old month's daily ones, and saves a later save replaced
+    cut_down: int  # earlier days' spend exports, kept as each person's extra usage only
 
 
 def pack(workspace: Path, out: Path, today: date) -> Packed:
@@ -83,15 +93,18 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
     workspace = workspace.expanduser().resolve()
     if not (workspace / SETTINGS_FILE_NAME).is_file():
         raise InputError(f"{workspace} isn't a workspace; set one up with `aicfo-spend init`")
-    kept, left_out = _files_to_pack(workspace, today)
-    archive = _archive(workspace, kept)
+    kept, left_out, cut_down = _files_to_pack(workspace, today)
+    archive = _archive(workspace, kept, cut_down)
     text = base64.b64encode(archive).decode("ascii")
     parts = [text[start : start + PART_CHARACTERS] for start in range(0, len(text), PART_CHARACTERS)]
     if len(parts) > MOST_PARTS:
         raise InputError(
             f"{workspace} packs to {len(parts)} parts, and one database write holds {MOST_PARTS}. "
-            "Nothing was written, and the copy stored with the page is as it was. Report this at "
-            "github.com/aircfo/aicfo-spend-analysis/issues"
+            "Nothing was written, and the copy stored with the page is as it was, so the dashboard stays at "
+            "its last refresh. The size is the two newest months of daily downloads, so it shrinks when a "
+            "month ends, and until then each refresh will be refused the same way. Tell whoever runs this, "
+            "and report it at github.com/aircfo/aicfo-spend-analysis/issues with the two numbers above and "
+            "roughly how many people use Claude; nothing from the company's files is needed."
         )
 
     folder = out.expanduser() / COLLECTION
@@ -111,7 +124,7 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
     documents = [_write_document(folder / INDEX_FILE_NAME, index)]
     for name, content in zip(names, parts):
         documents.append(_write_document(folder / f"{name}.json", {"content": content}))
-    return Packed(documents, len(kept), left_out)
+    return Packed(documents, len(kept), left_out, len(cut_down))
 
 
 def unpack(documents: Path, folder: Path) -> int:
@@ -169,7 +182,8 @@ def unpack(documents: Path, folder: Path) -> int:
         path.write_bytes(content)
         if name.startswith("raw/"):
             path.chmod(0o444)
-    for name in ("raw", "out"):
+    # The folders every later step writes into, so none has to make one first.
+    for name in ("raw", "out", "inbox"):
         (target / name).mkdir(exist_ok=True)
     return len(files)
 
@@ -209,7 +223,8 @@ def _checked_files(archive: bytes) -> dict[str, bytes]:
     return files
 
 
-def _files_to_pack(workspace: Path, today: date) -> tuple[list[str], int]:
+def _files_to_pack(workspace: Path, today: date) -> tuple[list[str], int, set[str]]:
+    """The files to pack, how many downloads were left out, and which exports to cut down to each person's spend."""
     kept = [name for name in TOP_LEVEL_FILES if (workspace / name).is_file()]
     kept += sorted(
         path.relative_to(workspace).as_posix()
@@ -227,18 +242,29 @@ def _files_to_pack(workspace: Path, today: date) -> tuple[list[str], int]:
                 f"Move {path.parent} out of {workspace / 'raw'} and pack again."
             )
     kept += sorted(path.relative_to(workspace).as_posix() for path in every if path in keep)
-    return kept, len(every) - len(keep)
+    exports = downloads[CLAUDE_SPEND_EXPORT]
+    whole = {fullest.path for month in {Month.of(saved.start) for saved in exports} if (fullest := fullest_in_month(exports, month))}
+    cut_down = {saved.path.relative_to(workspace).as_posix() for saved in exports if saved.path in keep and saved.path not in whole}
+    return kept, len(every) - len(keep), cut_down
 
 
 def _downloads_to_keep(downloads: dict[str, list[SavedFile]], today: date) -> set[Path]:
-    """Every download from the month being refreshed and the one before; from older months, only what a whole-month report reads.
+    """From the month being refreshed and the one before, each day's last save; from older months, only what a whole-month report reads.
 
     The day-by-day view and the spike check look back four weeks, which never reaches past
-    the month before. An older month is only ever read whole.
+    the month before. An older month is only ever read whole. Where the same days were saved
+    twice, every reader takes the later save, so the earlier one is never read again.
     """
     refreshed = Month.of(today - timedelta(days=1))
     recent_from = refreshed.previous_month().first_day
-    keep = {saved.path for files in downloads.values() for saved in files if saved.start >= recent_from}
+    keep = {saved.path for saved in downloads[RAMP_PEOPLE] if saved.start >= recent_from}
+    for source in MONTH_TO_DATE_SOURCES:
+        last_save: dict[tuple[date, date], SavedFile] = {}
+        for saved in downloads[source]:
+            current = last_save.get((saved.start, saved.end))
+            if saved.start >= recent_from and (current is None or saved.saved_at > current.saved_at):
+                last_save[(saved.start, saved.end)] = saved
+        keep |= {saved.path for saved in last_save.values()}
 
     older = sorted({Month.of(saved.start) for files in downloads.values() for saved in files if saved.start < recent_from})
     for month in older:
@@ -258,12 +284,14 @@ def _downloads_to_keep(downloads: dict[str, list[SavedFile]], today: date) -> se
     return keep
 
 
-def _archive(workspace: Path, names: list[str]) -> bytes:
+def _archive(workspace: Path, names: list[str], cut_down: set[str]) -> bytes:
     """A gzipped tar of the named files that comes out the same for the same files, whenever it's made."""
     plain = io.BytesIO()
     with tarfile.open(fileobj=plain, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for name in names:
             content = (workspace / name).read_bytes()
+            if name in cut_down:
+                content = _per_person(content, name)
             member = tarfile.TarInfo(name)
             member.size = len(content)
             member.mode = 0o644
@@ -274,6 +302,14 @@ def _archive(workspace: Path, names: list[str]) -> bytes:
             "a workspace should. Nothing was written. Look in its raw folder for a file that doesn't belong."
         )
     return gzip.compress(plain.getvalue(), mtime=0)
+
+
+def _per_person(content: bytes, name: str) -> bytes:
+    try:
+        return spend_per_person(content.decode("utf-8-sig"), name).encode()
+    except (InputError, UnicodeDecodeError, csv.Error):
+        # A file an older version saved unchecked: whoever reads it next says what's wrong with it.
+        return content
 
 
 def _is_packable(name: str) -> bool:

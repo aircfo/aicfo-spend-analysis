@@ -88,6 +88,8 @@ class Taken:
     batches: list[Path]
     tidied: int  # old records and leftover parts that will be deleted
     strangers: int  # documents that aren't a drop or a part; left alone
+    # True when everything waiting was refused unopened: those writes don't wait for the folder to be stored.
+    refused_waiting: bool = False
 
 
 def take(
@@ -218,7 +220,7 @@ def take(
 
     drops = {outcome.drop_id: {"kind": outcome.kind, "state": outcome.state} for outcome in outcomes}
     batches =_write_pending(target, {"today": today.isoformat(), "drops": drops, "writes": writes})
-    return Taken(outcomes, batches, tidied, strangers)
+    return Taken(outcomes, batches, tidied, strangers, refuse_waiting)
 
 
 def suggest_price(workspace: Path, drop_id: str, vendor: str, seat_type: str, price: str) -> str:
@@ -305,7 +307,8 @@ def describe(taken: Taken) -> str:
     if taken.strangers:
         lines.append(f"{taken.strangers} documents in the collection aren't drops; they were left alone.")
     if taken.batches:
-        lines.append("Once the folder is stored, write these to the page, each entry pinned with its document's version:")
+        when = "Write these to the page straight away" if taken.refused_waiting else "Once the folder is stored, write these to the page"
+        lines.append(f"{when}, each entry pinned with its document's version:")
         lines += [f"  {batch}" for batch in taken.batches]
     return "\n".join(lines)
 

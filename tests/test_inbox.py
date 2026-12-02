@@ -13,6 +13,7 @@ from aicfo_spend import inbox
 from aicfo_spend.cli import main as engine
 from aicfo_spend.errors import InputError
 from aicfo_spend.inbox import (
+    describe,
     COLLECTION,
     DROPS_FOLDER,
     MOST_BYTES,
@@ -783,3 +784,22 @@ def test_the_page_stores_drops_within_the_limits_the_engine_checks() -> None:
     assert MOST_BYTES == 3 * 1024 * 1024
     assert page_constant("DROP_FORMAT") == "1"
     assert page_constant("DROP_DATES_IN_NAME") == r"/(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})/"
+
+
+def test_says_to_write_the_refusals_straight_away_since_they_dont_wait_for_the_folder(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, INVOICE)
+
+    refused = describe(take(workspace, tmp_path / "documents", TODAY, exports_only=True, refuse_waiting=True))
+
+    assert "Write these to the page straight away, each entry pinned with its document's version:" in refused
+    assert "Once the folder is stored" not in refused
+
+
+def test_says_an_ordinary_take_is_written_once_the_folder_is_stored(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", SECOND, EXPORT, "export", EXPORT_NAME)
+
+    taken = describe(take(workspace, tmp_path / "documents", TODAY, exports_only=True))
+
+    assert "Once the folder is stored, write these to the page" in taken

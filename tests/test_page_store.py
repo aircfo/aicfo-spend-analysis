@@ -6,7 +6,8 @@ import hashlib
 import io
 import json
 import tarfile
-from datetime import date
+import random
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -17,9 +18,13 @@ from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import forecast_after
 from aicfo_spend.months import Month
 from aicfo_spend.page_store import COLLECTION, MOST_PARTS, PART_CHARACTERS, pack, unpack
+from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PROVIDER_TOTALS, save_raw
 from aicfo_spend.report import build_month, summarize
 from aicfo_spend.settings import load_settings
+from aicfo_spend.vendors.anthropic.spend_export import read_spend_export
+from aicfo_spend.workspace import create_workspace
 from demo.acme import TODAY, build_acme_demo
+from tests.factories import ramp_key, ramp_keys_answer, ramp_totals_answer, usage_export
 
 NOVEMBER = Month(2026, 11)
 OCTOBER = Month(2026, 10)
@@ -71,7 +76,13 @@ def archive_holding(name: str) -> bytes:
     return gzip.compress(plain.getvalue())
 
 
-def test_rebuilds_every_download_and_setting_byte_for_byte(acme: Path, tmp_path: Path) -> None:
+def is_an_earlier_days_export(name: str) -> bool:
+    """A spend export from the two newest months that isn't its month's fullest; Acme's November is saved through the 23rd."""
+    recent = name.startswith(("raw/2026-10/claude-spend-export", "raw/2026-11/claude-spend-export"))
+    return recent and not any(f"_{end}_saved" in name for end in ("2026-10-31", "2026-11-23"))
+
+
+def test_rebuilds_every_setting_and_every_download_but_the_earlier_days_exports_byte_for_byte(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
 
     unpack(tmp_path / "documents", tmp_path / "rebuilt")
@@ -80,7 +91,12 @@ def test_rebuilds_every_download_and_setting_byte_for_byte(acme: Path, tmp_path:
     original = files_in(acme, "raw")
     # No month's report reads the people list saved on Acme's very first day, so it stays behind.
     del original["raw/2026-06/ramp-people_2026-06-01_2026-06-01_saved-20260601T130500Z.json"]
-    assert files_in(rebuilt, "raw") == original
+    copy = files_in(rebuilt, "raw")
+    assert sorted(copy) == sorted(original)
+    assert {name: content for name, content in copy.items() if not is_an_earlier_days_export(name)} == {
+        name: content for name, content in original.items() if not is_an_earlier_days_export(name)
+    }
+    assert sum(is_an_earlier_days_export(name) for name in copy) == 52
     for name in ("aicfo-spend.json", "people.csv", "bills.csv", "recommendations.csv", "out/2026-11/plan.json", "out/2026-10/plan.json"):
         assert (rebuilt / name).read_bytes() == (acme / name).read_bytes()
 
@@ -90,6 +106,87 @@ def test_gives_the_same_dashboard_from_the_rebuilt_workspace(acme: Path, tmp_pat
     unpack(tmp_path / "documents", tmp_path / "rebuilt")
 
     assert dashboard_of(tmp_path / "rebuilt") == dashboard_of(acme)
+
+
+def test_keeps_only_each_persons_extra_usage_from_an_earlier_days_export(acme: Path, tmp_path: Path) -> None:
+    packed = pack(acme, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    name = "raw/2026-11/claude-spend-export_2026-11-01_2026-11-17_saved-20261118T130500Z.csv"
+
+    kept = read_spend_export(tmp_path / "rebuilt" / name)
+    original = read_spend_export(acme / name)
+
+    assert packed.cut_down == 52
+    assert (tmp_path / "rebuilt" / name).read_bytes().startswith(b"user_email,model,total_net_spend_usd\n")
+    assert len((tmp_path / "rebuilt" / name).read_bytes()) < len((acme / name).read_bytes()) / 10
+    assert {usage.email for usage in kept} == {usage.email for usage in original}
+    for email in {usage.email for usage in original}:
+        assert sum(usage.amount_usd for usage in kept if usage.email == email) == sum(
+            usage.amount_usd for usage in original if usage.email == email
+        )
+
+
+def test_keeps_each_months_fullest_export_whole(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    for month, end in (("2026-10", "2026-10-31"), ("2026-11", "2026-11-23")):
+        (fullest,) = (acme / "raw" / month).glob(f"claude-spend-export_*_{end}_saved-*.csv")
+        assert (tmp_path / "rebuilt/raw" / month / fullest.name).read_bytes() == fullest.read_bytes()
+
+
+def test_packing_a_rebuilt_workspace_gives_the_same_documents(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "first", TODAY)
+    unpack(tmp_path / "first", tmp_path / "rebuilt")
+
+    pack(tmp_path / "rebuilt", tmp_path / "second", TODAY)
+
+    assert files_in(tmp_path / "second", COLLECTION) == files_in(tmp_path / "first", COLLECTION)
+
+
+def test_leaves_out_a_save_that_a_later_save_of_the_same_days_replaced(tmp_path: Path) -> None:
+    workspace = build_acme_demo(tmp_path / "acme").parents[2]
+    first = workspace / "raw/2026-11/ramp-api-keys_2026-11-01_2026-11-17_saved-20261118T130500Z.json"
+    again = first.with_name("ramp-api-keys_2026-11-01_2026-11-17_saved-20261118T190000Z.json")
+    already_left_out = pack(workspace, tmp_path / "before", TODAY).left_out
+    again.write_bytes(first.read_bytes())
+
+    packed = pack(workspace, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert (tmp_path / "rebuilt" / again.relative_to(workspace)).is_file()
+    assert not (tmp_path / "rebuilt" / first.relative_to(workspace)).exists()
+    assert packed.left_out == already_left_out + 1
+    assert dashboard_of(tmp_path / "rebuilt") == dashboard_of(workspace)
+
+
+def big_company(folder: Path, people: int, keys: int) -> Path:
+    """A made-up company saving an export and Ramp's answers every day of October and November, everyone running up extra usage daily."""
+    create_workspace(folder, "Bigco")
+    numbers = random.Random(7)
+    models = ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]
+    rates = {(f"person{number:03d}.surname{number:03d}@bigco.example", model): numbers.randint(5, 400) for number in range(people) for model in models}
+    day = date(2026, 10, 1)
+    while day <= date(2026, 11, 30):
+        days = day.day
+        saved_at = datetime(day.year, day.month, day.day, 13, 5, tzinfo=timezone.utc) + timedelta(days=1)
+        export = usage_export(
+            *((email, "Chat", rate * days, rate * days * 9000, rate * days * 40000, rate * days * 700, f"{rate * days * numbers.randint(1, 40) / 100:.2f}") for (email, _), rate in rates.items())
+        )
+        answer = ramp_keys_answer(*(ramp_key(f"service-key-{number:03d}", days * (number + 1) * 317, owner_email=f"person{number:03d}.surname{number:03d}@bigco.example") for number in range(keys)))
+        save_raw(folder, CLAUDE_SPEND_EXPORT, day.replace(day=1), day, export, saved_at=saved_at)
+        save_raw(folder, RAMP_API_KEYS, day.replace(day=1), day, answer, saved_at=saved_at)
+        save_raw(folder, RAMP_PROVIDER_TOTALS, day.replace(day=1), day, ramp_totals_answer(anthropic=f"{days * 900}.50"), saved_at=saved_at)
+        day += timedelta(days=1)
+    return folder
+
+
+def test_two_whole_months_of_daily_downloads_for_400_people_fit_one_database_write_with_room_to_spare(tmp_path: Path) -> None:
+    workspace = big_company(tmp_path / "bigco", people=400, keys=150)
+
+    packed = pack(workspace, tmp_path / "documents", date(2026, 12, 1))
+
+    assert len(packed.documents) - 1 <= 3 < MOST_PARTS
 
 
 def test_keeps_a_frozen_plan_frozen(acme: Path, tmp_path: Path) -> None:
@@ -263,11 +360,14 @@ def test_refuses_a_workspace_too_big_for_one_database_write(acme: Path, tmp_path
     pack(acme, tmp_path / "documents", TODAY)
     before = files_in(tmp_path / "documents", COLLECTION)
     monkeypatch.setattr("aicfo_spend.page_store.MOST_PARTS", 1)
+    monkeypatch.setattr("aicfo_spend.page_store.PART_CHARACTERS", 50_000)
 
-    with pytest.raises(InputError, match="one database write holds 1. Nothing was written"):
+    with pytest.raises(InputError, match="one database write holds 1. Nothing was written") as refusal:
         pack(acme, tmp_path / "documents", TODAY)
 
     assert files_in(tmp_path / "documents", COLLECTION) == before
+    said = str(refusal.value)
+    assert "stays at its last refresh" in said and "shrinks when a month ends" in said and "Tell whoever runs this" in said
 
 
 def test_fits_every_part_and_the_index_in_one_database_write() -> None:
@@ -392,3 +492,11 @@ def test_refuses_to_pack_more_than_unpack_would_accept(acme: Path, tmp_path: Pat
         pack(acme, tmp_path / "documents", TODAY)
 
     assert not (tmp_path / "documents" / COLLECTION / "index.json").exists()
+
+
+def test_a_rebuilt_workspace_has_the_folders_later_steps_write_into(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert all((tmp_path / "rebuilt" / name).is_dir() for name in ("raw", "out", "inbox"))

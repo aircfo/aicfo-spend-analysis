@@ -373,7 +373,9 @@ def _run_pack(args: argparse.Namespace) -> int:
     for document in packed.documents:
         print(f"  {document}")
     if packed.left_out:
-        print(f"Left out {packed.left_out} downloads from older months that a whole-month report doesn't read.")
+        print(f"Left out {packed.left_out} downloads nothing reads: an older month's daily ones, and saves a later save replaced.")
+    if packed.cut_down:
+        print(f"Kept {packed.cut_down} earlier days' spend exports as each person's extra usage only, which is all they're read for.")
     return 0
 
 

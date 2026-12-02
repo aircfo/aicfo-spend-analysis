@@ -12,8 +12,10 @@ seat per vendor. <Seats tab rows> is the folder ArtifactData's `list` saves them
 
 It can also be one JSON file of rows: {"rows": [{"name", "email", "team", "seats": {...}}]}.
 
-This writes <folder>/people.csv: one row per seat held. A seat type must be one the
-settings file prices. Name and team are written only where the engine can't get them from
+This writes <folder>/people.csv: one row per seat held. The rows are read as something
+anyone with edit access may have written: a row that isn't a plain email, name and team is
+left out and counted, a seat type the settings file doesn't price is left out with its
+holder named, and nothing else from such a row is printed. Name and team are written only where the engine can't get them from
 Ramp's newest people list: for someone Ramp doesn't know, or a team that differs from
 Ramp's. That way a team changed in Ramp still flows through for everyone else.
 
@@ -27,6 +29,7 @@ import csv
 import io
 import json
 import os
+import re
 import sys
 from collections import Counter
 from collections.abc import Sequence
@@ -38,50 +41,87 @@ NO_SEAT = {"", "no account", "none", "no seat"}
 ROW_FIELDS = {"name", "email", "team"}
 PEOPLE_COLUMNS = ("email", "name", "team", "vendor", "seat_type")
 
+# The rows come from the page's database, where anyone with edit access can write anything,
+# and what this script writes and prints is read by the engine and by an agent. So a row
+# counts only if it looks like a roster row: a plain email (the same shape the engine holds a
+# spend export's to), and a name and a team that are a few plain words. Anything else is left
+# out and counted, and nothing from it is ever printed.
+EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63}){1,8}$")
+MOST_EMAIL_CHARACTERS = 100
+MOST_NAME_CHARACTERS = 60
+MOST_NAME_WORDS = 5
+MOST_TEAM_CHARACTERS = 40
+MOST_TEAM_WORDS = 4
+NAME_PUNCTUATION = set(" .'-")
+TEAM_PUNCTUATION = set(" .'-&/")
+# An agent reads these lines, so a list of people stops here.
+MOST_LISTED = 10
+
+NOT_A_PERSON = "aren't a person with a plain email address"
+ODD_NAME = "have a name or a team that isn't a few plain words"
+TWICE = "repeat someone already on the roster"
+
 
 class RosterError(Exception):
     """Something in the roster to fix before people.csv can be written."""
 
 
+def is_email(value: str) -> bool:
+    return len(value) <= MOST_EMAIL_CHARACTERS and EMAIL.fullmatch(value) is not None
+
+
+def is_plain(value: str, most_characters: int, most_words: int, punctuation: set[str]) -> bool:
+    """True for a few words of letters and digits; an empty value is plain too."""
+    if len(value) > most_characters or len(value.split()) > most_words:
+        return False
+    return all(character.isalnum() or character in punctuation for character in value)
+
+
 def people_rows(
     roster: object, priced: dict[str, set[str]], ramp_people: dict[str, tuple[str, str]]
 ) -> tuple[list[dict[str, str]], list[str]]:
-    """people.csv's rows, and a plain summary of what they hold.
+    """people.csv's rows, and a plain summary of what they hold and what was left out.
 
     priced maps each vendor to the seat types settings has prices for; ramp_people maps a
-    lowercase email to (name, team) from Ramp's newest people list.
+    lowercase email to (name, team) from Ramp's newest people list. A team Ramp already has
+    is taken as it is; any other has to be a few plain words.
     """
     rows = roster.get("rows") if isinstance(roster, dict) else None
     if not isinstance(rows, list):
         raise RosterError('the roster file should hold {"rows": [ ... ]}')
-    problems: list[str] = []
+    ramp_teams = {team.casefold() for _, team in ramp_people.values() if team}
+    left_out: Counter[str] = Counter()
+    unpriced: list[str] = []
     out: list[dict[str, str]] = []
     held: Counter[tuple[str, str]] = Counter()
     seen: set[str] = set()
-    for number, row in enumerate(rows, start=1):
+    for row in rows:
         if not isinstance(row, dict):
-            problems.append(f"row {number} isn't a person")
+            left_out[NOT_A_PERSON] += 1
             continue
-        email = str(row.get("email") or "").strip().lower()
-        if not email or "@" not in email:
-            problems.append(f"row {number} has no email")
+        email, name, team = (_text(row.get(field)) for field in ("email", "name", "team"))
+        email = email.lower()
+        if not is_email(email):
+            left_out[NOT_A_PERSON] += 1
             continue
         if email in seen:
-            problems.append(f"{email} is on the roster twice")
+            left_out[TWICE] += 1
             continue
         seen.add(email)
-        name = str(row.get("name") or "").strip()
-        team = str(row.get("team") or "").strip()
+        team_is_plain = team.casefold() in ramp_teams or is_plain(team, MOST_TEAM_CHARACTERS, MOST_TEAM_WORDS, TEAM_PUNCTUATION)
+        if not team_is_plain or not is_plain(name, MOST_NAME_CHARACTERS, MOST_NAME_WORDS, NAME_PUNCTUATION):
+            left_out[ODD_NAME] += 1
+            continue
         listed_seats = row.get("seats")
         seats = listed_seats if isinstance(listed_seats, dict) else {}
-        for vendor, value in sorted(seats.items()):
-            seat = str(value or "").strip().lower()
+        for vendor, value in sorted(seats.items(), key=lambda item: str(item[0])):
+            seat = _text(value).lower()
             if seat in NO_SEAT:
                 continue
             vendor = str(vendor).strip().lower()
             if seat not in priced.get(vendor, set()):
-                known = ", ".join(sorted(priced.get(vendor, set()))) or "none yet"
-                problems.append(f"{email} has a {vendor} seat {value!r}, but settings price only: {known}")
+                if email not in unpriced:
+                    unpriced.append(email)
                 continue
             in_ramp = email in ramp_people
             ramp_team = ramp_people[email][1] if in_ramp else ""
@@ -93,13 +133,23 @@ def people_rows(
                 "seat_type": seat,
             })
             held[(vendor, seat)] += 1
-    if problems:
-        raise RosterError("fix these in the roster: " + "; ".join(problems))
     summary = [f"{vendor} {seat}: {count} held" for (vendor, seat), count in sorted(held.items())]
     missing = sorted({row["email"] for row in out if row["email"] not in ramp_people})
     if missing:
-        summary.append(f"not in Ramp, so their name and team come from the roster: {', '.join(missing)}")
+        summary.append(f"not in Ramp, so their name and team come from the roster: {_first_few(missing)}")
+    if unpriced:
+        known = "; ".join(f"{vendor} {', '.join(sorted(types))}" for vendor, types in sorted(priced.items()) if types) or "none yet"
+        summary.append(
+            f"LEFT OUT a seat for {_first_few(sorted(unpriced))}: it isn't a seat type settings price ({known}). "
+            "Fix it on the page's roster, or price that seat type in settings."
+        )
+    for why, count in sorted(left_out.items()):
+        summary.append(f"LEFT OUT {count} roster rows that {why}. Nothing from them was read; fix or remove them on the page's roster.")
     return out, summary
+
+
+def _text(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
 
 
 def compare_with_export(roster: object, export_emails: set[str]) -> list[str]:
@@ -110,11 +160,13 @@ def compare_with_export(roster: object, export_emails: set[str]) -> list[str]:
     for row in rows if isinstance(rows, list) else []:
         if not isinstance(row, dict):
             continue
-        email = str(row.get("email") or "").strip().lower()
+        email = _text(row.get("email")).lower()
+        if not is_email(email):
+            continue  # people_rows counts it as left out; it's never printed
         on_roster.add(email)
         listed_seats = row.get("seats")
         seats = listed_seats if isinstance(listed_seats, dict) else {}
-        if str(seats.get("anthropic") or "").strip().lower() not in NO_SEAT:
+        if _text(seats.get("anthropic")).lower() not in NO_SEAT:
             with_seat.add(email)
     lines = []
     idle = sorted(with_seat - export_emails)
@@ -124,10 +176,6 @@ def compare_with_export(roster: object, export_emails: set[str]) -> list[str]:
     if missing:
         lines.append(f"In the export, but not on the roster: {_first_few(missing)}")
     return lines or ["The roster's Claude seats match the export."]
-
-
-# An agent reads these lines and the export chooses its own addresses, so a list stops here.
-MOST_LISTED = 10
 
 
 def _first_few(emails: list[str]) -> str:
@@ -169,7 +217,10 @@ def read_roster(path: Path) -> object:
     folder = path / "seats" if (path / "seats").is_dir() else path
     rows: list[object] = []
     for person in sorted(folder.glob("*.json")):
-        fields = json.loads(person.read_text(encoding="utf-8"))
+        try:
+            fields = json.loads(person.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            fields = None
         if not isinstance(fields, dict):
             rows.append(fields)  # people_rows names the row that isn't a person
             continue

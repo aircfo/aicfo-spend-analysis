@@ -108,7 +108,10 @@ def write_batches(rows: list[Row], out: Path) -> list[Path]:
 
 
 def existing_emails(path: Path) -> set[str]:
-    document = roster.read_roster(path)
+    try:
+        document = roster.read_roster(path)
+    except roster.RosterError as error:
+        raise SeatRowsError(str(error)) from None
     rows = document.get("rows", []) if isinstance(document, dict) else []
     return {str(row.get("email", "")).strip().lower() for row in rows if isinstance(row, dict)}
 

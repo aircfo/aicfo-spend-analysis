@@ -7,7 +7,7 @@ import pytest
 from aicfo_spend.errors import InputError
 from aicfo_spend.sources.people import read_people_file
 from aicfo_spend.sources.ramp import read_key_spend, read_people, read_provider_totals
-from aicfo_spend.vendors.anthropic.spend_export import read_spend_export
+from aicfo_spend.vendors.anthropic.spend_export import parse_spend_export, read_spend_export, spend_per_person
 from aicfo_spend.workspace import PEOPLE_FILE_NAME
 from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp_totals_answer, ramp_user, spend_export
 
@@ -134,3 +134,36 @@ def test_spend_export_refuses_a_spend_that_isnt_a_number(tmp_path: Path, amount:
 
     with pytest.raises(InputError, match="line 2 has a spend that isn't a number"):
         read_spend_export(path)
+
+
+def test_an_export_cut_down_to_each_person_gives_every_person_the_same_extra_usage() -> None:
+    export = spend_export(
+        ("ana@acme.example", "claude-opus", "12.50"),
+        ("ana@acme.example", "claude-sonnet", "0.25"),
+        ("bo@acme.example", "claude-sonnet", "0"),
+        ("cy@acme.example", "claude-haiku", "3"),
+    ).decode()
+
+    cut = spend_per_person(export, "export.csv")
+
+    assert cut == "user_email,model,total_net_spend_usd\nana@acme.example,,12.75\ncy@acme.example,,3\n"
+
+
+def test_cutting_an_export_down_a_second_time_changes_nothing() -> None:
+    export = spend_export(("ana@acme.example", "claude-opus", "12.50"), ("ana@acme.example", "claude-sonnet", "0.25")).decode()
+
+    once = spend_per_person(export, "export.csv")
+
+    assert spend_per_person(once, "export.csv") == once
+
+
+def test_a_person_whose_extra_usage_cancels_out_keeps_their_rows_so_they_are_still_read() -> None:
+    export = spend_export(("ana@acme.example", "claude-opus", "5.00"), ("ana@acme.example", "claude-sonnet", "-5.00")).decode()
+
+    cut = spend_per_person(export, "export.csv")
+
+    assert [(usage.email, usage.amount_usd) for usage in parse_spend_export(cut, "cut.csv")] == [
+        ("ana@acme.example", Decimal("5.00")),
+        ("ana@acme.example", Decimal("-5.00")),
+    ]
+    assert spend_per_person(cut, "cut.csv") == cut
