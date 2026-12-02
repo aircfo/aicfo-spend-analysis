@@ -48,7 +48,7 @@ from aicfo_spend.raw_store import (
     save_raw,
 )
 from aicfo_spend.settings import SETTINGS_FILE_NAME, load_settings
-from aicfo_spend.workspace import PEOPLE_COLUMNS, PEOPLE_FILE_NAME, create_workspace
+from aicfo_spend.workspace import PEOPLE_COLUMNS, PEOPLE_FILE_NAME, WorkspaceError, create_workspace
 
 COMPANY = "Acme"
 SEED = "acme-demo-1"
@@ -180,7 +180,7 @@ PEOPLE: tuple[Person, ...] = (
     # Stopped using Claude in September and still holds the seat: an open reclaim.
     Person("Omar Farouk", "Product", STANDARD, "builder", 9, 0, (Change(SEPTEMBER, 0, 0),)),
     Person("Bianca Russo", "Sales", STANDARD, "chat", 12, chatgpt_seat=True),
-    Person("Declan Murphy", "Sales", STANDARD, "chat", 8, chatgpt_seat=True),
+    Person("Declan Ashby", "Sales", STANDARD, "chat", 8, chatgpt_seat=True),
     Person("Tessa Vandenberg", "Sales", STANDARD, "chat", 7, chatgpt_seat=True),
     Person("Jamal Whitfield", "Sales", STANDARD, "chat", 10, chatgpt_seat=True),
     Person("Sofia Petrova", "Sales", "", chatgpt_seat=True),
@@ -194,7 +194,7 @@ PEOPLE: tuple[Person, ...] = (
     Person("Naomi Adeyemi", "Support", STANDARD, "builder", 20, 25),
     Person("Pablo Ortega", "Support", STANDARD, "chat", 14),
     Person("Freya Nilsson", "Support", STANDARD, "chat", 12),
-    Person("Darius Kazemi", "Support", STANDARD, "chat", 9),
+    Person("Darius Venn", "Support", STANDARD, "chat", 9),
     Person("Mei Fujita", "Support", STANDARD, "chat", 10),
     # Joined in October.
     Person("Callum Fraser", "Support", STANDARD, "chat", 0, 0, (Change(OCTOBER, 9, 0),)),
@@ -207,7 +207,7 @@ PEOPLE: tuple[Person, ...] = (
     Person("Juniper Hale", "Operations", ""),
     # A Premium seat with light use and no extra usage: an open downgrade.
     Person("Eleanor Whitcombe", "Leadership", PREMIUM, "chat", 6),
-    Person("Sanjay Kapoor", "Leadership", STANDARD, "chat", 1),
+    Person("Sanjay Kotwal", "Leadership", STANDARD, "chat", 1),
 )
 # An advisor paid outside Ramp, so only the roster knows her name and team.
 ADVISOR = Person("Noor Haddad", "Leadership", STANDARD, "chat", 5)
@@ -290,8 +290,11 @@ RAMP_PAYEES = {"Cursor": 480, "Perplexity": 120, "Granola": 96, "Figma": 540, "A
 
 def build_acme_demo(folder: Path) -> Path:
     """Make Acme's workspace in folder and return its dashboard data for November."""
-    create_workspace(folder, COMPANY)
     workspace = folder.expanduser().resolve()
+    # The page made from this is public, so nothing already in the folder may end up in it.
+    if workspace.exists() and (not workspace.is_dir() or any(workspace.iterdir())):
+        raise WorkspaceError(f"{workspace} is already in use, so nothing in it was changed. Build the demo in a new or empty folder.")
+    create_workspace(workspace, COMPANY)
     _write_roster_and_settings(workspace, before_the_seat_changes=True)
 
     month = FIRST_MONTH
