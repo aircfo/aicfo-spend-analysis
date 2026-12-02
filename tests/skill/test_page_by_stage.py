@@ -268,3 +268,33 @@ def test_acme_shows_money_everywhere_and_nothing_as_not_set_up(acme_page: tuple[
     assert "The median person costs" in shown["top-foot"]
     open_items = part(data, "savings", "open")
     assert isinstance(open_items, list) and len(shown["savings-list"].splitlines()) == len(open_items)
+
+
+@needs_node
+def test_a_folder_with_nothing_saved_shows_no_pace_rather_than_on_pace_for_nothing(tmp_path: Path) -> None:
+    folder = tmp_path / "acme"
+    create_workspace(folder, "Acme")
+
+    data, page = built(folder, OCTOBER, TODAY)
+    shown = shown_by(page)
+
+    assert set(stages_done(data).values()) == {False}
+    assert shown["on-pace"] == "—"
+    assert shown["why"] == "Nothing is saved for October yet. Ask Claude to refresh the dashboard."
+    assert shown["kpis"].startswith("Spent so far\n—")
+    assert "$0" not in shown["on-pace"] + shown["why"] + shown["pace-chip"]
+
+
+@needs_node
+def test_keys_saved_before_the_people_list_arent_called_a_fix_to_make(tmp_path: Path) -> None:
+    folder = tmp_path / "acme"
+    create_workspace(folder, "Acme")
+    keys = ramp_keys_answer(ramp_key("backend", 21000, "sam.cho@example.com"))
+    save_raw(folder, RAMP_API_KEYS, OCTOBER.first_day, date(2026, 10, 21), keys, saved_at=SAVED_AT)
+
+    data, page = built(folder, OCTOBER, TODAY)
+    shown = shown_by(page)
+
+    assert stages_done(data)["ramp"] is False
+    assert "$210 isn't on a team yet, because Ramp's people list isn't saved yet." in shown["overview-checks"]
+    assert "Needs a fix" not in shown["overview-checks"]

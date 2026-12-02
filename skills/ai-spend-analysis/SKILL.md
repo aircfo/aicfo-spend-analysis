@@ -31,8 +31,8 @@ python3 "$SKILL/scripts/run_engine.py" "$FOLDER" <command> [arguments]
 
 It needs Python 3.10 or later. If `python3` is older (macOS's built-in one is 3.9), say so
 and stop; don't install anything else. Commands: `init`, `settings`, `setup`, `save`,
-`report`, `pace`, `forecast`, `dashboard`, `recommend`, `decide`, `pack`, `unpack`, `inbox`,
-`inbox-price`, `inbox-refuse`; each has `--help`.
+`report`, `pace`, `forecast`, `dashboard`, `recommend`, `decide`, `schedule`, `pack`, `unpack`,
+`inbox`, `inbox-price`, `inbox-refuse`; each has `--help`.
 
 ## Which path
 
@@ -43,9 +43,9 @@ and stop; don't install anything else. Commands: `init`, `settings`, `setup`, `s
   isn't done.
 - **"Continue setup", "what's next" or a stage was asked for by name:** run `setup`, which
   lists the stages, which are done and what the next one adds. Do the stage asked for, or
-  else the first one not done. (The Daily refresh stage shows as not done until a task has
-  run for a few days; stage 6 says how to tell.) Each stage after the first is optional, and they can be done
-  in any order except where one says it needs another.
+  else the first one not done. If it prints a "To fix" line, fix that first. Each stage after
+  the first is optional, and they can be done in any order except where one says it needs
+  another.
 - **"Set up drop-offs" or "confirm the seat price" was asked for:** see Drop-offs.
 - **Otherwise, a refresh was asked for or a scheduled task is running:** run the Daily refresh.
   It works after stage 1 alone, and skips what a stage that isn't done would feed.
@@ -55,8 +55,12 @@ and stop; don't install anything else. Commands: `init`, `settings`, `setup`, `s
 
 **Which stages are done is the engine's call, never yours.** `setup` works it out from what
 the folder holds, and `dashboard` puts the same list on the page, which shows what isn't set
-up yet. Nothing ticks a stage off by hand. **A run nobody is watching never starts a stage**:
-setup needs the operator's answers.
+up yet. Nothing ticks a stage off by hand, with one exception the engine can't see for
+itself: whether a daily refresh is scheduled, which you record with `schedule` (stage 6).
+**A run nobody is watching never starts a stage**: setup needs the operator's answers. It
+can still complete one, when an export someone dropped on the page is saved, or a seat is
+set on the page's Seats tab. Say so in that run's summary: which stage is now done, and
+that the month's plan gained that part or doesn't cover it yet (`pace` says which).
 
 ## Check for Claude in Chrome
 
@@ -83,8 +87,9 @@ your tool list.
   ran. Otherwise carry on with the rest, and make the summary's first line say that extra
   usage wasn't refreshed and the last day it reaches. The page's Overview flags it too.
 
-For a refresh nobody watches, recommend the Mac script (Setup stage 2). A scheduled run can use
-Claude in Chrome only while Chrome is open, and Chrome may stop to ask before downloading.
+The morning refresh (Setup stage 6) uses Claude in Chrome too, so it needs Chrome open and
+signed in to claude.ai, and Chrome may stop to ask before downloading. The Mac script (Setup
+stage 2) is the fallback for a computer where that can't be relied on.
 
 ## Setup
 
@@ -110,8 +115,11 @@ Ask the operator only for the company's name and a folder. Everything else comes
    operator can forward, and carry on with what is connected.
 3. **Save Ramp's numbers.** Do Daily refresh step 1's first three items: API spend by key,
    Ramp's total for each vendor, and People. Then save the first two again for the whole
-   month before the one being refreshed, from its 1st to its last day, so the forecast, the
-   plan and the change from last month have something to stand on. Skip that step's other
+   month before the one being refreshed, so the forecast, the plan and the change from last
+   month have something to stand on. Ramp's `to_date` is exclusive, so a whole month is
+   `from_date` = its 1st and `to_date` = the 1st of the month after (September is
+   `2026-09-01` to `2026-10-01`), and it's saved with `--start` its 1st and `--end` its last
+   day. Skip that step's other
    items: they belong to later stages.
 4. **Run the numbers.** Run `report <month>`, `pace <month>` and `dashboard <month>` (Daily
    refresh step 3, without the bill check or the recommendations).
@@ -124,9 +132,10 @@ Ask the operator only for the company's name and a folder. Everything else comes
    `settings` and run `dashboard <month>` again.
 6. **Build and publish the page** as in Daily refresh step 4. This creates the page; tell the
    operator it's private until they share it.
-7. **Show it.** Give the link, the pace line and the team table from `report`. Say what the
-   page covers so far, API spend by key, person and team, and that seats and each person's
-   extra usage aren't on it yet. Then run `setup` and offer stage 2.
+7. **Show it.** Give the link, the pace line and the team table from `report`, as printed:
+   the table shows a dash, not $0, for seats and extra usage, and says under it that they
+   aren't set up yet. Say what the page covers so far, API spend by key, person and team.
+   Then run `setup` and offer stage 2.
 
 ### Stage 2: The Claude usage export
 
@@ -145,9 +154,9 @@ Enterprise plan.
      `spend-report-…-2026-10-01-to-2026-10-28.csv`. Refresh step 2 finds it there.
    - **By hand:** the same steps, by the operator.
    - **Daily on a Mac, with no Claude session:** the fixed script
-     `scripts/fetch_spend_export.py`. A claude.ai Owner signs it in once with `--login`. This
-     is the one to recommend when the daily refresh will run unattended, because it needs
-     neither Chrome nor a Claude session.
+     `scripts/fetch_spend_export.py`. A claude.ai Owner signs it in once with `--login`. It
+     needs neither Chrome nor a Claude session, so offer it when the morning refresh (stage
+     6) can't count on Chrome being open and signed in.
 2. **Save the last three months.** **The export only reaches back 90 days, so a month that
    isn't saved within 90 days is lost.** Save this month so far, last month whole, and the
    month before last whole, that one with the export's custom dates (its 1st to its last
@@ -276,26 +285,39 @@ only for someone Ramp doesn't know.
 Adds a check of these numbers against what Anthropic and OpenAI charged. Do the bill check
 in Daily refresh step 3 for last month, with the operator there for the questions it asks,
 then run the numbers and publish (Daily refresh steps 3 and 4). Once `bills.csv` holds a
-charge, every refresh a person starts does the check. A seat bill for a vendor whose seats
-aren't priced yet shows as "not checked", not as off.
+charge, every refresh a person starts does the check. A bill for something that isn't set up
+yet (seats before seat prices, extra usage before the Claude usage export) shows as "not
+checked" with the reason, never as off and never against a counted $0. Don't lead a summary
+with a line that's not checked; it isn't a problem.
 
 ### Stage 6: The daily refresh
 
-Adds fresh numbers every day without asking, and alerts the day spend spikes. **First ask
-whether a refresh is already scheduled**, and look at the scheduled tasks you can see: this
-stage reads as not done for a few days after a task is made, so "Next: Daily refresh" from
-`setup` doesn't mean there's none. Never create a second task for the same folder or page.
-If there's none, offer one of:
+Adds fresh numbers every day without asking, and alerts the day spend spikes. It's a
+scheduled task on the operator's own computer that runs this skill each morning, with Claude
+in Chrome fetching the claude.ai export.
 
-- **A Cowork scheduled task:** daily, working in `$FOLDER`, with the instruction "Run the
-  ai-spend-analysis daily refresh in this folder." Say plainly that it runs only while this
-  computer is on. Show the task's settings and get a yes before creating it.
-- **A cloud scheduled task,** which doesn't need the computer on: Cloud refresh, "Moving a
-  folder to the cloud".
+1. **Ask whether a refresh is already scheduled**, and look at the scheduled tasks you can
+   see. Never create a second task for the same folder.
+2. **If there's none, offer a Cowork scheduled task:** daily, in the morning, working in
+   `$FOLDER`, with the instruction "Run the ai-spend-analysis daily refresh in this folder."
+   Say plainly what the morning run needs:
+   - **This computer on and awake** at that time. A task that reads local files runs only
+     here.
+   - **Chrome open and signed in to claude.ai as an Owner**, with the Claude in Chrome
+     extension connected, once the Claude usage export is set up. Without it the run still
+     refreshes Ramp, and its summary and the page say extra usage is behind.
 
-Nothing in the folder records a schedule, so `setup` and the page show this stage done once
-Ramp's numbers have been saved on 3 of the last 7 days. Tell the operator it will tick
-itself in a few days, and un-tick if the refresh stops.
+   Show the task's settings and get a yes before creating it.
+3. **Record it.** Once the task exists, whether you just created it or the operator confirmed
+   one that was already there, run `schedule computer`. That is what marks this stage done in
+   `setup` and on the page; the engine can't see Claude's scheduler. If the operator says the
+   task was removed, run `schedule none`. A scheduled task running in `$FOLDER` on this
+   computer that finds the stage not recorded runs `schedule computer` itself, since its
+   running is the proof (Daily refresh, before step 1).
+4. **Say what a missed morning looks like.** Nothing breaks: the page keeps the last numbers,
+   says the day they reach at the top, and flags any source more than 2 days behind. The
+   next run that does happen catches up, and the stage stays done. An alert for a missed day
+   comes a day late.
 
 ### Any time after stage 1
 
@@ -340,6 +362,10 @@ Below, `<first>` is that month's 1st, `<yesterday>` is yesterday and `<today>` i
 done, from what the folder holds. Steps below marked with a stage run only when that stage
 is done; skipping one is not a failure and isn't reported as one. A run nobody is watching
 never starts a stage. With someone there, finish by offering the next stage (step 6).
+
+If a scheduled task on this computer is running this refresh and `setup` shows the Daily
+refresh stage isn't done, run `schedule computer` before step 1: the task exists, so the page
+shouldn't say it isn't set up.
 
 1. **Save Ramp's numbers.** Follow every page and join the pages' lists into one. Copy
    values exactly as Ramp returned them: the engine checks the files, and Ramp's own totals
@@ -407,7 +433,11 @@ never starts a stage. With someone there, finish by offering the next stage (ste
    when the Claude usage export and Teams and seats are both done, compare its claude.ai
    export with the roster as in Setup stage 4 step 3.
    **Then check it against the bills**, only when Bills is done or an invoice was dropped
-   on the page (Setup stage 5 is the first time). Find what Anthropic and OpenAI charged that month:
+   on the page (Setup stage 5 is the first time). **Finding charges and reading receipts
+   or invoices happens only in a session a person started.** A scheduled run, on this
+   computer or in the cloud, skips straight to the `report` at the end of this check, which
+   compares the rows already in `bills.csv` and reads no document. With a person there,
+   find what Anthropic and OpenAI charged that month:
    call `ramp_get_transactions` for each vendor's card charges and `ramp_search_bills` for
    bills paid through Ramp, and read each one's receipt or invoice for what it paid for.
    Add one row per charge to `$FOLDER/bills.csv`, with the columns
@@ -423,9 +453,12 @@ never starts a stage. With someone there, finish by offering the next stage (ste
    Ask the operator about anything paid outside Ramp and any charge whose receipt doesn't say
    what it was for; never guess a line. Then run `report` for that month again, which says which
    lines tie, within $1 or 0.5%, and which don't, and run `dashboard <month>` again for the month
-   being refreshed, so the page shows the check. Lead the summary with any line that doesn't tie.
-   **Then the seat recommendations**, only when the Claude usage export is done; before
-   that the page's Savings tab says "not set up yet". Without Seat prices or Teams and
+   being refreshed, so the page shows the check. Lead the summary with any line that doesn't
+   tie. A line that reads "not checked" waits on a setup stage; mention it last, if at all.
+   **Then the seat recommendations**, only when the Claude usage export is done. Until the
+   rules can run, `recommend` and the page's Savings tab say the one thing they wait on
+   ("Not set up yet: …" or "Needs 2 months of the usage export; 1 saved") and nothing else;
+   pass that on as it is, and don't say there are none. Without Seat prices or Teams and
    seats, `recommend` says so and judges no seat, and can still suggest credit bundles. Ask
    the operator what came of each open one in the
    last run's list, and record it with `decide <id> done` or `declined` (with `--on` for the
@@ -665,7 +698,10 @@ operator there:
    invoice in a cloud run**, and never run `inbox` without that flag in one. Then run Daily
    refresh steps 1 and 3, skipping what needs a person or a
    browser: exporting from claude.ai (a dropped export is saved; otherwise the last one saved
-   stays, and the page says how old it is), dropped invoices, questions about bills,
+   stays, and the page says how old it is), dropped invoices, the bill check's search for
+   charges and its reading of receipts and invoices (never call `ramp_get_transactions` or
+   `ramp_search_bills`, and never open a receipt, in a cloud run; `report` still compares the
+   rows already in `bills.csv`), questions about bills,
    confirming a seat price, and recording what came of recommendations. Name each skipped thing in the
    summary. The roster step still runs when `roster.json` says `"kept_in": "dashboard"`, so
    the Seats tab stays the one roster. What a stage that isn't done would feed is skipped as in the Daily
@@ -741,7 +777,12 @@ move's step 3. If it can't be made whole, say so first in the status and the sum
 - **An invoice never sets or changes a seat price by itself.** Note it with `inbox-price`, or
   at Setup stage 3 show the operator what it says; a person confirms it.
 - **Setup stages are the operator's to start.** A scheduled or cloud run never starts one,
-  and nothing marks one done by hand: `setup` reads it from the folder.
+  and nothing marks one done by hand: `setup` reads it from the folder. The one record you
+  write is `schedule`, and only for a task that exists.
+- **Receipts and invoices are read only in a session a person started**, whether they come
+  from Ramp or were dropped on the page. A scheduled run reads none.
+- **Never call something that isn't set up $0, off or "none".** Pass on the engine's
+  "not set up yet", "not checked" and "needs N months" as they are.
 - **Drafts only.** Alerts and summaries are written for a person to send.
 - **Recommendations follow `visibility`.** With `"team"`, never put a recommendation that names someone on the page or in anything shared.
 - **Company data stays in `$FOLDER`, the published page and that page's database.** Never copy it into a repo or anywhere else.
