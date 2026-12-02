@@ -832,7 +832,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
   if (!headline) {
     byId("old-data").hidden = false;
-    TAB_IDS.forEach((id) => byId(id).replaceChildren());
+    // Settings keeps its panels: the roster and the drop panel don't need the newer data.
+    TAB_IDS.filter((id) => id !== "page-settings").forEach((id) => byId(id).replaceChildren());
     return;
   }
 
@@ -1500,8 +1501,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     : "Marks for what was forecast appear once a month has a saved forecast for all of its spend, so a new company sees none at first.")
     + (forecastPartial ? " " + thisMonth + "'s forecast is" + forecastFor + " (" + money(forecastNow.total_cents) + "), so it has no mark against the whole month." : "");
   if (!months.length) {
+    // With no forecast there is nothing to total, play with or split by team.
     byId("forecast-unready").hidden = false;
-    byId("next-panel").hidden = true;
+    ["forecast-kpis", "scenario-panel", "next-panel", "forecast-made"].forEach((id) => { byId(id).hidden = true; });
   }
 
   const aheadTeams = list(ahead.by_team);
@@ -1662,7 +1664,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   else byId("settings-setup").hidden = true;
 
   // ---- Data checks: one line, with the list for anyone who opens it ----
-  const toFix = list(checks.to_fix);
+  // Before Ramp's people list is saved nothing can be on a team yet, so "no team" isn't a fix to make.
+  const TEAM_FIXES = ["keys-with-no-team", "people-with-no-team"];
+  const tooEarly = (item) => notDone("ramp") && TEAM_FIXES.includes(item.id);
+  const toFix = list(checks.to_fix).filter((item) => !tooEarly(item));
   const bills = part(checks.bills);
   const billMonths = list(bills.months);
   const billWords = (row) => monthName(row.month) + " bills: " + [row.off > 0 ? count(row.off) + " off" : "", count(row.match) + (row.match === 1 ? " matches" : " match"),
@@ -1675,6 +1680,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const notes = byId("data-notes");
   const note = (bold, rest) => { const li = make("li"); if (bold) li.append(make("b", "", bold), " "); li.append(rest); notes.appendChild(li); };
   toFix.forEach((item) => note("To fix:", words(item.text)));
+  if (list(checks.to_fix).some(tooEarly)) note("", "Spend isn't on teams yet, because Ramp's people list isn't saved yet.");
   billMonths.forEach((row) => note("", billWords(row) + "."));
   Object.entries(part(checks.through_by_source)).forEach(([source, through]) => note("", words(source) + " is counted through " + dayName(through) + "."));
   [...new Set(list(data.notes).map(words).filter(Boolean))].forEach((each) => note("", sentence(each) + "."));

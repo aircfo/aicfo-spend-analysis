@@ -308,7 +308,7 @@ def test_a_folder_with_nothing_saved_shows_no_pace_rather_than_on_pace_for_nothi
 
 
 @needs_node
-def test_keys_saved_before_the_people_list_show_as_not_on_a_team_with_no_forecast(tmp_path: Path) -> None:
+def test_keys_saved_before_the_people_list_arent_called_a_fix_to_make(tmp_path: Path) -> None:
     folder = tmp_path / "acme"
     create_workspace(folder, "Acme")
     keys = ramp_keys_answer(ramp_key("backend", 21000, "sam.cho@example.com"))
@@ -323,3 +323,41 @@ def test_keys_saved_before_the_people_list_show_as_not_on_a_team_with_no_forecas
     assert shown["teams-loose"] == part(data, "teams", "not_on_a_team", "text")
     assert "Per employee\n—\nNo people list saved" in shown["kpis"]
     assert shown["people-foot"] == "1 person."
+    # Nothing can be on a team before the people list is saved, so it isn't called a fix to make.
+    assert "Spend isn't on teams yet, because Ramp's people list isn't saved yet." in shown["data-notes"]
+    assert "has no team" not in shown["data-notes"]
+    assert shown["data-summary"].endswith("2 things to fix")
+
+
+@needs_node
+def test_data_from_before_the_redesign_asks_for_a_refresh_and_nothing_else(tmp_path: Path) -> None:
+    page = tmp_path / "dashboard.html"
+    old = {"about": {"company": "Acme", "month": "2026-10"}, "spend": {"total_cents": 53000}, "notes": []}
+    page.write_text(builder.build_page(old, builder.TEMPLATE.read_text(encoding="utf-8")), encoding="utf-8")
+
+    shown = shown_by(page)
+
+    assert shown["title"] == "Acme"
+    assert "old-data" in shown and "on-pace" not in shown
+
+
+@needs_node
+def test_the_team_view_page_fills_every_tab_and_names_no_one(tmp_path: Path) -> None:
+    folder = tmp_path / "acme"
+    build_acme_demo(folder)
+    settings_file = folder / "aicfo-spend.json"
+    settings: object = json.loads(settings_file.read_text(encoding="utf-8"))
+    assert isinstance(settings, dict)
+    settings["visibility"] = "team"
+    settings_file.write_text(json.dumps(settings), encoding="utf-8")
+    people = {row.split(",")[0] for row in (folder / "people.csv").read_text(encoding="utf-8").splitlines()[1:]}
+
+    data, page = built(folder, THIS_MONTH, date(2026, 11, 24))
+    shown = shown_by(page)
+
+    assert data["people"] is None
+    everything = "\n".join(shown.values())
+    for filled in ("on-pace", "ov-teams", "teams-table", "vendors-table", "months-table", "next-table", "savings-kpis", "usage-team-table", "data-summary"):
+        assert shown[filled], f"{filled} is empty in the team view"
+    assert "people-table" not in shown and "least-table" not in shown
+    assert len(people) > 10 and not [person for person in people if person in everything]
