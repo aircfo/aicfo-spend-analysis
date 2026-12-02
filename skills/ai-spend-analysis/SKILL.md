@@ -60,7 +60,7 @@ itself: whether a daily refresh is scheduled, which you record with `schedule` (
 **A run nobody is watching never starts a stage**: setup needs the operator's answers. It
 can still complete one, when an export someone dropped on the page is saved, or a seat is
 set on the page's Seats tab. Say so in that run's summary: which stage is now done, and
-that the month's plan gained that part or doesn't cover it yet (`pace` says which).
+that the month's forecast gained that part or doesn't cover it yet (`pace` says which).
 
 ## Check for Claude in Chrome
 
@@ -800,6 +800,6 @@ move's step 3. If it can't be made whole, say so first in the status and the sum
 | `scripts/seat_rows.py` | Builds the Seats tab's rows from Ramp's people list, the defaults and the member lists read in Chrome, as ready-to-write batches |
 | `scripts/roster_to_people.py` | Writes the engine's `people.csv` from the Seats tab's rows as ArtifactData saves them, checking every seat type against settings; `--compare` checks them against a spend export |
 | `scripts/build_dashboard_page.py` | Puts the engine's `dashboard.json` into `dashboard_page.html`, giving one page to publish that carries its own data, with the logo beside it |
-| `scripts/dashboard_page.html` | The page, in tabs: Overview (the month's verdict and why, four numbers, spend vs. plan by team, savings opportunities, top spenders and, for people who can edit the page, files for the next refresh), Spend (every team against plan, vendors, API by purpose, other AI tools, everyone, API keys, what isn't on a team, the bill check), Usage (who uses Claude, by team, product and model, top users), Forecast (monthly spend and next month by team, with a what-if), Seats (seat use and the editable roster) and Savings (opportunities and what done ones saved) |
+| `scripts/dashboard_page.html` | The page, in tabs: Overview (the month's verdict and why, four numbers, spend vs. forecast by team, savings opportunities, top spenders and, for people who can edit the page, files for the next refresh), Spend (every team against forecast, vendors, API by purpose, other AI tools, everyone, API keys, what isn't on a team, the bill check), Usage (who uses Claude, by team, product and model, top users), Forecast (monthly spend and next month by team, with a what-if), Seats (seat use and the editable roster) and Savings (opportunities and what done ones saved) |
 | `scripts/aircfo-logo.png` | The airCFO wordmark in the page's masthead, published beside the page |
 | `references/security-overview.md` | One page for an IT or security reviewer: what data goes where, and who can see it |

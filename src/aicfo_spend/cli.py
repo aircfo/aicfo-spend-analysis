@@ -309,7 +309,7 @@ def _run_forecast(args: argparse.Namespace) -> int:
             raise InputError(
                 f"a forecast made as of {as_of} is for {forecast.month.label}; score it against that month"
             )
-        print("\n" + describe_score(forecast, build_month(workspace, month, settings)))
+        print("\n" + describe_score(forecast, build_month(workspace, month, settings), other_ai_spend(workspace, month, settings)))
     return 0
 
 

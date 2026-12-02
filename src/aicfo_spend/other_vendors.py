@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from aicfo_spend.months import Month
@@ -89,15 +89,18 @@ class ToolsPace:
         return sum((tool.on_pace for tool in self.vendors if tool.forecast is not None), ZERO)
 
 
-def tools_pace(workspace: Path, month: Month, settings: Settings, forecast: dict[str, Decimal] | None = None) -> ToolsPace | None:
+def tools_pace(
+    workspace: Path, month: Month, settings: Settings, forecast: dict[str, Decimal] | None = None, closed: bool = False
+) -> ToolsPace | None:
     """None when settings name no other AI vendors. `forecast` is the saved forecast's amount
-    for each vendor it covered."""
+    for each vendor it covered. `closed` says the month is over, whatever day its last
+    download reaches: nothing more can be paid in it, so nothing is projected."""
     if not settings.other_ai_vendors:
         return None
     saved = fullest_in_month(saved_files(workspace, RAMP_VENDOR_SPEND, month), month)
     so_far = _paid(saved, settings) if saved else {name: ZERO for name in settings.other_ai_vendors}
     # A month that has ended is on pace for what it was paid, nothing more.
-    ended = saved is not None and saved.end == month.last_day
+    ended = closed or (saved is not None and saved.end == month.last_day)
     last_month = None if ended else _whole_month(workspace, month.previous_month(), settings)
     tools = [
         ToolPace(name, so_far[name], max(so_far[name], (last_month or {}).get(name, ZERO)), (forecast or {}).get(name))
@@ -135,7 +138,7 @@ def _whole_month(workspace: Path, month: Month, settings: Settings) -> dict[str,
 
 def _paid(saved: SavedFile, settings: Settings) -> dict[str, Decimal]:
     paid = read_vendor_spend(saved.path)
-    return {name: paid.get(name.lower(), ZERO).quantize(CENT) for name in settings.other_ai_vendors}
+    return {name: paid.get(name.lower(), ZERO).quantize(CENT, ROUND_HALF_UP) for name in settings.other_ai_vendors}
 
 
 def summarize_other_ai_spend(month: Month, spend: OtherAiSpend, teams_total: Decimal) -> str:

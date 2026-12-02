@@ -25,6 +25,7 @@ from aicfo_spend.daily import SOURCE_OF
 from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import USAGE_PRODUCTS, Forecast, forecast_after, known_change_note
 from aicfo_spend.months import Month
+from aicfo_spend.names import OTHER_SMALL_TEAMS, bounded
 from aicfo_spend.other_vendors import OtherAiSpend, other_ai_spend
 from aicfo_spend.page_data import Context, api_keys, api_keys_summary, page_sections, savings_extras, usage_extras
 from aicfo_spend.pace import Pace, pace_of
@@ -69,7 +70,6 @@ from aicfo_spend.usage import (
 from aicfo_spend.usage import totals_by as usage_totals_by
 
 DASHBOARD_FILE_NAME = "dashboard.json"
-OTHER_SMALL_TEAMS = "Other (small teams)"
 # A product only a person or two used would point at them, so the team view folds it too.
 MIN_PEOPLE_PER_TEAM = 3
 EMAIL = re.compile(r"[^\s@,;:()]+@[^\s@,;:()]+\.[A-Za-z]+")
@@ -88,7 +88,12 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
     previous = build_month(workspace, month.previous_month(), settings)
 
     show_people = settings.visibility == "person"
-    spelled = team_spellings([spend, previous])
+    one_spelling = team_spellings([spend, previous])
+
+    def spelled(team: str) -> str:
+        # Every section names teams through here, so a long name is cut the same way in all of them.
+        return bounded(one_spelling(team))
+
     team_name = spelled if show_people else fold_small_teams([spend, previous], spelled)
     rows = renamed(spend.rows, team_name)
     pace = pace_of(workspace, settings, month, today, team_name)
@@ -104,7 +109,7 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
     # A known change's note is the operator's own words and its team may be one that folds, so
     # the team view says only the folded team and the amount.
     change_notes = [
-        known_change_note(team, change) if show_people else known_change_note(team_name(team), change, with_note=False)
+        known_change_note(team_name(team), change, with_note=show_people)
         for team, change in forecast.known_changes
     ]
     notes = list(dict.fromkeys([*notes, *pace.notes, *forecast.notes, *change_notes]))
@@ -267,7 +272,7 @@ def _other_ai_section(spend: OtherAiSpend | None) -> Json | None:
         return None
     return {
         "through": spend.through.isoformat() if spend.through else None,
-        "vendors": [{"vendor": name, "total_cents": cents(amount)} for name, amount in spend.vendors],
+        "vendors": [{"vendor": bounded(name), "total_cents": cents(amount)} for name, amount in spend.vendors],
     }
 
 
@@ -537,8 +542,8 @@ def _history_section(workspace: Path, settings: Settings, month: Month, previous
 def _people_names(workspace: Path, month: Month) -> dict[str, str]:
     """Each person's name for the person view: from Ramp's people list, or people.csv where it names them."""
     snapshot = snapshot_for(saved_files(workspace, RAMP_PEOPLE), month)
-    names = {email: person.name for email, person in (read_people(snapshot.path) if snapshot else {}).items() if person.name}
-    names.update({row.email: row.name for row in read_people_file(workspace) if row.name})
+    names = {email: bounded(person.name) for email, person in (read_people(snapshot.path) if snapshot else {}).items() if person.name}
+    names.update({row.email: bounded(row.name) for row in read_people_file(workspace) if row.name})
     return dict(sorted(names.items()))
 
 

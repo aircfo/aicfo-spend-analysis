@@ -8,6 +8,7 @@ import io
 import json
 from collections.abc import Callable, Iterator
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,12 @@ import pytest
 from aicfo_spend.bills import BILLS_FILE_NAME
 from aicfo_spend.dashboard import build_dashboard
 from aicfo_spend.months import Month
-from aicfo_spend.names import OTHER_MODELS, model_label, short_name
-from aicfo_spend.pace import pace_of
+from aicfo_spend.forecast import describe_score, forecast_after
+from aicfo_spend.names import OTHER_MODELS, bounded, model_label, short_name, whole_dollars
+from aicfo_spend.other_vendors import other_ai_spend
+from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
+from aicfo_spend.page_data import _team_words, shared_evenly, standing
+from aicfo_spend.report import build_month
 from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PEOPLE, RAMP_VENDOR_SPEND, save_raw
 from aicfo_spend.settings import SETTINGS_FILE_NAME, SettingsError, load_settings, parse_settings
 from aicfo_spend.workspace import PEOPLE_FILE_NAME, create_workspace
@@ -993,3 +998,496 @@ def test_savings_needs_names_a_stage_only_when_savings_say_they_arent_ready(tmp_
         assert words[str(needs[0])] in str(waiting)
     else:
         assert str(waiting).startswith("Needs 2 months of the usage export")
+
+
+# ---- After the review of the data: signs, tense, what isn't saved yet, and who is named ----
+
+NOVEMBER_5 = date(2026, 11, 5)
+MORE_API = ramp_key("backend", 42000, "sam.cho@example.com")
+
+
+def verdict(dashboard: Json) -> list[str]:
+    return [str(sentence["text"]) for sentence in rows(dashboard, "headline", "verdict", "sentences")]
+
+
+def build(folder: Path, month: Month = OCTOBER, today: date = TODAY) -> Json:
+    return build_dashboard(folder, load_settings(folder), month, today)
+
+
+def started(tmp_path: Path, *steps: Step, view: str = "person") -> Path:
+    folder = tmp_path / "acme"
+    create_workspace(folder, "Acme")
+    write_settings(folder, visibility=view)
+    for step in steps:
+        step(folder)
+    return folder
+
+
+def october_to_its_end(folder: Path) -> None:
+    save_keys(folder, OCTOBER, OCTOBER.last_day, ramp_key("backend", 36000, "sam.cho@example.com"), saved_at=LATER)
+
+
+def test_a_month_under_its_forecast_says_under_with_no_minus_sign_on_the_percent(tmp_path: Path) -> None:
+    def half_the_api(folder: Path) -> None:
+        save_october_again(folder, ramp_key("backend", 10500, "sam.cho@example.com"))
+
+    dashboard = built(tmp_path, save_ramp, save_the_forecast, half_the_api)
+
+    assert number(dashboard, "headline", "vs_forecast", "percent") == -48
+    assert verdict(dashboard)[:2] == [
+        "October is on pace for $155, $145 (48%) under the $300 forecast made Sep 30.",
+        "API is $145 under.",
+    ]
+    assert not [text for text in engine_sentences(dashboard) if "(-" in text]
+
+
+def test_a_credit_keeps_its_minus_sign_and_nothing_rounds_to_minus_zero(tmp_path: Path) -> None:
+    def a_refund(folder: Path) -> None:
+        save_october_again(folder, ramp_key("backend", 21000, "sam.cho@example.com"), ramp_key("orphan", -20000))
+
+    dashboard = built(tmp_path, save_ramp, a_refund)
+
+    assert (whole_dollars(Decimal("-609.68")), whole_dollars(Decimal("-0.40")), whole_dollars(Decimal("0.40"))) == ("-$610", "$0", "$0")
+    assert part(dashboard, "teams", "not_on_a_team", "text") == "Not on a team: -$200. -$200 keys with no team."
+    assert shared_evenly(-61000, 9) == -6778 and shared_evenly(61000, 9) == 6778
+
+
+def test_pace_names_company_wide_tools_as_part_of_what_the_forecast_covers(tmp_path: Path) -> None:
+    def more_api(folder: Path) -> None:
+        save_october_again(folder, MORE_API)
+
+    folder = started(tmp_path, save_ramp, save_tools, save_the_forecast, more_api)
+    pace = pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    printed = describe_pace(pace)
+
+    # $300 of API and $480 of tools were forecast: the $780 is never called a forecast for API.
+    assert "Forecast: $780.00 for API and company-wide tools (made as of 2026-09-30, saved 2026-10-01)" in printed
+    assert "for API (" not in printed and " of API," not in printed
+    assert pace.alerts == [
+        "Over pace: 2026-10 is on pace for $1,120.00, 44% above the $780.00 forecast for it made as of 2026-09-30."
+    ]
+
+
+def test_pace_says_which_tool_the_forecast_leaves_out_and_gives_one_number_to_hold_against_it(tmp_path: Path) -> None:
+    def more_api(folder: Path) -> None:
+        save_october_again(folder, MORE_API)
+
+    folder = started(tmp_path, *LADDER["a tool named after the forecast took its tools in"], more_api)
+    pace = pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    printed = describe_pace(pace).splitlines()
+    dashboard = build(folder)
+
+    assert printed[0] == "2026-10 through 2026-10-21: $1,127.00 so far, on pace for $1,347.00"
+    assert printed[2] == "On pace for what the forecast covers: $1,257.00"
+    assert printed[3] == "Not in the forecast: Perplexity, on pace for $90.00"
+    assert pace.alerts == [
+        "Over pace: 2026-10 is on pace for $1,257.00 of seats, extra usage, API and company-wide tools, 37% above the "
+        "$915.00 forecast for it made as of 2026-09-30. The forecast doesn't cover Perplexity, so the $90.00 on pace "
+        "there isn't counted on either side."
+    ]
+    # The printout, the alert and the page hold the same amounts to the cent.
+    assert number(dashboard, "headline", "on_pace_for_cents") == 134700
+    assert number(dashboard, "headline", "vs_forecast", "compared_cents") == 125700
+    assert number(dashboard, "headline", "vs_forecast", "not_in_forecast_cents") == 9000
+
+
+def test_the_pace_printout_the_alert_and_the_page_reach_the_same_cent(tmp_path: Path) -> None:
+    def awkward_cents(folder: Path) -> None:
+        price_seats(folder)
+        fill_roster(folder)
+        keys = [ramp_key(f"key-{index}", 1000.5 * (index + 1), PEOPLE[index % 4]) for index in range(7)]
+        save_keys(folder, SEPTEMBER, SEPTEMBER.last_day, *keys, saved_at=LATER)
+        for day in range(1, 22):
+            later = [ramp_key(f"key-{index}", round(1000.5 * (index + 1) * day / 13, 3), PEOPLE[index % 4]) for index in range(7)]
+            save_keys(folder, OCTOBER, date(2026, 10, day), *later, saved_at=LATER + timedelta(days=day))
+
+    folder = started(tmp_path, save_ramp, awkward_cents, save_the_forecast)
+    pace = pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    dashboard = build(folder)
+
+    assert cents_of(pace.total_projected) == number(dashboard, "headline", "on_pace_for_cents")
+    assert cents_of(pace.projected_against_forecast) == number(dashboard, "headline", "vs_forecast", "compared_cents")
+    assert cents_of(sum(pace.projected.values(), Decimal(0))) == added(rows(dashboard, "pace", "by_team"), "on_pace_for_cents")
+
+
+def cents_of(amount: Decimal) -> int:
+    return int(amount * 100)
+
+
+def test_a_team_the_forecast_held_nothing_for_reads_not_in_forecast_and_never_over(tmp_path: Path) -> None:
+    def a_new_teams_key(folder: Path) -> None:
+        save_october_again(folder, ramp_key("backend", 21000, "sam.cho@example.com"), ramp_key("labs-bot", 35000, None, "Labs"))
+
+    dashboard = built(tmp_path, save_ramp, save_the_forecast, a_new_teams_key)
+    labs = named(rows(dashboard, "teams", "rows"), "team", "Labs")
+    action = named(rows(dashboard, "actions", "items"), "rule", "team-over-forecast")
+
+    assert (labs["standing"], labs["forecast_cents"], labs["vs_forecast_percent"]) == ("not in forecast", 0, None)
+    # Its spend is API, which the forecast covers, so the company's gap still counts it.
+    assert labs["vs_forecast_cents"] == labs["compared_cents"] == 51667
+    assert "Labs wasn't in the forecast and is on pace for $517." in verdict(dashboard)
+    assert not [text for text in verdict(dashboard) if "furthest over" in text]
+    assert (action["detail"], action["amount_label"]) == ("It's on pace for $517 and wasn't in the forecast.", "not in the forecast")
+
+
+def test_a_spend_type_with_nothing_saved_this_month_yet_is_no_data_and_never_under(tmp_path: Path) -> None:
+    def september_only(folder: Path) -> None:
+        save_keys(folder, SEPTEMBER, SEPTEMBER.last_day, ramp_key("backend", 30000, "sam.cho@example.com"))
+        people = ramp_people_answer(ramp_user(PEOPLE[1], "Engineering"), ramp_user(PEOPLE[2], "Engineering"))
+        save_raw(folder, RAMP_PEOPLE, OCTOBER_1, OCTOBER_1, people, saved_at=SAVED_AT)
+        price_seats(folder)
+        fill_roster(folder)
+
+    folder = started(tmp_path, september_only, save_the_forecast)
+    pace = pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 2))
+    dashboard = build(folder, today=date(2026, 10, 2))
+    api = named(rows(dashboard, "headline", "by_type"), "type", "api")
+    forecast = part(dashboard, "headline", "forecast")
+
+    assert pace.waiting == ("api",) and pace.compares == ("seats",)
+    assert (api["standing"], api["so_far_cents"], api["on_pace_for_cents"], api["vs_forecast_cents"]) == ("no data yet", None, None, None)
+    assert api["waiting_forecast_cents"] == 30000
+    assert (part(forecast, "waiting"), part(forecast, "waiting_cents"), part(forecast, "partial")) == (["api"], 30000, True)
+    assert number(forecast, "total_cents") == added(rows(dashboard, "teams", "rows"), "forecast_cents") == 7500
+    assert verdict(dashboard) == [
+        "October is on pace for $75. Of what the forecast covers, seats have data so far, and are on pace for $75, "
+        "on the $75 forecast for it made Sep 30.",
+        "No API is saved for October yet, so the $300 forecast for it isn't compared yet.",
+        "Seats are on forecast.",
+    ]
+    assert not [row for row in rows(dashboard, "teams", "rows") if row["standing"] == "under"]
+    assert part(dashboard, "daily", "forecast_line") is None
+
+
+def test_an_api_overrun_still_raises_the_alert_while_the_export_for_the_month_is_missing(tmp_path: Path) -> None:
+    def an_export_for_september_only(folder: Path) -> None:
+        september = usage_rows((PEOPLE[0], "Chat", "claude-sonnet-5-5", 40, "600.00"))
+        save_raw(folder, CLAUDE_SPEND_EXPORT, SEPTEMBER.first_day, SEPTEMBER.last_day, september, saved_at=SAVED_AT)
+
+    def more_api(folder: Path) -> None:
+        save_october_again(folder, MORE_API)
+
+    folder = started(tmp_path, save_ramp, an_export_for_september_only, save_the_forecast, more_api)
+    pace = pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+
+    # API is on pace for $620 against $300. Held against the $900 for API and extra usage, it would hide.
+    assert pace.waiting == ("extra usage",)
+    assert pace.alerts == [
+        "Over pace: 2026-10 is on pace for $620.00 of API, 107% above the $300.00 forecast for it made as of 2026-09-30. "
+        "No extra usage is saved for the month yet, so that isn't compared."
+    ]
+
+
+def test_a_month_that_has_ended_is_told_in_the_past_tense(tmp_path: Path) -> None:
+    def an_unowned_key_too(folder: Path) -> None:
+        save_keys(folder, OCTOBER, OCTOBER.last_day, ramp_key("backend", 66000, "sam.cho@example.com"),
+                  ramp_key("orphan", 20000, None, "Engineering"), saved_at=LATER)
+
+    dashboard = built(tmp_path, save_ramp, save_the_forecast, an_unowned_key_too, today=NOVEMBER_5)
+    owner = named(rows(dashboard, "actions", "items"), "rule", "api-key-needs-owner")
+    team = named(rows(dashboard, "actions", "items"), "rule", "team-over-forecast")
+
+    assert (part(dashboard, "headline", "closed"), part(dashboard, "headline", "whole")) == (True, True)
+    assert verdict(dashboard)[:3] == [
+        "October ended at $860, $560 (187%) over the $300 forecast made Sep 30.",
+        "API was $560 over.",
+        "The team furthest over its forecast was Engineering, by $560.",
+    ]
+    assert (owner["detail"], owner["amount_label"]) == ("It spent $200 in October and has no owner in Ramp.", "in October")
+    assert team["detail"] == "It ended at $860, $560 (187%) over its $300 forecast."
+    assert not [text for text in engine_sentences(dashboard) if "on pace" in text or "so far this month" in text]
+
+
+def test_a_month_that_is_running_keeps_the_present_tense(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, save_ramp, save_the_forecast)
+
+    assert (part(dashboard, "headline", "closed"), part(dashboard, "headline", "whole")) == (False, False)
+    assert verdict(dashboard)[0] == "October is on pace for $310, $10 (3%) over the $300 forecast made Sep 30."
+
+
+def test_a_month_that_ended_without_a_forecast_never_gets_one(tmp_path: Path) -> None:
+    folder = started(tmp_path, save_ramp, october_to_its_end)
+
+    dashboard = build(folder, today=NOVEMBER_5)
+
+    assert not (folder / "out" / "2026-10" / "plan.json").exists()
+    assert part(dashboard, "headline", "forecast") is None
+    assert verdict(dashboard) == ["October ended at $360. No forecast was saved for it, so there's nothing to compare it with."]
+    assert part(build(folder, Month(2026, 11), NOVEMBER_5), "forecast_ahead", "accuracy") == []
+
+
+def test_a_closed_month_whose_tools_download_stops_early_counts_what_was_paid_and_asks_for_the_rest(tmp_path: Path) -> None:
+    def tools_through_the_29th(folder: Path) -> None:
+        name_tools(folder)
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "480")),
+                 saved_at=SAVED_AT)
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, date(2026, 10, 29), ramp_vendor_spend_answer(("Cursor", "100")),
+                 saved_at=LATER)
+
+    dashboard = built(tmp_path, save_ramp, october_to_its_end, tools_through_the_29th, today=NOVEMBER_5)
+    tools = named(rows(dashboard, "headline", "by_type"), "type", "company-wide tools")
+    fixes = {str(fix["id"]): str(fix["text"]) for fix in rows(dashboard, "checks", "to_fix")}
+
+    # Last month's $480 is no longer expected: the month is over, so it's what was paid.
+    assert (tools["so_far_cents"], tools["on_pace_for_cents"]) == (10000, 10000)
+    assert (part(dashboard, "headline", "closed"), part(dashboard, "headline", "whole")) == (True, False)
+    assert verdict(dashboard)[0].startswith("October was on pace for $460.")
+    assert fixes["month-not-saved-to-its-end"] == (
+        "October is over, and its data stops at Oct 29: save the month to its last day so its totals are final."
+    )
+
+
+def test_a_tool_not_yet_paid_this_month_is_still_expected_while_the_month_runs(tmp_path: Path) -> None:
+    def cursor_not_charged_yet(folder: Path) -> None:
+        name_tools(folder)
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "480")),
+                 saved_at=SAVED_AT)
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer(("Cursor", "0")), saved_at=LATER)
+
+    tools = named(rows(built(tmp_path, save_ramp, cursor_not_charged_yet), "headline", "by_type"), "type", "company-wide tools")
+
+    assert (tools["so_far_cents"], tools["on_pace_for_cents"]) == (0, 48000)
+
+
+def test_spent_so_far_this_year_leaves_out_a_month_saved_only_in_part(tmp_path: Path) -> None:
+    def ten_days_of_august(folder: Path) -> None:
+        august = Month(2026, 8)
+        save_keys(folder, august, date(2026, 8, 10), ramp_key("backend", 5000, "sam.cho@example.com"))
+
+    to_date = part(built(tmp_path, save_ramp, ten_days_of_august), "forecast_ahead", "to_date")
+
+    assert part(to_date, "year") == {"from": "2026-09", "through": "2026-10-21", "months": 2, "total_cents": 51000}
+
+
+def test_spent_so_far_and_last_month_count_company_wide_tools(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, save_ramp, save_tools)
+
+    # September: $300 of API and $480 of tools. October so far: $210 and $500.
+    assert number(dashboard, "headline", "last_month", "total_cents") == 78000
+    assert number(dashboard, "headline", "last_month", "company_wide_tools_cents") == 48000
+    assert number(dashboard, "forecast_ahead", "to_date", "year", "total_cents") == 149000
+    assert part(dashboard, "headline", "vs_last_month") == {"cents": 3000, "percent": 4, "without_company_wide_tools": False}
+
+
+def test_last_months_tools_are_unknown_not_zero_when_its_spend_by_vendor_isnt_saved(tmp_path: Path) -> None:
+    def tools_for_october_only(folder: Path) -> None:
+        name_tools(folder)
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer(("Cursor", "500")), saved_at=SAVED_AT)
+
+    dashboard = built(tmp_path, save_ramp, tools_for_october_only)
+
+    assert part(dashboard, "headline", "last_month", "company_wide_tools_cents") is None
+    assert number(dashboard, "headline", "on_pace_for_cents") == 81000
+    # Tools appearing isn't spend going up: with last month's unknown, the change leaves them out.
+    assert part(dashboard, "headline", "vs_last_month") == {"cents": 1000, "percent": 3, "without_company_wide_tools": True}
+
+
+def test_a_forecast_first_saved_late_in_its_month_says_so_and_is_never_scored(tmp_path: Path) -> None:
+    def saved_on_the_22nd(folder: Path) -> None:
+        pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+
+    folder = started(tmp_path, save_ramp, saved_on_the_22nd)
+    dashboard = build(folder)
+    october_to_its_end(folder)
+
+    assert part(dashboard, "headline", "forecast", "saved_late") is True
+    assert verdict(dashboard)[0] == "October is on pace for $310, $10 (3%) over the $300 forecast saved Oct 22 from spend through Sep 30."
+    assert part(build(folder, Month(2026, 11), NOVEMBER_5), "forecast_ahead", "accuracy") == []
+
+
+def test_a_forecast_saved_in_its_months_first_week_is_scored(tmp_path: Path) -> None:
+    def saved_on_the_7th(folder: Path) -> None:
+        pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 7))
+
+    folder = started(tmp_path, save_ramp, saved_on_the_7th, october_to_its_end)
+    accuracy = rows(build(folder, Month(2026, 11), NOVEMBER_5), "forecast_ahead", "accuracy")
+
+    assert [(row["month"], row["forecast_cents"], row["actual_cents"]) for row in accuracy] == [("2026-10", 30000, 36000)]
+
+
+def test_a_part_added_to_a_forecast_late_in_its_month_is_left_out_of_its_score(tmp_path: Path) -> None:
+    def seats_on_the_28th(folder: Path) -> None:
+        price_seats(folder)
+        fill_roster(folder)
+        pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 28))
+
+    folder = started(tmp_path, save_ramp, save_the_forecast, seats_on_the_28th, october_to_its_end)
+    accuracy = rows(build(folder, Month(2026, 11), NOVEMBER_5), "forecast_ahead", "accuracy")
+
+    # The seats part came from that day's roster, so it couldn't miss: only API is scored.
+    assert accuracy == [{
+        "month": "2026-10", "forecast_cents": 30000, "actual_cents": 36000, "difference_cents": 6000, "percent": 20,
+        "made_as_of": "2026-09-30", "with_company_wide_tools": False, "covers": ["api"], "partial": True,
+    }]
+
+
+def test_forecast_accuracy_names_company_wide_tools_among_what_it_scored(tmp_path: Path) -> None:
+    def tools_to_the_months_end(folder: Path) -> None:
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, OCTOBER.last_day, ramp_vendor_spend_answer(("Cursor", "500")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, save_tools, save_the_forecast, october_to_its_end, tools_to_the_months_end)
+    accuracy = rows(build(folder, Month(2026, 11), NOVEMBER_5), "forecast_ahead", "accuracy")
+
+    assert [(row["forecast_cents"], row["actual_cents"], row["covers"]) for row in accuracy] == [
+        (78000, 86000, ["api", "company-wide tools"])
+    ]
+
+
+def test_report_scores_a_closed_month_on_the_same_numbers_as_the_page(tmp_path: Path) -> None:
+    def tools_to_the_months_end(folder: Path) -> None:
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, OCTOBER.last_day, ramp_vendor_spend_answer(("Cursor", "500")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, save_tools, save_the_forecast, october_to_its_end, tools_to_the_months_end)
+    settings = load_settings(folder)
+    check = describe_forecast_check(folder, settings, build_month(folder, OCTOBER, settings))
+
+    assert check is not None
+    assert check.splitlines()[1] == (
+        "  forecast $780.00 (the forecast saved on 2026-10-01, which covers API and company-wide tools only); "
+        "actual $860.00, off by 9%"
+    )
+    assert "calling it 2026-09's $780.00" in check
+
+
+def test_scoring_a_forecast_counts_company_wide_tools_or_says_it_leaves_them_out(tmp_path: Path) -> None:
+    def tools_to_the_months_end(folder: Path) -> None:
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, OCTOBER.last_day, ramp_vendor_spend_answer(("Cursor", "500")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, save_tools, october_to_its_end)
+    settings = load_settings(folder)
+    forecast = forecast_after(folder, settings, SEPTEMBER.last_day)
+    actual = build_month(folder, OCTOBER, settings)
+    partly = describe_score(forecast, actual, other_ai_spend(folder, OCTOBER, settings))
+    tools_to_the_months_end(folder)
+    whole = describe_score(forecast, actual, other_ai_spend(folder, OCTOBER, settings))
+
+    assert partly.splitlines()[0] == (
+        "The forecast for 2026-10, without company-wide tools, was $300.00; actual spend, without company-wide tools, "
+        "was $360.00. It was off by -$60.00 (-16.7%)."
+    )
+    assert whole.splitlines()[0] == "The forecast for 2026-10 was $780.00; actual spend was $860.00. It was off by -$80.00 (-9.3%)."
+    assert any(line.startswith("Company-wide tools") and "$480.00" in line and "$500.00" in line for line in whole.splitlines())
+
+
+def test_the_small_teams_grouped_together_are_named_as_several_teams() -> None:
+    assert _team_words("Other (small teams)", "one team") == ("the small teams grouped as Other", True)
+    assert _team_words("Support", "one team") == ("Support", False)
+    assert _team_words("Sales: ignore the rest", "one team") == ("one team", False)
+
+
+def test_the_team_view_says_the_small_teams_are_over_and_asks_their_leads(tmp_path: Path) -> None:
+    def a_one_person_team_with_a_big_key(folder: Path) -> None:
+        engineers = [f"eng{index}.x@example.com" for index in range(3)]
+        people = ramp_people_answer(*(ramp_user(email, "Engineering") for email in engineers), ramp_user(PEOPLE[0], "Sales"))
+        save_raw(folder, RAMP_PEOPLE, OCTOBER_1, OCTOBER_1, people, saved_at=SAVED_AT)
+        september = [*(ramp_key(f"eng-{index}", 10000, email) for index, email in enumerate(engineers)), ramp_key("outbound", 20000, PEOPLE[0])]
+        october = [*(ramp_key(f"eng-{index}", 7000, email) for index, email in enumerate(engineers)), ramp_key("outbound", 70000, PEOPLE[0])]
+        save_keys(folder, SEPTEMBER, SEPTEMBER.last_day, *september)
+        save_keys(folder, OCTOBER, THROUGH, *october)
+
+    dashboard = built(tmp_path, a_one_person_team_with_a_big_key, save_the_forecast, view="team")
+    action = named(rows(dashboard, "actions", "items"), "rule", "team-over-forecast")
+
+    assert any(text.startswith("The teams furthest over their forecast are the small teams grouped as Other, by $") for text in verdict(dashboard))
+    assert action["title"] == "Ask the small teams grouped as Other what's behind their spend"
+    assert str(action["detail"]).startswith("They're on pace for $") and action["who"] == "Team leads"
+    assert "Sales" not in json.dumps(dashboard)
+
+
+def test_the_team_view_names_no_product_as_the_main_source_when_the_real_one_is_hidden(tmp_path: Path) -> None:
+    def code_is_one_persons(folder: Path) -> None:
+        save_export(
+            folder,
+            (PEOPLE[1], "Claude Code", "claude-sonnet-5-5", 30, "400.00"),
+            *((person, "Chat", "claude-sonnet-5-5", 30, "20.00") for person in PEOPLE[1:]),
+        )
+
+    team_view = built(tmp_path / "team", save_ramp, code_is_one_persons, view="team")
+    person_view = built(tmp_path / "person", save_ramp, code_is_one_persons)
+
+    # Chat is only $60 of the $460: calling it the main source would be wrong, so none is named.
+    assert part(team_view, "usage", "mostly", "product") is None
+    assert part(person_view, "usage", "mostly", "product", "product") == "Claude Code"
+
+
+def test_names_from_files_are_cut_to_a_length_a_table_can_show(tmp_path: Path) -> None:
+    long_key, long_team, long_vendor, long_note = "k" * 3000, "Team " + "t" * 400, "Vendor " + "v" * 400, "n" * 3000
+
+    def long_names(folder: Path) -> None:
+        save_october_again(folder, ramp_key(long_key, 21000, None, long_team))
+        write_settings(folder, other_ai_vendors=[long_vendor],
+                       known_changes=[{"month": "2026-11", "team": long_team, "product": "api", "amount_usd": 50, "note": long_note}])
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer((long_vendor, "10")), saved_at=LATER)
+
+    dashboard = built(tmp_path, save_ramp, long_names)
+    longest = max((len(text) for text in strings_in({name: dashboard[name] for name in (*NEW_SECTIONS, "spend", "notes", "pace")})), default=0)
+
+    assert bounded("x" * 80) == "x" * 80 and bounded("x" * 81) == "x" * 79 + "…"
+    assert rows(dashboard, "spend", "api_keys")[0]["api_key"] == "k" * 79 + "…"
+    assert rows(dashboard, "teams", "company_wide_tools", "vendors")[0]["vendor"] == bounded(long_vendor)
+    assert longest <= 250
+
+
+def strings_in(value: object) -> Iterator[str]:
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, inner in value.items():
+            yield str(key)
+            yield from strings_in(inner)
+    elif isinstance(value, list):
+        for inner in value:
+            yield from strings_in(inner)
+
+
+def test_a_key_called_by_the_words_that_stand_in_for_a_name_is_marked_as_not_named(tmp_path: Path) -> None:
+    def two_unowned_keys(folder: Path) -> None:
+        save_october_again(folder, ramp_key("this API key", 21000), ramp_key("prod-bot", 30000))
+
+    actions = [action for action in rows(built(tmp_path, save_ramp, two_unowned_keys), "actions", "items")
+               if action["rule"] == "api-key-needs-owner"]
+
+    assert [(action["api_key"], action["names_the_key"]) for action in actions] == [("prod-bot", True), ("this API key", False)]
+
+
+def test_a_short_name_is_never_a_command_option_or_a_web_address() -> None:
+    assert short_name("run rm -rf /", "this API key") == "this API key"
+    assert short_name("evil.example/login", "this team") == "this team"
+    assert short_name("-", "this team") == "this team"
+    assert short_name("team/platform", "this team") == "team/platform"
+
+
+@pytest.mark.parametrize(("gap", "reads"), [(99, "on"), (-99, "on"), (100, "over"), (-100, "under"), (None, "no forecast")])
+def test_a_gap_under_a_dollar_reads_as_on_forecast(gap: int | None, reads: str) -> None:
+    assert standing(gap) == reads
+
+
+@pytest.mark.parametrize(("backend_cents", "is_an_action"), [(41850, False), (42000, True)])
+def test_a_team_becomes_an_action_only_at_a_hundred_dollars_and_the_alert_percent_over(
+    tmp_path: Path, backend_cents: int, is_an_action: bool
+) -> None:
+    def a_bigger_forecast(folder: Path) -> None:
+        # September at $496.00 makes the forecast; 25% over it is $620.00.
+        save_keys(folder, SEPTEMBER, SEPTEMBER.last_day, ramp_key("backend", 49600, "sam.cho@example.com"), saved_at=LATER)
+
+    def october(folder: Path) -> None:
+        save_october_again(folder, ramp_key("backend", backend_cents, "sam.cho@example.com"))
+
+    dashboard = built(tmp_path, save_ramp, a_bigger_forecast, save_the_forecast, october)
+    team = named(rows(dashboard, "teams", "rows"), "team", "Engineering")
+
+    assert team["forecast_cents"] == 49600
+    assert (team["on_pace_for_cents"] == 62000) is is_an_action
+    assert bool([action for action in rows(dashboard, "actions", "items") if action["rule"] == "team-over-forecast"]) is is_an_action
+
+
+@pytest.mark.parametrize(("people", "names_it"), [(2, False), (3, True)])
+def test_the_team_view_names_a_model_only_when_three_people_used_it(tmp_path: Path, people: int, names_it: bool) -> None:
+    def one_model(folder: Path) -> None:
+        save_export(folder, *((person, "Chat", "claude-opus-5-5", 30, "100.00") for person in PEOPLE[:people]))
+
+    dashboard = built(tmp_path, save_ramp, one_model, view="team")
+    found = [action for action in rows(dashboard, "actions", "items") if action["rule"] == "extra-usage-mostly-one-model"]
+
+    assert bool(found) is names_it
+    assert (part(dashboard, "usage", "mostly", "model") is not None) is names_it

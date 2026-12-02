@@ -433,7 +433,7 @@ def test_a_true_over_pace_alert_stays_when_a_stage_is_completed_mid_month(tmp_pa
     assert after.plan is not None and (after.plan.total, after.plan.covers, after.plan.saved_on) == (Decimal("300.00"), ("api",), TODAY)
     assert after.alerts == [
         "Over pace: 2026-10 is on pace for $1,427.14 of API, 376% above the $300.00 forecast for it made as of 2026-09-30. "
-        "The forecast doesn't cover extra usage yet, so that isn't counted on either side."
+        "The forecast doesn't cover extra usage, so the $7.05 on pace there isn't counted on either side."
     ]
     assert (
         "the forecast for 2026-10 doesn't cover extra usage: no complete month of it is saved from before 2026-10. "
