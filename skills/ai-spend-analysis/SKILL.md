@@ -523,17 +523,23 @@ operator there:
      don't store the folder this run. Put the rules back: read the page with `Artifact` and
      publish the file that read names again to `$PAGE`, as it is, with the `capabilities` in
      Daily refresh step 4; the result must list all three rules. The page's numbers stay the
-     last run's. If the `inbox` rule was the one missing and it's back, anything waiting
-     there may have been written by a viewer, so refuse it all unopened: read the collection
-     as in Drop-offs, "Taking the drops", step 1, run
-     `inbox "$DROPS" --exports-only --refuse-waiting`, and write its batch as in step 4
-     there. Then go to step 5 with the problem, saying whether the rules are back: for
-     `workspace`, "the stored folder was readable by viewers"; for `inbox`, "dropped files,
-     invoices included, were in the page's database where viewers could read or add to
-     them; what was waiting has been refused, so drop it again". If the publish fails or
-     doesn't list the rules, say that instead, and that the page must be published again
-     with its capabilities; then nothing is refused, and a cloud run never opens or removes
-     a dropped invoice any other way.
+     last run's. Then go to step 5 with the problem, saying whether the rules are back, and
+     with `"refuse_drops": true` in the status whenever the `inbox` proof was one that
+     failed: for `workspace`, "the stored folder was readable by viewers"; for `inbox`,
+     "dropped files, invoices included, were in the page's database where viewers could
+     read or add to them; what was waiting will be refused, so drop it again". If the
+     publish fails or doesn't list the rules, say that instead, and that the page must be
+     published again with its capabilities.
+   - **The check passes, and the last status says `"refuse_drops": true`:** `get`
+     `status`/`latest` to see. While the rule was missing a viewer could have written what
+     waits in `inbox`, so refuse it all, unopened, before anything is taken: read the
+     collection as in Drop-offs, "Taking the drops", step 1, run
+     `inbox "$DROPS" --exports-only --refuse-waiting`, and write the batch it names straight
+     away, each write with `if_version` (this batch doesn't wait for the folder's). It
+     refuses every waiting file and clears any seat price waiting to be confirmed; it never
+     opens or rebuilds one. This run's status then leaves `refuse_drops` out. If the folder
+     couldn't be rebuilt there's nothing to run it from: keep `"refuse_drops": true` in the
+     status and take no drops.
 2. **Refresh**, only once step 1's rule check has passed. First take the exports dropped on the page (Drop-offs, "Taking the drops",
    steps 1 and 2, always with `--exports-only`). **Never open, read or act on a dropped
    invoice in a cloud run**, and never run `inbox` without that flag in one. Then run Daily
@@ -557,7 +563,8 @@ operator there:
 5. **Write the status**, whether the run worked or not. First `get` `status`/`latest`, for
    its version and its `through`. Then `set` it to `{"ok": true or false, "checked_on":
    "<today>", "through": "<the last day the stored data covers>", "problem": "<plain words,
-   or empty>"}`, with `if_version` when it exists.
+   or empty>"}`, with `if_version` when it exists, adding `"refuse_drops": true` only as
+   step 1 says.
    - **`through` is what the stored folder really covers, never the day the run hoped to
      reach.** It's `<yesterday>` only when this run saved Ramp's numbers through yesterday
      and step 3 stored the folder. Otherwise the run added nothing to what's stored, so keep

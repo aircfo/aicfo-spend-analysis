@@ -150,6 +150,9 @@ def take(
         kind_field = index.get("kind")
         kind = kind_field if isinstance(kind_field, str) and kind_field in KINDS else ""
         if state in (STATE_TAKEN, STATE_REFUSED):
+            if refuse_waiting and index.get("prices"):
+                # A price waiting to be confirmed could have been written by anyone, like the files.
+                writes.append({"op": "update", "collection": COLLECTION, "doc_id": drop_id, "data": {"prices": {"__delete__": True}}})
             writes += [_delete(name) for name in present]
             tidied += len(present)
             if _is_old(index.get("done_on"), today, KEEP_DAYS) and not index.get("prices"):

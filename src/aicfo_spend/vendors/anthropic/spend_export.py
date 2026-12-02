@@ -96,12 +96,11 @@ FINEST_SPEND_DIGITS = -12
 # What the export's text columns hold in practice: an email address, and a short product or
 # model name such as "Claude Code" or "claude-opus-4-1". Reports print these, and an agent
 # reads the reports, so anything else in one of them is replaced where the file comes in.
-# The email is held to the shape addresses have, not to everything the standard allows: a
-# hyphen or a dot can stand in for a space, so the pieces and the whole length are counted.
-_WORD = r"[A-Za-z0-9]+"
-_LABEL = rf"{_WORD}(-{_WORD}){{0,2}}"
-EMAIL = re.compile(rf"^{_WORD}([._%+'-]{_WORD}){{0,4}}@{_LABEL}(\.{_LABEL}){{1,3}}$")
-MOST_EMAIL_CHARACTERS = 64
+# The email is held to plain ASCII with no spaces, and no tighter: the lists that print one
+# are short, and an address replaced here can't be matched to its person's seat, which
+# would make someone who uses Claude look as if they don't.
+EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63}){1,8}$")
+MOST_EMAIL_CHARACTERS = 100
 # claude.ai puts a label in brackets, a word or two, where a row has no person behind it.
 NO_PERSON = re.compile(r"^\([A-Za-z]{1,20}( [A-Za-z]{1,20}){0,2}\)$")
 NAME = re.compile(r"^[A-Za-z0-9._:/()-]{1,40}( [A-Za-z0-9._:/()-]{1,40}){0,2}$")

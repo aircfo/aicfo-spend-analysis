@@ -6,8 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Changed
 
-- A claude.ai spend export is checked more strictly when it's saved, by `save` or from a drop. A file with a number like `Infinity` or `1e999999999` that would break or stall `report`, `pace` or `dashboard` is refused in plain words that never quote the file. An email that isn't a plain address, or a product or model that isn't a short plain name, is saved as `(unreadable address)` or `(other)` with the row's numbers kept, so a sentence can't ride into a report and one odd address doesn't cost the month. `report` lists the eight busiest products and models, and the roster comparison the first ten addresses, each with a count of the rest.
-- `inbox --refuse-waiting` refuses every waiting drop without opening it, for a cloud run that found the page's access rule missing.
+- A claude.ai spend export is checked more strictly when it's saved, by `save` or from a drop. A file with a number like `Infinity` or `1e999999999` that would break or stall `report`, `pace` or `dashboard` is refused in plain words that never quote the file. An email that isn't a plain address, or a product or model that isn't a short plain name, is saved as `(unreadable address)` or `(other)` with the row's numbers kept, so a sentence can't ride into a report and one odd address doesn't cost the month. When use sits under `(unreadable address)`, `recommend` holds back reclaims, check-ins and downgrades and says why. `report` lists the eight busiest products and models, and the roster comparison the first ten addresses, each with a count of the rest.
+- `inbox --refuse-waiting` refuses every waiting drop without opening it and clears seat prices waiting to be confirmed, for the cloud run after one that found the page's access rule missing.
 
 ### Added
 
