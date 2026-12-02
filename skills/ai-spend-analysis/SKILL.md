@@ -43,7 +43,8 @@ and stop; don't install anything else. Commands: `init`, `settings`, `setup`, `s
   isn't done.
 - **"Continue setup", "what's next" or a stage was asked for by name:** run `setup`, which
   lists the stages, which are done and what the next one adds. Do the stage asked for, or
-  else the first one not done. Each stage after the first is optional, and they can be done
+  else the first one not done. (The Daily refresh stage shows as not done until a task has
+  run for a few days; stage 6 says how to tell.) Each stage after the first is optional, and they can be done
   in any order except where one says it needs another.
 - **"Set up drop-offs" or "confirm the seat price" was asked for:** see Drop-offs.
 - **Otherwise, a refresh was asked for or a scheduled task is running:** run the Daily refresh.
@@ -280,7 +281,11 @@ aren't priced yet shows as "not checked", not as off.
 
 ### Stage 6: The daily refresh
 
-Adds fresh numbers every day without asking, and alerts the day spend spikes. Offer one of:
+Adds fresh numbers every day without asking, and alerts the day spend spikes. **First ask
+whether a refresh is already scheduled**, and look at the scheduled tasks you can see: this
+stage reads as not done for a few days after a task is made, so "Next: Daily refresh" from
+`setup` doesn't mean there's none. Never create a second task for the same folder or page.
+If there's none, offer one of:
 
 - **A Cowork scheduled task:** daily, working in `$FOLDER`, with the instruction "Run the
   ai-spend-analysis daily refresh in this folder." Say plainly that it runs only while this
@@ -360,7 +365,8 @@ never starts a stage. With someone there, finish by offering the next stage (ste
      `{"users": [ … ]}` with each user's `email`, `first_name`, `last_name`,
      `department_name` and `is_inactive` to `$FOLDER/inbox/ramp-people.json`, then run
      `save ramp-people --start <today> --file "$FOLDER/inbox/ramp-people.json"`.
-     Then, **only when Teams and seats is done**, add anyone new: read the Seats tab as in
+     Then, **only when `roster.json` says `"kept_in": "dashboard"`** (Setup stage 4 filled
+     the Seats tab), add anyone new: read the Seats tab as in
      Setup stage 4 step 4, and run
      `python3 "$SKILL/scripts/seat_rows.py" "$FOLDER" "$FOLDER/inbox/seat-rows" --existing
      "$FOLDER/inbox/seats-read"`, which leaves out everyone already on it. Write its batches as in
@@ -375,10 +381,12 @@ never starts a stage. With someone there, finish by offering the next stage (ste
      `$FOLDER/inbox/ramp-vendor-spend.json`. Then run
      `save ramp-vendor-spend --start <first> --end <yesterday> --file <that file>`.
    - Delete each inbox file once its save succeeds.
-   - **The roster,** only when Teams and seats is done and `roster.json` says `"kept_in":
-     "dashboard"`: redo Setup stage 4 step 4 every run, which writes `people.csv` from the Seats
+   - **The roster,** only when `roster.json` says `"kept_in": "dashboard"`, whether or not
+     `setup` shows Teams and seats done yet, since that stage is done only once someone on
+     the tab holds a seat: redo Setup stage 4 step 4 every run, which writes `people.csv` from the Seats
      tab, so a seat changed there counts from this refresh on. Name in the summary anyone
-     whose seats differ from the last `people.csv`. Before that stage, leave `people.csv` alone.
+     whose seats differ from the last `people.csv`. Without that line in `roster.json`, leave
+     `people.csv` alone.
 2. **Save the spend export**, only when the Claude usage export is done; before that, skip
    to the drops below, and don't call the missing export a failure. If the Mac script ran, it has already saved its export.
    Otherwise, with Claude in Chrome (see "Check for Claude in Chrome") signed in to
@@ -416,9 +424,10 @@ never starts a stage. With someone there, finish by offering the next stage (ste
    what it was for; never guess a line. Then run `report` for that month again, which says which
    lines tie, within $1 or 0.5%, and which don't, and run `dashboard <month>` again for the month
    being refreshed, so the page shows the check. Lead the summary with any line that doesn't tie.
-   **Then the seat recommendations**, only when the Claude usage export, Seat prices and
-   Teams and seats are all done; before that there are no seats to judge, and the page's
-   Savings tab says "not set up yet". Ask the operator what came of each open one in the
+   **Then the seat recommendations**, only when the Claude usage export is done; before
+   that the page's Savings tab says "not set up yet". Without Seat prices or Teams and
+   seats, `recommend` says so and judges no seat, and can still suggest credit bundles. Ask
+   the operator what came of each open one in the
    last run's list, and record it with `decide <id> done` or `declined` (with `--on` for the
    day and `--note`). Then run `recommend` and give the operator its list. The page's Savings
    tab shows the same list, naming people unless `visibility` is `"team"`, and leaves out
@@ -645,8 +654,8 @@ operator there:
    browser: exporting from claude.ai (a dropped export is saved; otherwise the last one saved
    stays, and the page says how old it is), dropped invoices, questions about bills,
    confirming a seat price, and recording what came of recommendations. Name each skipped thing in the
-   summary. The roster step still runs when Teams and seats is done, so the Seats tab stays
-   the one roster. What a stage that isn't done would feed is skipped as in the Daily
+   summary. The roster step still runs when `roster.json` says `"kept_in": "dashboard"`, so
+   the Seats tab stays the one roster. What a stage that isn't done would feed is skipped as in the Daily
    refresh, without calling it a problem: a cloud run works after stage 1 alone, and never
    starts a stage.
 3. **Store the folder.** Run `pack "$STORE-new"` and write its files in one `batch` as in the

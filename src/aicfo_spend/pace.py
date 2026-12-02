@@ -164,7 +164,9 @@ def plan_for(
     Setup is staged, so a plan can be saved from Ramp alone and the claude.ai export, seat
     prices or the roster set up days later. Against that plan the month would read as over
     pace for no reason but finishing setup, so the plan is made again, as of the same day,
-    the first time a check finds a stage done that the plan didn't have.
+    the first time a check finds a stage done that the plan didn't have. If the new stage
+    has no complete month of history yet, the plan can't be made again: it's set aside, with
+    no over-pace check, rather than left to raise a false alert, and each later check retries.
     """
     path = workspace / "out" / month.label / PLAN_FILE_NAME
     stages = tuple(forecast_stages_done(workspace, settings))
@@ -183,6 +185,13 @@ def plan_for(
     made_as_of = month.previous_month().last_day
     forecast = forecast_after(workspace, settings, made_as_of)
     missing = [product for product in needed if not forecast.history[product]]
+    if missing and made_again_for:
+        # The saved plan stays on disk, so the next check tries again once the history is there.
+        return None, (
+            f"the plan is set aside: setup added {_stage_names(made_again_for)} after it was saved, and it can't be "
+            f"made again until a complete month of {' or '.join(missing)} from before {made_as_of} is saved, "
+            "so over pace isn't checked"
+        )
     if missing:
         return None, (
             f"no plan yet: no complete month of {' or '.join(missing)} is saved before {made_as_of}, "
@@ -213,8 +222,12 @@ def plan_for(
 def _made_again_note(plan: Plan) -> str:
     if not plan.made_again_for:
         return ""
-    names = " and ".join(LABELS.get(stage, stage) for stage in plan.made_again_for)
+    names = _stage_names(plan.made_again_for)
     return f"the plan was made again on {plan.saved_on}, once setup added {names}, so finishing setup doesn't read as overspending"
+
+
+def _stage_names(stages: tuple[str, ...]) -> str:
+    return " and ".join(LABELS.get(stage, stage) for stage in stages)
 
 
 def describe_pace(pace: Pace) -> str:

@@ -288,6 +288,28 @@ def test_finishing_a_stage_mid_month_makes_the_plan_again_so_it_isnt_over_pace(t
     ) in later.notes
 
 
+def test_a_plan_that_cant_be_made_again_yet_is_set_aside_rather_than_left_to_alert(tmp_path: Path) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    this_month_only = spend_export(("pat.lee@example.com", "claude-opus", "400.00"))
+    save_raw(folder, CLAUDE_SPEND_EXPORT, OCTOBER.first_day, date(2026, 10, 21), this_month_only, saved_at=SAVED_AT)
+
+    waiting = pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 23))
+    last_month = spend_export(("pat.lee@example.com", "claude-opus", "380.00"))
+    save_raw(folder, CLAUDE_SPEND_EXPORT, SEPTEMBER.first_day, SEPTEMBER.last_day, last_month, saved_at=SAVED_AT)
+    caught_up = pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 24))
+
+    assert waiting.plan is None
+    assert not any(alert.startswith("Over pace") for alert in waiting.alerts)
+    assert (
+        "the plan is set aside: setup added Claude usage export after it was saved, and it can't be made again until "
+        "a complete month of extra usage from before 2026-09-30 is saved, so over pace isn't checked"
+    ) in waiting.notes
+    assert caught_up.plan is not None and caught_up.plan.total == Decimal("680.00")
+    assert caught_up.plan.made_again_for == (USAGE_EXPORT,)
+
+
 def test_a_plan_is_made_again_only_once_for_a_stage(tmp_path: Path) -> None:
     folder = empty_folder(tmp_path)
     save_ramp(folder)
