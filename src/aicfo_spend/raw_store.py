@@ -41,6 +41,10 @@ FILE_NAME = re.compile(
     r"_saved-(?P<saved>\d{8}T\d{6}Z)\.(?:json|csv)$"
 )
 
+# claude.ai names its spend export after the days it covers, like
+# spend-report-acme-2026-10-01-to-2026-10-28.csv; a file named for other days is the wrong one.
+DATES_IN_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})-to-(\d{4}-\d{2}-\d{2})")
+
 
 @dataclass(frozen=True)
 class SavedFile:
