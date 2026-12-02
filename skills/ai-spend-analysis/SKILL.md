@@ -61,12 +61,14 @@ First work out which kind of run this is (see "Three kinds of run"), then:
 
 - **A scheduled task is running** and its instruction gives the page's link: run the Daily
   refresh for that page, as the morning run or the cloud run its instruction names.
-- **A scheduled task is running in a folder that holds `aicfo-spend.json`,** and its
-  instruction gives no link: it was set up by an older version, which kept the folder on the
+- **A scheduled task is running in a folder that holds `aicfo-spend.json` and Ramp
+  downloads,** and its instruction gives no link: it was set up by an older version, which kept the folder on the
   computer. See "A folder kept on a computer", "If a scheduled task finds one".
 - **The operator has a folder on their computer from an older version** (it holds
-  `aicfo-spend.json`), or says the data is on their computer: see "A folder kept on a
-  computer". Do that before anything else they asked for.
+  `aicfo-spend.json` and Ramp downloads, `raw/<month>/ramp-api-keys_…`), or says the data is
+  on their computer: see "A folder kept on a computer". Do that before anything else they
+  asked for. The Mac script's own folder (Setup stage 2) isn't one: it holds only spend
+  exports, and no Ramp download.
 - **There's no dashboard yet:** the operator has no page, or the page's database holds no
   folder. Run Setup stage 1.
 - **"Continue setup", "what's next" or a stage was asked for by name:** start the session
@@ -193,13 +195,15 @@ Ask the operator only for the company's name. Everything else comes from Ramp.
      the page's owner and people they give edit access can read it. Nothing stays on this
      computer after the session. Get a yes before going on.
 6. **Publish the page** as a new page (Daily refresh step 8, "No page yet"), with the
-   `capabilities` there. The publish result must list all three rules. That gives `$PAGE`;
+   `capabilities` there. If the operator already has a page from a setup that stopped
+   early, and its `workspace` is empty, publish to that link with the capabilities instead
+   of making a second page. The publish result must list all three rules. That gives `$PAGE`;
    write it into `$FOLDER/dashboard-url.txt`. Tell the operator the page is private until
    they share it.
 7. **Prove the rules, before any of the folder is stored** (Daily refresh step 2, "Proving
    a rule", for `workspace` and for `inbox`). If any of it goes another way, stop: store
    nothing, and say plainly that the page exists but the folder isn't kept with it yet, so
-   closing this session loses the setup. Try publishing with the capabilities once more;
+   closing this session loses the setup. Try publishing to the same link with the capabilities once more;
    if the proof still fails, stop there and report it.
 8. **Store the folder** (Daily refresh step 7; nothing is stored yet, so no write carries
    an `if_version`). Then prove the stored copy rebuilds: `list` `workspace` into a second
@@ -447,8 +451,9 @@ and never delete it yourself.
    run `schedule computer` in `$FOLDER` and finish with Daily refresh steps 6 to 9, writing
    with the versions the last `list` gave.
 7. **Tell the operator** `$OLD` is no longer read or written. They can delete it once a
-   morning run has worked. If the Mac script signed in there (`$OLD/.browser-profile`), it
-   can stay as the script's own folder (Setup stage 2).
+   morning run has worked. If the Mac script signed in there (`$OLD/.browser-profile`), the
+   script needs a folder of its own now, one that holds no Ramp download: set it up as in
+   Setup stage 2 and have the Owner sign in there with `--login` again.
 
 **If a scheduled task finds one** (nobody is there, the instruction gives no link, and the
 task's folder holds `aicfo-spend.json`): don't move it, because storing the folder with the
@@ -522,8 +527,14 @@ watching never starts a stage. With someone there, finish by offering the next s
    - **`workspace` is empty:** the page holds no folder. With a person there, see "Which
      path" (a new setup, or a folder kept on a computer). A scheduled run stops, and says so
      in its summary.
-   - **`$FOLDER/dashboard-url.txt` names another page than `$PAGE`:** stop, and go to step 9
-     with that as the problem. Never publish a folder to a page it doesn't belong to.
+   - **`$FOLDER/dashboard-url.txt` names another page than `$PAGE`, or is missing:** stop,
+     and go to step 9 with that as the problem. Never publish a folder to a page it doesn't
+     belong to. With a person there and the file only missing, confirm the page with them
+     and write `$PAGE` into it instead.
+
+   The engine packs and unpacks the copy, so nothing in it passes through you. **A scheduled
+   run now runs `schedule` (no place), before step 2:** if the record names the other kind
+   of scheduled run, it stops here, as step 3 says, having written nothing.
 2. **Check the access rules, before anything is saved, taken or stored.** `list` on
    `workspace` with `as_level` `interact`, `limit` 1 and an `out_dir`, so whatever it finds
    stays out of the conversation: it must find nothing. `inbox` is often empty, and an empty
@@ -557,19 +568,23 @@ watching never starts a stage. With someone there, finish by offering the next s
      status and take no drops.
 3. **Check who refreshes this page.** Run `schedule` (no place), which prints what's
    recorded, and `get` `status`/`latest`, which says when the last run was (`at`), what kind
-   wrote it (`by`) and whether it worked.
+   wrote it (`by`), whether it worked, and when a scheduled run last wrote it
+   (`scheduled_at`).
    - **The morning run or the cloud run, and the record names the other kind:** refresh
-     nothing and write nothing more: no saves, no store, no page, no status. Delete the scratch
+     nothing and write nothing: no rule check, no saves, no store, no page, no status. Delete the scratch
      folders and finish with one summary: "This page is refreshed [in the cloud / by the
      morning task on a computer], so this run did nothing. To switch, ask Claude to [turn
      off the cloud refresh / set up the cloud refresh], or delete this task."
    - **The morning run or the cloud run, and nothing is recorded:** this task exists, so
      record it: `schedule computer` for the morning run, `schedule cloud` for the cloud run.
      Step 7 stores it.
-   - **A session a person started, a kind is recorded, and the last status is more than 2
-     days old** (by its `at`, or `checked_on` in one an older version wrote), or there's
-     none: tell the operator plainly, before anything else: "The [morning / cloud] refresh
-     hasn't run since [day], so the page has been behind since." Offer to fix it: for the morning task, is the task still there, was
+   - **A session a person started, a kind is recorded, and the last scheduled run is more
+     than 2 days old** (by the status's `scheduled_at`; in a status an older version wrote,
+     its `checked_on`): tell the operator plainly, before anything else: "The [morning /
+     cloud] refresh hasn't run since [day]." If someone refreshed by hand since, the page
+     may be current, but the schedule still isn't working. With no `scheduled_at` at all,
+     the task hasn't had its first run: ask whether it has had a morning to run yet. Offer
+     to fix it: for the morning task, is the task still there, was
      the computer on, is Chrome signed in to claude.ai; for the cloud task, does Ramp need
      reconnecting (the status says so). If the task is gone, run `schedule none` (step 7
      stores it) and offer Setup stage 6 again. Then carry on: this run catches the page up.
@@ -613,10 +628,11 @@ watching never starts a stage. With someone there, finish by offering the next s
      `$FOLDER/inbox/ramp-vendor-spend.json`. Then run
      `save ramp-vendor-spend --start <first> --end <yesterday> --file <that file>`.
    - **Catch up on last month,** whenever its newest `ramp-api-keys_…` under
-     `raw/<last month>/` stops before that month's last day (a run was missed around the
-     month's end): save API spend by key and Ramp's total again for last month whole, as
-     Setup stage 1 step 3 does. Any other days missed need nothing extra, because every
-     run fetches from the month's 1st.
+     `raw/<last month>/` stops before that month's last day, or it has none (a run was
+     missed around the month's end): save API spend by key and Ramp's total again for last
+     month whole, as Setup stage 1 step 3 does, and the same for any earlier month the gap
+     skipped. Any other days missed need nothing extra, because every run fetches from the
+     month's 1st.
    - Delete each inbox file once its save succeeds.
    - **The roster,** only when `roster.json` says `"kept_in": "dashboard"`, whether or not
      `setup` shows Teams and seats done yet, since that stage is done only once someone on
@@ -705,7 +721,8 @@ watching never starts a stage. With someone there, finish by offering the next s
      that the dashboard has stopped updating until this is reported and fixed.
    - **The batch is refused because a version moved:** someone else refreshed meanwhile.
      Write neither the folder nor the page, and never write the batch again, because that
-     would erase their refresh. An unattended run goes to step 9 and says so. With a person
+     would erase their refresh. An unattended run writes no status either, since the
+     other run's stands, and says so in its summary. With a person
      there, say what this session changed that wasn't kept (a stage's answers, bills,
      settings), and offer to start again from the page; never merge the two.
    - **A write lands in part** (the result says some writes were applied and another
@@ -746,6 +763,9 @@ watching never starts a stage. With someone there, finish by offering the next s
    "cloud", "through": "<the last day the stored data covers>", "problem": "<plain words,
    or empty>"}`, with `if_version` when it exists, adding `"refuse_drops": true` only as
    step 2 says. `by` is the kind of run this is: `computer` for the morning run.
+   `"scheduled_at"` is when a scheduled run last wrote the status: the morning run and the
+   cloud run set it to their own `at`; a session a person started copies it from the last
+   status, and leaves it out if that had none.
    - **`through` is what the stored folder really covers, never the day the run hoped to
      reach.** It's `<yesterday>` only when this run saved Ramp's numbers through yesterday
      and step 7 stored the folder. Otherwise the run added nothing to what's stored, so keep
@@ -897,6 +917,8 @@ unless someone exports it by hand and drops it on the page. Recommend the mornin
 - It makes `$FOLDER`, `$STORE` and `$DROPS` in its scratchpad, never inside the repo's
   checkout. Files on that machine are gone when the run ends.
 - It never publishes a new page: with no `$PAGE` in its instruction, it stops.
+- A task made by an older version says "run its Cloud refresh": that is this run. It keeps
+  running the release its instruction pins until someone changes that instruction.
 - Its Ramp sign-in lasts about a month. A run that can't reach Ramp says so in the status
   (Daily refresh step 9), and the next session a person starts passes that on.
 - Name each thing it skipped in the summary. What a stage that isn't done would feed is
