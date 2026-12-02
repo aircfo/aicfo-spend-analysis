@@ -6,7 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ### Added
 
-- `pack` and `unpack` carry a workspace to and from the dashboard page's database: `pack` writes the settings, roster, bills, recommendations, frozen plans and saved downloads as one compressed copy cut into a few documents, and `unpack` rebuilds the folder from them byte for byte, so a scheduled cloud refresh needs no computer to hold the files. Months older than the one before the month being refreshed keep only the downloads a whole-month report reads.
+- `pack` and `unpack` carry a workspace to and from the dashboard page's database: `pack` writes the settings, roster, bills, recommendations, frozen plans and saved downloads as one compressed copy cut into a few documents, and `unpack` rebuilds the folder from them byte for byte, so a scheduled cloud refresh needs no computer to hold the files. Months older than the one before the month being refreshed keep only the downloads a whole-month report reads. The copy always fits one database write, and `pack` refuses a workspace too big for that.
+- The skill's Cloud refresh: a Claude cloud scheduled task rebuilds the folder from the page's database, refreshes from Ramp, stores the folder back and republishes the page, so the daily refresh no longer needs a computer left on. The page's database rules keep the stored folder to people who can edit the page, and a `status` document says whether the last run worked. A cloud run may only read Ramp, by a new hard rule.
 - `demo/acme.py` builds Acme, a made-up company's six months of AI spend, by running made-up downloads through the engine. The public demo dashboard is made from it.
 
 ## [0.3.3] — 2026-10-29

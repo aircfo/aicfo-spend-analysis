@@ -16,7 +16,7 @@ from aicfo_spend.dashboard import build_dashboard
 from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import forecast_after
 from aicfo_spend.months import Month
-from aicfo_spend.page_store import COLLECTION, PART_CHARACTERS, pack, unpack
+from aicfo_spend.page_store import COLLECTION, MOST_PARTS, PART_CHARACTERS, pack, unpack
 from aicfo_spend.report import build_month, summarize
 from aicfo_spend.settings import load_settings
 from demo.acme import TODAY, build_acme_demo
@@ -233,7 +233,7 @@ def test_reads_the_documents_from_the_folder_or_its_collection(acme: Path, tmp_p
 
 def test_packs_and_unpacks_from_the_command_line(acme: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert engine(["pack", str(acme), str(tmp_path / "documents")]) == 0
-    assert engine(["unpack", str(tmp_path / "documents"), str(tmp_path / "rebuilt")]) == 0
+    assert engine(["unpack", str(tmp_path / "rebuilt"), str(tmp_path / "documents")]) == 0
 
     printed = capsys.readouterr().out
     assert "documents:" in printed and "Rebuilt" in printed
@@ -242,6 +242,41 @@ def test_packs_and_unpacks_from_the_command_line(acme: Path, tmp_path: Path, cap
 
 
 def test_says_plainly_when_there_is_nothing_to_unpack(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert engine(["unpack", str(tmp_path), str(tmp_path / "rebuilt")]) == 1
+    assert engine(["unpack", str(tmp_path / "rebuilt"), str(tmp_path)]) == 1
 
     assert "index.json is missing" in capsys.readouterr().err
+
+
+def test_carries_the_roster_defaults_and_the_page_link(tmp_path: Path) -> None:
+    workspace = build_acme_demo(tmp_path / "acme").parents[2]
+    (workspace / "roster.json").write_text('{"kept_in": "dashboard"}\n', encoding="utf-8")
+    (workspace / "dashboard-url.txt").write_text("https://claude.ai/artifact/made-up\n", encoding="utf-8")
+
+    pack(workspace, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    for name in ("roster.json", "dashboard-url.txt"):
+        assert (tmp_path / "rebuilt" / name).read_bytes() == (workspace / name).read_bytes()
+
+
+def test_refuses_a_workspace_too_big_for_one_database_write(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    before = files_in(tmp_path / "documents", COLLECTION)
+    monkeypatch.setattr("aicfo_spend.page_store.MOST_PARTS", 1)
+
+    with pytest.raises(InputError, match="one database write holds 1. Nothing was written"):
+        pack(acme, tmp_path / "documents", TODAY)
+
+    assert files_in(tmp_path / "documents", COLLECTION) == before
+
+
+def test_fits_every_part_and_the_index_in_one_database_write() -> None:
+    # A batch write holds 1 MiB, and a part's JSON is its text plus a few characters.
+    assert MOST_PARTS * (PART_CHARACTERS + 100) + 1000 < 1024 * 1024
+
+
+def test_unpacks_beside_an_engine_the_launcher_downloaded(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    (tmp_path / "rebuilt" / ".engine").mkdir(parents=True)
+
+    assert unpack(tmp_path / "documents", tmp_path / "rebuilt") > 200

@@ -131,8 +131,8 @@ def _parser() -> argparse.ArgumentParser:
     pack.add_argument("out", help="where to write the documents")
 
     unpack = commands.add_parser("unpack", help="rebuild a workspace from the documents pack wrote")
-    unpack.add_argument("documents", help="the folder the documents were read into")
     unpack.add_argument("folder", help="a new or empty folder to rebuild the workspace in")
+    unpack.add_argument("documents", help="the folder the documents were read into")
     return parser
 
 

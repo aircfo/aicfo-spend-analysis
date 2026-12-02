@@ -5,9 +5,10 @@ folder, cut into parts that fit a database document, and an index naming them. `
 rebuilds the folder from those documents, byte for byte. Whatever moves the documents in
 and out of the database never reads a download, so nothing in one can be retyped wrong.
 
-Only what the engine can't work out again is packed: the settings, the roster, the bills,
-the recommendations, each month's frozen plan and the saved downloads. Old months keep
-only the downloads a whole-month report reads, which keeps the copy small.
+Only what can't be worked out again is packed: the settings, the roster and its defaults,
+the bills, the recommendations, the page's link, each month's frozen plan and the saved
+downloads. Old months keep only the downloads a whole-month report reads, which keeps the
+copy small enough to replace in one database write, so a failed write never leaves half a copy.
 """
 
 from __future__ import annotations
@@ -41,15 +42,28 @@ from aicfo_spend.raw_store import (
 )
 from aicfo_spend.recommendations import LEDGER_FILE_NAME
 from aicfo_spend.settings import SETTINGS_FILE_NAME
-from aicfo_spend.workspace import PEOPLE_FILE_NAME, git_repo_containing
+from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME, PEOPLE_FILE_NAME, git_repo_containing
 
 COLLECTION = "workspace"
 INDEX_FILE_NAME = "index.json"
 FORMAT = 1
 # A database document holds 256 KiB; base64 is plain ASCII, so this leaves room to spare.
 PART_CHARACTERS = 180_000
+# One database write holds 1 MiB, and the index and every part have to go in together.
+MOST_PARTS = 5
 
-TOP_LEVEL_FILES = (SETTINGS_FILE_NAME, PEOPLE_FILE_NAME, BILLS_FILE_NAME, LEDGER_FILE_NAME)
+# The skill keeps the roster's defaults for new people here; the engine never reads it.
+ROSTER_DEFAULTS_FILE_NAME = "roster.json"
+TOP_LEVEL_FILES = (
+    SETTINGS_FILE_NAME,
+    PEOPLE_FILE_NAME,
+    BILLS_FILE_NAME,
+    LEDGER_FILE_NAME,
+    ROSTER_DEFAULTS_FILE_NAME,
+    DASHBOARD_URL_FILE_NAME,
+)
+# The launcher keeps a downloaded engine in the folder, and may have put it there before unpack runs.
+ENGINE_FOLDER = ".engine"
 MONTH_LABEL = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 PART_FILE_NAME = re.compile(r"^part-\d{3}\.json$")
 
@@ -70,6 +84,12 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
     archive = _archive(workspace, kept)
     text = base64.b64encode(archive).decode("ascii")
     parts = [text[start : start + PART_CHARACTERS] for start in range(0, len(text), PART_CHARACTERS)]
+    if len(parts) > MOST_PARTS:
+        raise InputError(
+            f"{workspace} packs to {len(parts)} parts, and one database write holds {MOST_PARTS}. "
+            "Nothing was written. Keep the folder on a computer for now, and report this at "
+            "github.com/aircfo/aicfo-spend-analysis/issues"
+        )
 
     folder = out.expanduser() / COLLECTION
     folder.mkdir(parents=True, exist_ok=True)
@@ -127,7 +147,7 @@ def unpack(documents: Path, folder: Path) -> int:
             f"{target} is inside the git repo at {repo}. A workspace holds a company's spend data, "
             "so it has to live outside any repo."
         )
-    if target.exists() and (not target.is_dir() or any(target.iterdir())):
+    if target.exists() and (not target.is_dir() or any(path.name != ENGINE_FOLDER for path in target.iterdir())):
         raise InputError(f"{target} already has something in it; unpack into a new or empty folder")
 
     written = 0

@@ -24,7 +24,7 @@ Nothing is written to any of these systems. The tool never changes seats, billin
 
 ## What is stored, and where
 
-Everything lands in **one folder on the operator's computer**, outside any git repository.
+Everything lands in **one folder on the operator's computer**, outside any git repository. With the cloud refresh turned on, a copy of that folder is also kept with the dashboard page (see "The cloud refresh").
 
 - **`raw/`** holds every download, saved once and read-only. A claude.ai export first lands in the browser's Downloads folder; saving it deletes that copy.
 - **`out/`** holds the spend table, the forecast plan, the alert drafts and the dashboard data.
@@ -36,6 +36,7 @@ Everything lands in **one folder on the operator's computer**, outside any git r
 
 - **Shared outputs.** The dashboard data names people by default: each person with their spend, their use and any seat recommendation about them, and each API key by name. The operator can set `"visibility": "team"` instead. Then people roll up to teams, teams under 3 people fold together, and no name, email or API key name is included, nor any recommendation that names someone. **Anyone a shared output reaches can read every number in it**, so sharing is the access control.
 - **The seats roster.** The dashboard page's Seats tab, kept in that page's own database: each active Ramp user's name, email, team and seat types, and no spend. **Everyone who can open the page can read it**, whatever the `visibility` setting, and anyone the operator gives edit access can change a seat. The page is private until the operator shares it.
+- **The cloud refresh, if turned on.** A compressed copy of the folder (settings, roster, bills, recommendations, plans and the saved downloads) is kept in the dashboard page's database, in a collection only the page's owner and people given edit access can read. A viewer can't read or write it; that rule is set when the page is published and was checked at both viewer levels. The copy never holds a key or password: Ramp's per-key download carries each key's name, owner, tags and cost, not the key. The refresh's last result (worked or not, through which day) is readable by every viewer.
 - **Fonts.** The dashboard page loads its fonts from Google Fonts, so each viewer's browser asks Google for them. No company data goes with that request.
 - **What Claude reads.** During a refresh, Claude reads Ramp's answers and the tool's summaries, under the operator's Claude plan terms. Ramp's answers include people's names. The spend export is saved by code; Claude doesn't need to read it.
 
@@ -44,11 +45,12 @@ Everything lands in **one folder on the operator's computer**, outside any git r
 | Credential | Power | Held by | Limit it by |
 |---|---|---|---|
 | Anthropic and OpenAI Admin keys | More than reading usage | **Ramp**, never this tool | Ramp's AI spend settings; revoke them at the vendor when retiring |
-| Ramp connector | Whatever the operator's Ramp role allows; the tool uses read tools only | claude.ai (OAuth) | The operator's Ramp permissions |
+| Ramp connector | Whatever the operator's Ramp role allows; the tool uses read tools only | claude.ai (OAuth); a cloud refresh uses the same sign-in, which lasts about a month | The operator's Ramp permissions |
 | claude.ai Owner session (Mac script only) | Full Owner access to claude.ai | `.browser-profile/` in the folder | FileVault; delete it on retirement; signing out of claude.ai everywhere ends it |
 
 ## Known risks
 
 - **The export endpoint is undocumented.** The Mac script uses the request behind claude.ai's Export button. Anthropic doesn't document that request and can change it. A change shows as a failed export, and the button is the fallback.
 - **An Owner session is automated.** Claude in Chrome acts inside the Owner's signed-in Chrome. The skill limits it to reading member lists and exporting the spend report, never changing anything, and Chrome asks before a download. The Mac script makes only the export's one request; review `scripts/fetch_spend_export.py` before approving, as it is short on purpose.
+- **A cloud refresh holds Ramp's write tools.** The Ramp connector gives a cloud run every tool the operator's Ramp role allows, not only the read ones. The skill's instructions and the task's own instruction forbid calling any tool that changes Ramp, and nothing else enforces it. To limit the damage a mistake could do, connect Ramp as a user whose role can't approve or pay. The run is unattended and reads Ramp's answers, so treat it as you would any automation holding that login.
 - **The engine is open-source code.** Installed as a plugin, the skill runs the engine from the same tagged release of [aicfo-spend-analysis](https://github.com/aircfo/aicfo-spend-analysis) it came in; the install never takes unreleased work. A copy of the skill folder on its own runs only the release whose fingerprint is pinned in `scripts/run_engine.py`. Either way the engine starts in Python's isolated mode, so files in the company's folder can't stand in for it. Changing any of this means a reviewed pull request.
