@@ -20,6 +20,7 @@ One page for whoever approves this tool. It covers what data the tool reads, whe
 | Ramp: API key spend | Each API key's name, owner, department tag and estimated cost, for Anthropic and OpenAI | Ramp's connector, under the operator's own Ramp login. Ramp holds the Admin keys. |
 | Ramp: vendor totals | Ramp's total API cost for Anthropic and OpenAI, including spend no current key carries | The same connector |
 | Ramp: people list | Each person's name, email, department and active status | The same connector |
+| Ramp: Anthropic's and OpenAI's charges | Each card charge or bill and its receipt or invoice, for the bill check and, at setup, to suggest seat prices the operator then confirms | The same connector, only in a session a person started |
 | claude.ai spend export | Each person's email, product, model and extra-usage dollars | Claude in Chrome clicking the export button in the Owner's own signed-in Chrome, the button by hand, or one GET request by a fixed script through a browser profile a claude.ai Owner signed in |
 | Admin member lists | Who holds which seat type, from claude.ai and ChatGPT | Claude in Chrome reading the admin pages in the Owner's own signed-in Chrome, or the operator by hand |
 | Dropped files, if drop-offs are set up | The claude.ai spend export, or a vendor's invoice or receipt as a PDF. An invoice can carry the company's address, tax numbers, the last digits of a card and a billing contact | Someone with edit access drops the file on the dashboard page; the refresh reads it from the page's database |
