@@ -1,4 +1,4 @@
-"""Building the Seats tab's rows from Ramp, the defaults and the member lists, in one pass."""
+"""Building the seat roster's rows from Ramp, the defaults and the member lists, in one pass."""
 from __future__ import annotations
 
 import json

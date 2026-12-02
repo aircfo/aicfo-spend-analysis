@@ -2,10 +2,10 @@
 """Write the engine's people.csv from the seats roster people edit.
 
 Usage:
-  python3 roster_to_people.py <folder> <Seats tab rows> [--compare <claude.ai spend export>]
+  python3 roster_to_people.py <folder> <seat roster rows> [--compare <claude.ai spend export>]
 
-The roster is the dashboard page's Seats tab, one row per person: name, email, team, and a
-seat per vendor. <Seats tab rows> is the folder ArtifactData's `list` saves them into with
+The roster is the seat roster in the dashboard page's Settings, one row per person: name, email, team, and a
+seat per vendor. <seat roster rows> is the folder ArtifactData's `list` saves them into with
 `out_dir`, one file per person, as it comes:
 
   {"name": "Pat Lee", "email": "pat@acme.com", "team": "Sales", "anthropic": "standard", "openai": "none"}
@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 NO_SEAT = {"", "no account", "none", "no seat"}
-# Every other field of a Seats tab row is a vendor's seat.
+# Every other field of a seat roster row is a vendor's seat.
 ROW_FIELDS = {"name", "email", "team"}
 PEOPLE_COLUMNS = ("email", "name", "team", "vendor", "seat_type")
 
@@ -157,10 +157,10 @@ def priced_seats(folder: Path) -> dict[str, set[str]]:
 
 
 def read_roster(path: Path) -> object:
-    """The roster's rows, from the Seats tab's download folder or from one rows file."""
+    """The roster's rows, from the seat roster's download folder or from one rows file."""
     if not path.exists():
         raise RosterError(
-            f"there are no Seats tab rows at {path}. Read the page's seats collection into that folder first; "
+            f"there are no seat roster rows at {path}. Read the page's seats collection into that folder first; "
             "if nobody has set up the seats roster yet, skip this step and leave people.csv as it is"
         )
     if not path.is_dir():

@@ -147,7 +147,7 @@ class SeatsTabDownloadTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as refused:
                 roster.main([str(folder), str(folder / "inbox" / "seats-read")])
 
-            self.assertIn("roster_to_people: there are no Seats tab rows at", str(refused.exception))
+            self.assertIn("roster_to_people: there are no seat roster rows at", str(refused.exception))
             self.assertIn("if nobody has set up the seats roster yet, skip this step", str(refused.exception))
             self.assertEqual((folder / "people.csv").read_text(encoding="utf-8"), "email,name,team,vendor,seat_type\n")
 

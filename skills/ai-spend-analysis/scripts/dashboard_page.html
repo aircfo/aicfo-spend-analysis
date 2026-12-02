@@ -191,6 +191,7 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .track.inline { display: inline-block; width: 190px; vertical-align: middle; }
 .tbar { position: absolute; top: 0; height: 100%; min-width: 2px; background: var(--bar); }
 .tbar.past { background: var(--over); border-radius: 0 2px 2px 0; }
+.tbar.left-out, .tkey .k-left-out { background: repeating-linear-gradient(135deg, var(--bar) 0 3px, transparent 3px 6px); }
 .ttick { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ink); }
 .dval { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
 .dval.over { color: var(--over); } .dval.under { color: var(--under); } .dval.flat { color: var(--muted); font-weight: 400; }
@@ -201,6 +202,7 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .tkey i { display: inline-block; flex: none; }
 .tkey .k-bar { width: 18px; height: 8px; background: var(--bar); }
 .tkey .k-past { width: 18px; height: 8px; background: var(--over); }
+.tkey .k-left-out { width: 18px; height: 8px; }
 .tkey .k-tick { width: 2px; height: 14px; background: var(--ink); }
 /* On a phone the bar drops to its own line under the name and the two figures */
 @media (max-width: 560px) { .trow { grid-template-columns: minmax(0, 1fr) 60px 92px; } .trow .track { grid-column: 1 / -1; grid-row: 2; } .trow.head .track, .trow.total .track { display: none; } }
@@ -439,7 +441,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
             <button class="link-button" type="button" data-go="spend">Details on Spend →</button>
           </div>
           <div class="teams" id="ov-teams"></div>
-          <p class="tkey" id="ov-teams-key"><span><i class="k-bar"></i>On pace for the month</span><span><i class="k-past"></i>Past the forecast</span><span><i class="k-tick"></i><span id="tick-made">Tick: the forecast</span></span></p>
+          <p class="tkey" id="ov-teams-key"><span><i class="k-bar"></i>On pace for the month</span><span><i class="k-past"></i>Past the forecast</span><span id="key-left-out" hidden><i class="k-left-out"></i>Not in the forecast</span><span><i class="k-tick"></i><span id="tick-made">Tick: the forecast</span></span></p>
         </section>
         <section class="panel" aria-labelledby="ov-savings-heading">
           <div class="panel-head">
@@ -490,6 +492,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     </section>
 
     <section class="tabpanel" role="tabpanel" id="forecast" aria-labelledby="tab-forecast" hidden>
+      <p class="empty" id="forecast-unready" hidden>No forecast for the months ahead yet. It's made from whole months of saved spend, and the next refresh makes it once there is one.</p>
       <section class="kpis" id="forecast-kpis" aria-label="The months ahead in four numbers"></section>
 
       <section class="panel" aria-labelledby="months-heading">
@@ -552,7 +555,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         </div>
       </section>
 
-      <section class="panel" aria-labelledby="next-heading">
+      <section class="panel" aria-labelledby="next-heading" id="next-panel">
         <div class="panel-head">
           <h2 id="next-heading">Next Month by Team</h2>
           <span class="aside">Biggest change first</span>
@@ -849,11 +852,24 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const seatMoney = (cents) => !cents && (notDone("seat_prices") || notDone("roster")) ? DASH : money(cents);
   const typeMoney = (key, cents) => !cents && list(typeOf(key).needs).length ? DASH : money(cents);
 
+  // A saved forecast can cover only some spend types, when it was made before a later setup
+  // stage. The engine says which, and gives each row the part of its spend the forecast covers,
+  // so a forecast is only ever set against like spend. Data that doesn't say covers everything.
+  const savedForecast = headline.forecast ? part(headline.forecast) : null;
+  const typeWord = (key) => { const label = words(typeOf(key).label) || words(key); return label === "API" ? label : label.toLowerCase(); };
+  const coverWords = (covers) => " for " + listOf(list(covers).map(typeWord)) + " only";
+  const forecastPartial = Boolean(savedForecast && savedForecast.partial && list(savedForecast.covers).length);
+  const forecastFor = forecastPartial ? coverWords(savedForecast.covers) : "";
+  // What a row's forecast is compared with: its covered spend, or all of it when the data doesn't split it.
+  const comparedOf = (row) => isNumber(row.compared_cents) ? row.compared_cents : isNumber(row.forecast_cents) ? row.on_pace_for_cents : null;
+  const leftOutOf = (row) => isNumber(row.not_in_forecast_cents) && row.not_in_forecast_cents > 0 ? row.not_in_forecast_cents : 0;
+
   // One wording for a figure against its forecast, from the engine's own standing.
   function gapWords(row, withPercent) {
     const box = make("span");
     if (row.standing === "on") { box.className = "flat"; box.textContent = "on forecast"; return box; }
     if (row.standing === "not set up") { box.className = "flat"; box.textContent = "not set up yet"; return box; }
+    if (row.standing === "not in forecast") { box.className = "flat"; box.textContent = "not in forecast"; return box; }
     if (row.standing !== "over" && row.standing !== "under") { box.className = "flat"; box.textContent = "no forecast yet"; return box; }
     box.className = row.standing;
     box.textContent = signed(row.vs_forecast_cents);
@@ -920,27 +936,35 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     container.appendChild(cell);
   }
 
-  // On-pace spend as a bar with a tick at the forecast, on one scale shared by every row.
+  // On-pace spend as a bar with a tick at the forecast, on one scale shared by every row. The
+  // solid bar is the spend the forecast covers, which is all the tick is measured against; spend
+  // of a type the forecast leaves out follows it, hatched.
   function paceTrack(row, scaleTop, tag, cls) {
     const track = make(tag, cls);
     if (!isNumber(row.on_pace_for_cents)) return track;
     track.setAttribute("role", "img");
-    const hasForecast = isNumber(row.forecast_cents);
-    track.setAttribute("aria-label", "On pace for " + money(row.on_pace_for_cents) + (hasForecast ? " against a forecast of " + money(row.forecast_cents) : ""));
-    const within = make(tag, "tbar");
-    within.style.left = "0";
-    within.style.width = share(hasForecast ? Math.min(row.on_pace_for_cents, row.forecast_cents) : row.on_pace_for_cents, scaleTop);
-    track.appendChild(within);
-    if (!hasForecast) return track;
-    if (row.on_pace_for_cents > row.forecast_cents) {
-      const past = make(tag, "tbar past");
-      past.style.left = share(row.forecast_cents, scaleTop);
-      past.style.width = share(row.on_pace_for_cents - row.forecast_cents, scaleTop);
-      track.appendChild(past);
+    const compared = comparedOf(row);
+    const hasForecast = isNumber(row.forecast_cents) && isNumber(compared);
+    const leftOut = hasForecast ? leftOutOf(row) : row.standing === "not in forecast" ? row.on_pace_for_cents : 0;
+    const solid = hasForecast ? compared : row.on_pace_for_cents - leftOut;
+    track.setAttribute("aria-label", "On pace for " + money(row.on_pace_for_cents)
+      + (hasForecast ? (leftOut ? ", " + money(compared) + " of it" : "") + " against a forecast of " + money(row.forecast_cents) : "")
+      + (leftOut ? (hasForecast ? "; " + money(leftOut) + " isn't in the forecast" : ", which isn't in the forecast") : ""));
+    const piece = (name, from, size) => {
+      if (!(size > 0)) return;
+      const bar = make(tag, "tbar" + (name ? " " + name : ""));
+      bar.style.left = share(from, scaleTop);
+      bar.style.width = share(size, scaleTop);
+      track.appendChild(bar);
+    };
+    piece("", 0, hasForecast ? Math.min(solid, row.forecast_cents) : solid);
+    if (hasForecast) piece("past", row.forecast_cents, solid - row.forecast_cents);
+    piece("left-out", solid, leftOut);
+    if (hasForecast) {
+      const tick = make(tag, "ttick");
+      tick.style.left = share(row.forecast_cents, scaleTop);
+      track.appendChild(tick);
     }
-    const tick = make(tag, "ttick");
-    tick.style.left = share(row.forecast_cents, scaleTop);
-    track.appendChild(tick);
     return track;
   }
   const teamRows = list(teams.rows);
@@ -962,7 +986,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const checkIns = list(savings.check_ins);
   const savingsNeeds = list(savings.needs);
   const savingItems = (items) => items.map((item) => actionItem(words(item.title), words(item.who), savingValue(item), "", words(item.detail)));
-  const noSavings = () => make("li", "empty", savingsNeeds.length ? NOT_SET_UP + ". " + needsWords(savingsNeeds)
+  const notReady = words(savings.not_ready);
+  // Nothing to show and something still missing: a stage, or a second month of use to judge by.
+  const savingsWaiting = !opportunities.length && !checkIns.length && (savingsNeeds.length > 0 || Boolean(notReady));
+  const waitingValue = savingsNeeds.length ? NOT_SET_UP : "Not ready yet";
+  const noSavings = () => make("li", "empty", notReady ? notReady + (savingsNeeds.length ? " Ask Claude to continue setup." : "") : savingsNeeds.length ? NOT_SET_UP + ". " + needsWords(savingsNeeds)
     : "None right now. The rules check seats and extra usage every refresh.");
   const savingsTotal = () => (savings.at_most ? "up to " : "") + money(savings.monthly_cents) + "/mo";
 
@@ -1012,18 +1040,19 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   if (gap && forecastNow && (gap.standing === "over" || gap.standing === "under")) {
     chip.className = "chip " + gap.standing;
     chip.textContent = (gap.standing === "over" ? "▲ " : "▼ ") + money(Math.abs(gap.cents)) + (isNumber(gap.percent) ? " (" + Math.abs(gap.percent) + "%) " : " ")
-      + gap.standing + " the " + money(forecastNow.total_cents) + " forecast (made " + dayName(forecastNow.made_as_of) + ")";
+      + gap.standing + " the " + money(forecastNow.total_cents) + " forecast" + forecastFor + " (made " + dayName(forecastNow.made_as_of) + ")";
   } else if (gap && forecastNow && gap.standing === "on") {
     chip.className = "chip on";
-    chip.textContent = "On the " + money(forecastNow.total_cents) + " forecast (made " + dayName(forecastNow.made_as_of) + ")";
+    chip.textContent = "On the " + money(forecastNow.total_cents) + " forecast" + forecastFor + " (made " + dayName(forecastNow.made_as_of) + ")";
   } else {
     chip.className = "chip none";
     chip.textContent = "No forecast yet";
   }
   const verdict = list(part(headline.verdict).sentences);
-  // The first sentence is the pace against the forecast, which the big number and the chip already say.
-  const said = (gap ? verdict.filter((each) => each.id !== "pace") : verdict).map((each) => words(each.text)).filter(Boolean);
-  byId("why").textContent = said.filter((_, index) => !gap || index < 1 || verdict.length <= 2).join(" ") || said.join(" ");
+  // The pace sentence repeats the big number and the chip, and the team and API key sentences
+  // open the Spend tab; what a partial forecast leaves out, and the spend types, are said here.
+  const elsewhere = gap ? ["pace", "team", "api-key"] : ["team", "api-key"];
+  byId("why").textContent = verdict.filter((each) => !elsewhere.includes(each.id)).map((each) => words(each.text)).filter(Boolean).join(" ");
   byId("why").hidden = !byId("why").textContent;
 
   const mixBar = byId("mix-bar");
@@ -1044,6 +1073,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     const sub = gapWords(row, false);
     const tone = sub.className;
     if (unset) sub.textContent = "Needs " + listOf(list(row.needs).map(stageLabel));
+    else if (row.standing === "not in forecast") sub.textContent = "not in the forecast";
     else if (tone === "over" || tone === "under") sub.append(" vs. forecast");
     sub.className = "mix-sub" + (tone === "over" || tone === "under" ? " " + tone : "");
     item.append(name, make("span", "mix-value" + (unset ? " unset" : ""), unset ? NOT_SET_UP : money(row.on_pace_for_cents)), sub);
@@ -1065,8 +1095,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   } else {
     kpi(kpis, "On pace vs. last month", DASH, "No earlier month saved");
   }
-  if (!opportunities.length && !checkIns.length && savingsNeeds.length) {
-    kpi(kpis, "Savings opportunities", NOT_SET_UP, "Needs " + listOf(savingsNeeds.map(stageLabel)), "unset");
+  if (savingsWaiting) {
+    kpi(kpis, "Savings opportunities", waitingValue, notReady || "Needs " + listOf(savingsNeeds.map(stageLabel)), "unset");
   } else {
     kpi(kpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
       + (savings.saved_cents ? " · " + money(savings.saved_cents) + " saved so far" : ""), "save");
@@ -1092,7 +1122,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     const lastPoint = points[points.length - 1];
     const onPace = headline.on_pace_for_cents;
     byId("daily-heading").textContent = line ? "Spend vs. Forecast, Day by Day" : "Spend, Day by Day";
-    byId("daily-note").textContent = "Through " + dayName(lastPoint.iso);
+    byId("daily-note").textContent = "Through " + dayName(lastPoint.iso)
+      + (!line && forecastPartial ? " · the forecast is" + forecastFor + ", so it isn't drawn against the whole month" : "");
     const ends = byId("ends");
     ends.append(make("b", "", money(onPace)), " on pace" + (line ? " · " + money(line.ends_at_cents) + " forecast" : ""));
     const chart = byId("chart");
@@ -1221,7 +1252,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     each.append(make("span", "name", "Total"), make("span", "track", ""), make("span", "num", money(total.on_pace_for_cents)), value);
     ovTeams.appendChild(each);
   }
-  if (forecastMade) byId("tick-made").textContent = "Tick: the forecast made " + dayName(forecastMade);
+  byId("key-left-out").hidden = !teamRows.some((row) => leftOutOf(row) || row.standing === "not in forecast");
+  if (forecastMade) byId("tick-made").textContent = "Tick: the forecast made " + dayName(forecastMade) + (forecastFor ? "," + forecastFor : "");
   else byId("ov-teams-key").hidden = true;
 
   const ovSavings = byId("ov-savings");
@@ -1244,11 +1276,13 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       row.kind === undefined ? "" : paceTrack(row, teamScale, "span", "track inline"), { value, cls: value.className }, money(row.last_month_cents)];
   };
   table(byId("teams-table"),
-    [heading("Team"), heading("So far", "hide-sm"), heading("On pace"), heading("Forecast", "hide-sm"), barHeading, heading("vs. forecast"), heading(previous, "hide-sm")],
+    [heading("Team"), heading("So far", "hide-sm"), heading("On pace"), heading(forecastFor ? "Forecast," + forecastFor : "Forecast", "hide-sm"), barHeading, heading("vs. forecast"), heading(previous, "hide-sm")],
     teamRows.map((row) => teamCells(row, make("span", teamNameClass(row), words(row.team)))),
     teams.total ? teamCells(part(teams.total), "Total") : null);
-  byId("teams-note").textContent = "Furthest from forecast first" + (forecastMade ? " · forecast made " + dayName(forecastMade) : "");
-  byId("teams-key").textContent = forecastMade ? "Bar: on pace for the month, orange where it is past the forecast. Tick: the forecast made " + dayName(forecastMade) + "." : "Bar: on pace for the month.";
+  byId("teams-note").textContent = "Furthest from forecast first" + (forecastMade ? " · forecast made " + dayName(forecastMade) + (forecastFor ? "," + forecastFor : "") : "");
+  byId("teams-key").textContent = !forecastMade ? "Bar: on pace for the month."
+    : "Bar: on pace for the month, orange where it is past the forecast" + (forecastFor ? ", hatched where the forecast doesn't cover it" : "")
+      + ". Tick: the forecast made " + dayName(forecastMade) + (forecastFor ? "," + forecastFor + "; each team's forecast and gap count that spend alone" : "") + ".";
   const tools = teams.company_wide_tools ? part(teams.company_wide_tools) : null;
   const toolVendors = tools ? list(tools.vendors) : [];
   if (toolVendors.length) {
@@ -1353,17 +1387,21 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const accuracy = list(ahead.accuracy);
   accuracy.forEach((row) => {
     if (hasTools && !row.with_company_wide_tools) return;
+    // A forecast that covered only some of a month's spend is scored on that spend alone, which
+    // isn't the month's total: the month keeps its bar and gets no mark, only a note.
+    if (row.partial) { past.set(row.month, { ...part(past.get(row.month)), month: row.month, forecast: null, percent: null, covered: coverWords(row.covers) }); return; }
     past.set(row.month, { month: row.month, total: row.actual_cents, forecast: row.forecast_cents, percent: row.percent, standing: row.difference_cents > 0 ? "over" : row.difference_cents < 0 ? "under" : "on" });
   });
   if (lastMonth && lastMonth.whole) past.set(lastMonth.month, { ...part(past.get(lastMonth.month)), month: lastMonth.month, total: lastMonth.total_cents });
   const pastMonths = [...past.values()].filter((row) => words(row.month) < month && isNumber(row.total)).sort((a, b) => a.month.localeCompare(b.month)).slice(-PAST_MONTHS_SHOWN);
   const segmentsOf = (source, suffix) => TYPE_FIELDS.map(([key, field, label]) => ({ key, label, value: source[suffix ? field : key] })).filter((each) => isNumber(each.value) && each.value > 0);
-  const columns = pastMonths.map((row) => ({ kind: "past", month: row.month, total: row.total, forecast: row.forecast,
-    subs: isNumber(row.percent) && row.standing ? [{ text: row.standing === "on" ? "on forecast" : percent(Math.abs(row.percent) * (row.standing === "over" ? 1 : -1)), tail: row.standing === "on" ? "" : " vs. forecast" }] : [] }));
-  columns.push({ kind: "now", month, total: headline.on_pace_for_cents, forecast: forecastNow ? forecastNow.total_cents : null,
+  const columns = pastMonths.map((row) => ({ kind: "past", month: row.month, total: row.total, forecast: row.forecast, covered: row.covered,
+    subs: row.covered ? [{ text: "forecast was" + row.covered, wide: true }]
+      : isNumber(row.percent) && row.standing ? [{ text: row.standing === "on" ? "on forecast" : percent(Math.abs(row.percent) * (row.standing === "over" ? 1 : -1)), tail: row.standing === "on" ? "" : " vs. forecast" }] : [] }));
+  columns.push({ kind: "now", month, total: headline.on_pace_for_cents, forecast: forecastNow && !forecastPartial ? forecastNow.total_cents : null,
     segments: types.filter((row) => isNumber(row.so_far_cents) && row.so_far_cents > 0).map((row) => ({ key: row.type, label: words(row.label), value: row.so_far_cents })),
     subs: [{ text: "so far " + money(headline.so_far_cents), wide: true }].concat(gap && gap.standing !== "on" && isNumber(gap.percent)
-      ? [{ text: percent(Math.abs(gap.percent) * (gap.standing === "over" ? 1 : -1)), tail: " vs. forecast", tone: gap.standing }] : gap ? [{ text: "on forecast" }] : []) });
+      ? [{ text: percent(Math.abs(gap.percent) * (gap.standing === "over" ? 1 : -1)), tail: " vs. forecast" + forecastFor, tone: gap.standing }] : gap ? [{ text: "on forecast" + forecastFor }] : []) });
   months.forEach((row) => columns.push({ kind: "ahead", month: row.month, total: row.total_cents, segments: segmentsOf(row, true), subs: [{ text: "forecast", wide: true }] }));
   const monthTop = Math.max(...columns.map((column) => Math.max(isNumber(column.total) ? column.total : 0, isNumber(column.forecast) ? column.forecast : 0)), 100);
   const monthStep = [2500, 5000, 10000, 25000, 50000, 100000, 300000, 500000, 1000000, 2500000, 5000000, 10000000, 25000000, 100000000].find((size) => monthTop / size <= 4.5) || 1000000000;
@@ -1425,11 +1463,17 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   if (columns.some((column) => isNumber(column.forecast))) key("k-line", "What was forecast");
   table(byId("months-table"), [heading("Month"), heading("Spend"), heading("What was forecast"), heading("", "l")],
     columns.map((column) => [monthName(column.month), money(column.total), column.kind === "ahead" ? "" : money(column.forecast),
-      column.kind === "past" ? "spent" : column.kind === "now" ? "on pace · " + money(headline.so_far_cents) + " so far" : "forecast"]));
+      column.kind === "past" ? "spent" + (column.covered ? " · forecast was" + column.covered : "")
+        : column.kind === "now" ? "on pace · " + money(headline.so_far_cents) + " so far" + (forecastPartial ? " · forecast is" + forecastFor : "") : "forecast"]));
   byId("months-note").textContent = isNumber(quarter.total_cents) ? "This quarter so far: " + money(quarter.total_cents) : "";
-  byId("months-foot").textContent = columns.some((column) => column.kind !== "ahead" && isNumber(column.forecast))
+  byId("months-foot").textContent = (columns.some((column) => column.kind !== "ahead" && isNumber(column.forecast))
     ? "The dark marks show what was forecast for a month, the month before."
-    : "Marks for what was forecast appear once a month has a saved forecast, so a new company sees none at first.";
+    : "Marks for what was forecast appear once a month has a saved forecast for all of its spend, so a new company sees none at first.")
+    + (forecastPartial ? " " + thisMonth + "'s forecast is" + forecastFor + " (" + money(forecastNow.total_cents) + "), so it has no mark against the whole month." : "");
+  if (!months.length) {
+    byId("forecast-unready").hidden = false;
+    byId("next-panel").hidden = true;
+  }
 
   const aheadTeams = list(ahead.by_team);
   const swing = Math.max(...aheadTeams.map((row) => isNumber(row.change_cents) ? Math.abs(row.change_cents) : 0), 1);
@@ -1463,8 +1507,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // ---- Savings ----
   const savingsKpis = byId("savings-kpis");
   const made = list(savings.already_made);
-  if (!opportunities.length && !checkIns.length && savingsNeeds.length) {
-    kpi(savingsKpis, "Savings opportunities", NOT_SET_UP, needsWords(savingsNeeds), "unset");
+  if (savingsWaiting) {
+    kpi(savingsKpis, "Savings opportunities", waitingValue, notReady || needsWords(savingsNeeds), "unset");
   } else {
     kpi(savingsKpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
       + " · " + money(savings.yearly_cents) + " a year", "save");
@@ -1592,7 +1636,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const bills = part(checks.bills);
   const billMonths = list(bills.months);
   const billWords = (row) => monthName(row.month) + " bills: " + [row.off > 0 ? count(row.off) + " off" : "", count(row.match) + (row.match === 1 ? " matches" : " match"),
-    row.not_judged > 0 ? count(row.not_judged) + " not judged yet" : ""].filter(Boolean).join(", ");
+    row.not_judged > 0 ? count(row.not_judged) + " not judged yet" : "", row.not_checked > 0 ? count(row.not_checked) + " not checked until setup reaches them" : ""].filter(Boolean).join(", ");
   const summary = ["Data through " + dayName(checks.data_through),
     list(bills.needs).length ? "Bills not set up yet" : billMonths.length ? billWords(billMonths[0]) : "",
     toFix.length ? plural(toFix.length, "thing", "things") + " to fix" : "nothing to fix"].filter(Boolean);
