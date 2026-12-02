@@ -124,6 +124,8 @@ def take(workspace: Path, documents: Path, today: date, exports_only: bool = Fal
     if target.resolve() in (source.resolve(), *source.resolve().parents):
         # Clearing the folder below would delete the documents, and every drop would look broken.
         raise InputError(f"{source} is inside {target}, which this command clears; read the collection into another folder")
+    if target.is_symlink() or (target.exists() and not target.is_dir()):
+        raise InputError(f"{target} should be a plain folder this command can clear, and it's a link or a file; remove it and run `inbox` again")
     if target.exists():
         # Only what an earlier take left: its invoices, its batches and its pending file.
         shutil.rmtree(target)
@@ -227,12 +229,18 @@ def suggest_price(workspace: Path, drop_id: str, vendor: str, seat_type: str, pr
     if not PRICE.fullmatch(price) or Decimal(price) == 0:
         raise InputError(f"{price!r} isn't a seat's monthly price; write it like 30 or 30.00, in dollars, with no $ sign")
     invoice_price = Decimal(price)
-    if invoice_price == plan.price_usd:
-        return f"The invoice's {vendor} {seat_type} price matches settings (${plan.price_usd:,.2f}); nothing to confirm."
     data = update["data"]
     assert isinstance(data, dict)
     listed = data.get("prices")
+    # Whatever was noted for this seat before is replaced, or dropped when the price turns out to match.
     prices = [each for each in listed if (each.get("vendor"), each.get("seat_type")) != (vendor, seat_type)] if isinstance(listed, list) else []
+    if invoice_price == plan.price_usd:
+        if prices:
+            data["prices"] = prices
+        else:
+            data.pop("prices", None)
+        _write_pending(target, pending)
+        return f"The invoice's {vendor} {seat_type} price matches settings (${plan.price_usd:,.2f}); nothing to confirm."
     # Money goes to the database as text: its numbers are floating point.
     prices.append({
         "vendor": vendor,
@@ -343,10 +351,10 @@ def _save_export(workspace: Path, index: dict[str, object], content: bytes, toda
     try:
         path = save_raw(workspace, CLAUDE_SPEND_EXPORT, start, end, content, saved_at=saved_at)
     except (InputError, csv.Error):
-        # save_raw's own message can quote the file, and a dropped file's words go no further than this.
+        # One fixed sentence, whatever was wrong, so nothing of the file's can ride out on the reason.
         raise _Refused(
-            "isn't a claude.ai spend report this tool can read: a column is missing or a spend isn't a number. "
-            "Export it again at claude.ai/analytics"
+            "isn't a claude.ai spend report this tool can read: a column is missing, a spend or a count isn't a "
+            "plain number, or an email, product or model in it isn't a plain name. Export it again at claude.ai/analytics"
         ) from None
     return f"saved for {start} to {end} as {path.relative_to(workspace).as_posix()}"
 

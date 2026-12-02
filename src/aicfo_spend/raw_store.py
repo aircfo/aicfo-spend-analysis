@@ -20,7 +20,7 @@ from pathlib import Path
 from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
 from aicfo_spend.sources.ramp import parse_key_spend, parse_people, parse_provider_totals, parse_vendor_spend
-from aicfo_spend.vendors.anthropic.spend_export import parse_spend_export
+from aicfo_spend.vendors.anthropic.spend_export import check_spend_export
 
 RAMP_API_KEYS = "ramp-api-keys"
 RAMP_PROVIDER_TOTALS = "ramp-provider-totals"
@@ -156,8 +156,12 @@ def _check_content(source: str, content: bytes) -> None:
         else:
             parse_key_spend(document, label)
         return
-    header = next(csv.reader(io.StringIO(text)), [])
-    missing = [column for column in SPEND_EXPORT_REQUIRED_COLUMNS if column not in header]
-    if missing:
-        raise InputError(f"the spend export is missing the columns {missing}; is it the claude.ai spend report?")
-    parse_spend_export(text, label)
+    try:
+        header = next(csv.reader(io.StringIO(text)), [])
+        missing = [column for column in SPEND_EXPORT_REQUIRED_COLUMNS if column not in header]
+        if missing:
+            raise InputError(f"the spend export is missing the columns {missing}; is it the claude.ai spend report?")
+        # Read it every way a later command will, so a file that saves can never break one.
+        check_spend_export(text, label)
+    except csv.Error:
+        raise InputError(f"{label} isn't a CSV file this tool can read; is it the claude.ai spend report?") from None

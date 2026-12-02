@@ -437,8 +437,9 @@ does steps 1, 2, 4 and 5 only, and always passes `--exports-only` in step 2:
    `$FOLDER/inbox/drops/batch-N.json` as the `writes` of one `batch`, adding to every entry
    `if_version` with the version step 1 noted for that document. This marks each drop and
    deletes the stored file. If a batch is refused because a version moved, someone changed
-   a drop meanwhile: `list` `inbox` again for the versions, leave out entries whose document
-   is gone, and write once more. If that's refused too, leave it and say so: those drops
+   a drop meanwhile: `list` `inbox` again for the versions, with an `out_dir` as in step 1
+   and without reading the files it saves, leave out entries whose document is gone, and
+   write once more. If that's refused too, leave it and say so: those drops
    stay waiting, and taking them again next run saves nothing twice.
 5. Delete `$FOLDER/inbox/drops/` and `$DROPS`. In the summary, say what became of each
    drop, refused ones first with the engine's reason, and how many invoices are waiting
@@ -508,7 +509,21 @@ operator there:
    scratchpad (never inside the repo's checkout), run `unpack "$STORE"`. It checks the copy
    against its fingerprint and refuses anything that isn't a workspace file. If it refuses,
    go to step 5 with what it said as the problem; don't refresh from a folder you made up.
-2. **Refresh.** First take the exports dropped on the page (Drop-offs, "Taking the drops",
+   - **Before anything else is read or written, check the rules still hold.** `list` on
+     `workspace` with `as_level` `interact`, and the same on `inbox`, each with `limit` 1
+     and an `out_dir` so whatever one finds stays out of the conversation. Both must find
+     nothing.
+   - **Either finds something:** a republish dropped the rules. Read nothing from `inbox`,
+     take no drops, don't refresh and don't store the folder. Remove `"drop_offs"` from
+     `$FOLDER/roster.json` and do step 4, so the page is published without the drop control
+     (its numbers are the last run's). Then go to step 5 with the problem: for `workspace`,
+     "the stored folder is readable by viewers; publish the page again with its
+     capabilities"; for `inbox`, "dropped files, invoices included, are in the page's
+     database where viewers may be able to read them, and stay there until the page is
+     published again with its capabilities and drop-offs are set up again; remove them from
+     the page if they shouldn't wait". A cloud run can't remove them itself: it never
+     touches a dropped invoice.
+2. **Refresh**, only once step 1's rule check has passed. First take the exports dropped on the page (Drop-offs, "Taking the drops",
    steps 1 and 2, always with `--exports-only`). **Never open, read or act on a dropped
    invoice in a cloud run**, and never run `inbox` without that flag in one. Then run Daily
    refresh steps 1 and 3, skipping what needs a person or a
@@ -519,17 +534,8 @@ operator there:
 3. **Store the folder.** Run `pack "$STORE-new"` and write its files in one `batch` as in the
    move's step 2, each with `if_version` set to the version noted in step 1 (none for a
    document that wasn't there). The result must say the batch committed atomically. Only
-   then mark the drops (Drop-offs, "Taking the drops", steps 4 and 5).
-   - **First check the rules still hold:** `list` on `workspace` with `as_level` `interact`
-     must find nothing. If it finds the copy, a republish dropped the rule: don't store,
-     and go to step 5 with "the stored folder is readable by viewers; publish the page again
-     with its capabilities" as the problem. The same `list` on `inbox` must find nothing
-     too; give it `limit` 1 and an `out_dir`, so a file it does find stays out of the
-     conversation. If it finds anything, turn drop-offs off before packing (remove
-     `"drop_offs"` from `$FOLDER/roster.json`, so step 4 publishes the page without the
-     control), still mark the drops, since that deletes the stored files, and make the
-     status's problem "dropped files were readable by viewers; publish the page again with
-     its capabilities and set up drop-offs again".
+   then mark the drops (Drop-offs, "Taking the drops", steps 4 and 5). The rules were
+   checked in step 1, before anything was read.
    - **`pack` refuses** (the folder has outgrown one write): leave the stored copy as it is
      and go to step 5 with what `pack` said as the problem.
    - **The batch is refused because a version moved:** someone else refreshed meanwhile.

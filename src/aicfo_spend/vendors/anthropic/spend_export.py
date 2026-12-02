@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 from aicfo_spend.errors import InputError
@@ -26,13 +27,7 @@ def parse_spend_export(text: str, label: str) -> list[ExtraUsage]:
     """Net spend per person and model, as v0.3.0 counts it. Rows that spent nothing are left out."""
     usage: list[ExtraUsage] = []
     for line_number, record in enumerate(csv.DictReader(io.StringIO(text)), start=2):
-        raw_amount = (record.get("total_net_spend_usd") or "").strip() or "0"
-        try:
-            amount = Decimal(raw_amount)
-        except InvalidOperation:
-            amount = Decimal("NaN")
-        if not amount.is_finite():
-            raise InputError(f"{label} line {line_number} has a spend that isn't a number: {raw_amount!r}")
+        amount = _spend(record, f"{label} line {line_number}")
         if amount == 0:
             continue
         usage.append(
@@ -92,20 +87,66 @@ def parse_export_usage(text: str, label: str) -> tuple[list[ExportUsage], bool]:
     return rows, has_usage
 
 
-def _count(record: dict[str, str], column: str, where: str) -> int:
-    raw = (record.get(column) or "").strip() or "0"
+# No company's month comes near these, and a number past them can stall or break the arithmetic
+# that follows: turning 1e999999999 into a whole number never finishes.
+MOST_SPEND_DIGITS = 9
+MOST_COUNT_DIGITS = 15
+FINEST_SPEND_DIGITS = -12
+
+# What the export's text columns hold in practice: an email address, and a short product or
+# model name such as "Claude Code" or "claude-opus-4-1". Reports print these, and an agent
+# reads the reports, so a sentence in one of them is refused where the file comes in.
+EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63}){1,8}$")
+NAME = re.compile(r"^[A-Za-z0-9._:/()-]{1,40}( [A-Za-z0-9._:/()-]{1,40}){0,2}$")
+MOST_NAME_CHARACTERS = 40
+NAME_COLUMNS = ("product", "model")
+
+
+def check_spend_export(text: str, label: str) -> None:
+    """Refuse an export that a later command couldn't read, or whose text columns hold more than names.
+
+    Run where a file comes in, so one that saves can never break a report, and so nothing but
+    an email address or a short name reaches what the reports print. Its messages name the
+    line and the column and never quote the file.
+    """
+    parse_spend_export(text, label)
+    parse_export_usage(text, label)
+    for line_number, record in enumerate(csv.DictReader(io.StringIO(text)), start=2):
+        where = f"{label} line {line_number}"
+        email = (record.get("user_email") or "").strip()
+        if email and not EMAIL.fullmatch(email):
+            raise InputError(f"{where} has a user_email that isn't a plain email address")
+        for column in NAME_COLUMNS:
+            name = (record.get(column) or "").strip()
+            if name and (len(name) > MOST_NAME_CHARACTERS or not NAME.fullmatch(name)):
+                raise InputError(
+                    f"{where} has a {column} that isn't a short plain name: at most {MOST_NAME_CHARACTERS} characters and "
+                    "three words of letters, digits and . _ - : / ( )"
+                )
+
+
+def _number(record: dict[str, str], column: str) -> Decimal | None:
+    """A column's value as a number, zero when blank; None for anything that isn't a finite number."""
+    raw = record.get(column)
+    text = raw.strip() if isinstance(raw, str) else ""
     try:
-        return int(Decimal(raw))
-    except InvalidOperation:
-        raise InputError(f"{where} has a {column} that isn't a number: {raw!r}") from None
+        number = Decimal(text or "0")
+    except (ArithmeticError, ValueError):
+        return None
+    return number if number.is_finite() else None
+
+
+def _count(record: dict[str, str], column: str, where: str) -> int:
+    number = _number(record, column)
+    if number is None or number < 0 or number.adjusted() >= MOST_COUNT_DIGITS:
+        raise InputError(f"{where} has a {column} that isn't a count: a whole number, 0 or more, with at most {MOST_COUNT_DIGITS} digits")
+    return int(number)
 
 
 def _spend(record: dict[str, str], where: str) -> Decimal:
-    raw = (record.get("total_net_spend_usd") or "").strip() or "0"
-    try:
-        amount = Decimal(raw)
-    except InvalidOperation:
-        amount = Decimal("NaN")
-    if not amount.is_finite():
-        raise InputError(f"{where} has a spend that isn't a number: {raw!r}")
+    amount = _number(record, "total_net_spend_usd")
+    if amount is None:
+        raise InputError(f"{where} has a spend that isn't a number")
+    if amount != 0 and not FINEST_SPEND_DIGITS <= amount.adjusted() < MOST_SPEND_DIGITS:
+        raise InputError(f"{where} has a spend that isn't a number of dollars a company could spend in a month")
     return amount

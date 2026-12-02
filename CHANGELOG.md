@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## Unreleased
 
+### Changed
+
+- A claude.ai spend export is checked more strictly when it's saved, by `save` or from a drop: every email must be a plain address, every product and model a short plain name, and every spend and count a finite number of believable size. A file with a sentence in a name, or with a number like `Infinity` or `1e999999999` that would break or stall `report`, `pace` or `dashboard`, is refused in plain words that never quote the file.
+
 ### Added
 
 - Drop-offs. Someone who can edit the dashboard page drops the claude.ai spend export (CSV) or a vendor's invoice or receipt (PDF, up to 3 MB) on its Overview tab, and a refresh takes it. A cloud refresh saves a dropped export, so it no longer needs a computer for that, but never opens an invoice: `inbox --exports-only` leaves invoices untouched in the database until a refresh a person started reads them, because a run nobody watches shouldn't read a document from outside the company. The page keeps each file in its database's `inbox` collection, which only the owner and people given edit access can read, and shows them what became of it: waiting, saved, read, or not used and why. `inbox` rebuilds the files from the documents, checking every one as untrusted, saves an export for the days in its name and leaves an invoice for the skill to read into `bills.csv`; the file is deleted from the database once taken. `inbox-price` notes a seat price an invoice shows, which the page shows until a person confirms it; an invoice never changes settings by itself. `inbox-refuse` marks an invoice the refresh couldn't use. The control stays off until the skill has set and proven the collection's access rule and built the page with `"drop_offs": true` in `roster.json`.
