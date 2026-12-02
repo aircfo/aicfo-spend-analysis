@@ -99,7 +99,7 @@ class PeopleRowsTest(unittest.TestCase):
         ramp = {"pat.lee@example.com": ("Pat Lee", "Customer Success, Support & Field Operations (EMEA)")}
 
         rows, summary = roster.people_rows(
-            {"rows": [person("zoë.o'neil@example.com", "x"), person("jose.nunez@example.com", "Customer Success, Support & Field Operations (EMEA)", name="José Núñez-O'Dell Jr.")]},
+            {"rows": [person("zoë.o'dowd@example.com", "x"), person("jose.nunez@example.com", "Customer Success, Support & Field Operations (EMEA)", name="José Núñez-O'Dell Jr.")]},
             PRICED, ramp,
         )
 

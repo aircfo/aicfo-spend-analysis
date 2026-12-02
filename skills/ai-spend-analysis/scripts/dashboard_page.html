@@ -1694,9 +1694,16 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       rosterMessage("The roster opens when this page is viewed in Claude while signed in.");
       return;
     }
+    // The roster names people, and a refresh reads its rows, so only people who can edit the
+    // page may read or change it: the database refuses everyone else, and so does this.
     const viewer = await claude.use("user").catch(() => null);
-    canWrite = viewer ? await viewer.can("data.write").catch(() => null) : null;
-    if (canWrite === false) text(byId("roster-note"), "You can see seats here but not change them. Ask whoever shared this page for edit access.");
+    canWrite = viewer ? await viewer.canEdit().catch(() => false) : false;
+    if (canWrite !== true) {
+      renderSummary();
+      text(byId("roster-note"), "For people who can edit this page");
+      rosterMessage("The roster is kept for people who can edit this page. The counts above are from the last refresh.");
+      return;
+    }
     listen();
   }
   startSeats();

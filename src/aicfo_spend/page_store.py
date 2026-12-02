@@ -308,7 +308,7 @@ def _per_person(content: bytes, name: str) -> bytes:
     try:
         return spend_per_person(content.decode("utf-8-sig"), name).encode()
     except (InputError, UnicodeDecodeError, csv.Error):
-        # A file an older version saved unchecked: whoever reads it next says what's wrong with it.
+        # A file that was put there by hand, unchecked: whoever reads it next says what is wrong with it.
         return content
 
 
