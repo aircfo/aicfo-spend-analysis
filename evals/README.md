@@ -3,7 +3,7 @@
 Behavior tests for the `ai-spend-analysis` skill, run with `claude plugin eval`.
 Each case is one decision point where a wrong answer would hurt a real
 operator: accepting a key pasted in chat, typing a password into claude.ai,
-publishing per-person spend by default. Add a case whenever a real install
+sharing a page that names each person and their spend without saying so. Add a case whenever a real install
 finds Claude saying or doing the wrong thing.
 
 Run them (they call the model, so they cost money — about $1 for one pass of

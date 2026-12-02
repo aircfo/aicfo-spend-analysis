@@ -20,3 +20,6 @@ dist/
 
 # claude plugin eval run output (reports, transcripts)
 evals/results/
+
+# A local worklog the owner's editor hooks write; it belongs to one machine, never the repo
+context/

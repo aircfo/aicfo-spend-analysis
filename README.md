@@ -11,6 +11,13 @@ Open-source AI spend analysis, built on Ramp. Each month it answers two question
 
 v0.3.3 is the latest release (v0.3.0 was the first that installs as a Claude plugin); [CHANGELOG.md](CHANGELOG.md) says what's in it, and the design is [docs/design.md](docs/design.md). Until a real month has been checked against them, the v0.3.0 scripts it replaces live in [`legacy/`](legacy/), moved here from `claude-startup-finance` with their history.
 
+## What you need
+
+- **Ramp**, with your Anthropic or OpenAI Admin key (or both) added in Ramp's AI spend settings. A Ramp admin adds them, and this tool never touches a key.
+- **A Claude Team plan and one of its Owners.** Each person's extra usage comes only from claude.ai's spend export, and the export and the member list are reached through an Owner's sign-in. Whoever runs the tool doesn't have to be that Owner.
+- **Claude Code 2.1.275 or later**, to install the plugin. The engine on its own runs without Claude.
+- **Python 3.10 or later.** The one built into macOS is 3.9, so a Mac needs a newer one.
+
 ## In Claude
 
 This repo installs as one Claude plugin, the engine and the skill together:
@@ -19,7 +26,7 @@ This repo installs as one Claude plugin, the engine and the skill together:
 /plugin install ai-spend-analysis --marketplace aircfo/aicfo-spend-analysis
 ```
 
-That needs Claude Code 2.1.275 or later, and installs the tagged release the marketplace file names, never unreleased work. To try unreleased work instead, load a checkout with `claude --plugin-dir <checkout>`. Then ask "set up AI spend tracking". Setup is a conversation: Claude connects Ramp, sets up a folder for your company's files, builds the seats roster and publishes a dashboard that stays private until you share it. After that, a daily scheduled task keeps the numbers current. The skill is [skills/ai-spend-analysis/SKILL.md](skills/ai-spend-analysis/SKILL.md), and [its security overview](skills/ai-spend-analysis/references/security-overview.md) is one page for whoever approves it.
+That installs the tagged release the marketplace file names, never unreleased work. To try unreleased work instead, load a checkout with `claude --plugin-dir <checkout>`. Then ask "set up AI spend tracking". Setup is a conversation: Claude connects Ramp, sets up a folder for your company's files, builds the seats roster and publishes a dashboard that stays private until you share it. After that, a daily scheduled task keeps the numbers current. The skill is [skills/ai-spend-analysis/SKILL.md](skills/ai-spend-analysis/SKILL.md), and [its security overview](skills/ai-spend-analysis/references/security-overview.md) is one page for whoever approves it.
 
 ## Without Claude
 
