@@ -1595,7 +1595,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     if (stopListening) stopListening();
     rosterBody.replaceChildren(make("p", "empty", "Loading the roster…"));
     stopListening = store.collection("seats").onSnapshot((snapshot) => {
-      people = snapshot.docs.filter((doc) => doc.exists).map((doc) => ({ id: doc.id, ...doc.data() }));
+      people = snapshot.docs.filter((doc) => doc.exists).map((doc) => ({ ...doc.data(), id: doc.id }));
       renderRoster();
     }, () => {
       stopListening = null;
@@ -1717,7 +1717,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       const vendor = plain(price.vendor, 40);
       const seat = plain(price.seat_type, 40);
       if (!invoice || !settings || !vendor || !seat) return null;
-      return (VENDOR_NAMES[vendor] || vendor) + " " + seat + " seat: this invoice shows " + invoice + " a month and the dashboard uses "
+      return (Object.hasOwn(VENDOR_NAMES, vendor) ? VENDOR_NAMES[vendor] : vendor) + " " + seat + " seat: this invoice shows " + invoice + " a month and the dashboard uses "
         + settings + ". Ask Claude to “confirm the seat price” if the invoice is right.";
     }).filter(Boolean);
   }
@@ -1738,7 +1738,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
       remove.addEventListener("click", () => removeDrop(drop, remove));
       row.appendChild(remove);
       const [words, cls] = stateOf(drop);
-      row.appendChild(make("span", "drop-state" + (cls ? " " + cls : ""), (KINDS[drop.kind] || "File") + " · " + words));
+      row.appendChild(make("span", "drop-state" + (cls ? " " + cls : ""), (Object.hasOwn(KINDS, drop.kind) ? KINDS[drop.kind] : "File") + " · " + words));
       priceLines(drop).forEach((line) => row.appendChild(make("span", "drop-price", line)));
       list.appendChild(row);
     });
@@ -1751,7 +1751,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     message("Loading the files…");
     // Only the records: a part holds a slice of a file, and nothing here needs to read one back.
     stopListening = store.collection(DROP_COLLECTION).where("type", "==", "drop").onSnapshot((snapshot) => {
-      drops = snapshot.docs.filter((doc) => doc.exists).map((doc) => ({ id: doc.id, ...doc.data() }))
+      drops = snapshot.docs.filter((doc) => doc.exists).map((doc) => ({ ...doc.data(), id: doc.id }))
         .sort((a, b) => plain(b.dropped_on).localeCompare(plain(a.dropped_on)) || a.id.localeCompare(b.id));
       render();
     }, () => {
@@ -1809,6 +1809,7 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   async function storeFile(file) {
     const [kind, problem] = problemWith(file);
     if (problem) return file.name + " " + problem;
+    if (file.name.length > 200) return "That file's name is too long to store. Shorten it, keeping the dates if it's the spend export, and drop it again.";
     if (!window.crypto || !window.crypto.subtle) return "This browser can't fingerprint a file, so " + file.name + " wasn't stored. Try another browser.";
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (kind === "invoice" && String.fromCharCode.apply(null, bytes.subarray(0, 5)) !== "%PDF-") {
@@ -1819,6 +1820,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     const id = "drop-" + hex(window.crypto.getRandomValues(new Uint8Array(8)));
     const droppedOn = new Date().toISOString().slice(0, 10);
     const count = Math.ceil(text.length / DROP_PART_CHARACTERS);
+    // Who dropped it is a courtesy; a page that can't say must still store the file.
+    const by = viewer && typeof viewer.id === "function" ? await Promise.resolve().then(() => viewer.id()).catch(() => null) : null;
     let written = 0;
     try {
       for (let number = 1; number <= count; number += 1) {
@@ -1828,8 +1831,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
         written = number;
       }
       await store.doc(DROP_COLLECTION + "/" + id).set({
-        type: "drop", format: DROP_FORMAT, kind, name: file.name.slice(0, 200), size: bytes.length, sha256, parts: count,
-        dropped_on: droppedOn, by: viewer ? await viewer.id() : null, state: "waiting",
+        type: "drop", format: DROP_FORMAT, kind, name: file.name, size: bytes.length, sha256, parts: count,
+        dropped_on: droppedOn, by, state: "waiting",
       });
     } catch (error) {
       // Take back what was stored, so half a file doesn't sit in the database.
@@ -1842,7 +1845,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
   }
 
   async function storeFiles(files) {
-    if (busy || !files.length) return;
+    if (!files.length) return;
+    if (busy) { say("Wait for the current file to finish, then add the next one.", true); return; }
     busy = true;
     choose.disabled = true;
     let stored = 0;
@@ -1859,6 +1863,8 @@ footer ul { margin: 8px 0 0; padding-left: 18px; }
     input.value = "";
   }
 
+  // A file dropped beside the box must not make the browser open it in place of the page.
+  ["dragover", "drop"].forEach((kind) => document.addEventListener(kind, (event) => event.preventDefault()));
   choose.addEventListener("click", () => input.click());
   input.addEventListener("change", () => storeFiles([...input.files]));
   zone.addEventListener("dragover", (event) => { event.preventDefault(); zone.classList.add("over"); });
