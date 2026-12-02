@@ -169,6 +169,7 @@ def test_lists_other_ai_vendors_and_checks_two_months_of_bills(dashboard: dict[s
 def test_names_only_made_up_people(dashboard_path: Path) -> None:
     workspace = dashboard_path.parents[2]
     text = dashboard_path.read_text(encoding="utf-8") + (workspace / PEOPLE_FILE_NAME).read_text(encoding="utf-8")
+    text += "".join(path.read_text(encoding="utf-8") for path in sorted((workspace / "raw").rglob("*")) if path.is_file())
 
     addresses = set(EMAIL.findall(text))
     assert len(addresses) > 40
@@ -189,3 +190,14 @@ def test_says_plainly_when_the_folder_is_already_in_use(dashboard_path: Path, ca
     assert main([str(dashboard_path.parents[2])]) == 1
 
     assert "already in use" in capsys.readouterr().out
+
+
+def test_refuses_a_folder_that_already_holds_anything(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    left_behind = tmp_path / "raw" / "2026-11" / "someone-elses-download.csv"
+    left_behind.parent.mkdir(parents=True)
+    left_behind.write_text("email\n", encoding="utf-8")
+
+    assert main([str(tmp_path)]) == 1
+
+    assert "already in use" in capsys.readouterr().out
+    assert [path.name for path in tmp_path.rglob("*") if path.is_file()] == ["someone-elses-download.csv"]
