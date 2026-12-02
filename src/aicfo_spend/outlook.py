@@ -21,7 +21,7 @@ from aicfo_spend.errors import UserError
 from aicfo_spend.forecast import Forecast
 from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend, tools_pace
-from aicfo_spend.pace import PLAN_FILE_NAME, read_plan
+from aicfo_spend.pace import saved_forecast
 from aicfo_spend.report import ZERO, MonthSpend
 from aicfo_spend.settings import Settings
 from aicfo_spend.setup_state import forecast_stages_done
@@ -115,11 +115,11 @@ def forecast_accuracy(workspace: Path, settings: Settings, month: Month, build: 
     earlier = month
     for _ in range(ACCURACY_MONTHS):
         earlier = earlier.previous_month()
-        path = workspace / "out" / earlier.label / PLAN_FILE_NAME
-        if not path.exists():
-            continue
         try:
-            plan, spend = read_plan(path), build(earlier)
+            plan = saved_forecast(workspace, earlier)
+            if plan is None:
+                continue
+            spend = build(earlier)
         except UserError:
             continue
         whole = spend.coverage and all(end == earlier.last_day for _, end in spend.coverage.values())

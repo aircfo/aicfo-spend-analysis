@@ -294,3 +294,14 @@ def test_the_text_commands_say_forecast_and_count_company_wide_tools(dashboard_p
     assert "Company-wide tools: $730.80" in forecast and "Forecast with them: $" in forecast
     assert "the forecast saved on 2026-10-01" in check
     assert "plan" not in (pace + forecast + check).lower()
+
+
+def test_report_and_recommend_never_say_plan(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    workspace = str(build_acme_demo(tmp_path / "acme").parents[2])
+
+    assert engine(["report", workspace, "2026-10"]) == 0
+    assert engine(["recommend", workspace, "2026-10"]) == 0
+
+    printed = capsys.readouterr().out
+    assert "All AI spend, the teams above and company-wide tools: $" in printed
+    assert "plan" not in printed.lower()

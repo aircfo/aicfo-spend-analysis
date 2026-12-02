@@ -777,8 +777,8 @@ DONE_TITLES = {UPGRADE: "Upgrade", DOWNGRADE: "Downgrade", RECLAIM: "Reclaim", B
 
 
 def _who(context: Context, person: str) -> str:
-    """The person's name as a sentence may show it: their name, else their address, else plain words."""
-    return short_name(context.people_names.get(person, ""), short_name(person, "this person"))
+    """The person's name as a sentence may show it, else plain words. An address never passes as a name."""
+    return short_name(context.people_names.get(person, ""), "this person")
 
 
 def savings_extras(context: Context, open_items: list[Recommendation], history: Callable[[str], list[Json]], results: list[Outcome]) -> Json:
@@ -837,6 +837,8 @@ def savings_extras(context: Context, open_items: list[Recommendation], history: 
              "saved_cents": cents(result.saved_usd), "months": result.months,
              "estimated": result.recommendation.action == BUNDLES, "holding": not result.problem or result.recommendation.action == BUNDLES}
             for result in results
+            # The team view keeps only what names no one, as it does for open savings.
+            if context.show_people or not result.recommendation.person
         ],
         "renewals": [
             {"vendor": vendor, "label": vendor_label(vendor), "date": day.isoformat(),

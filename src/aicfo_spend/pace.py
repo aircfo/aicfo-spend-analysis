@@ -408,6 +408,12 @@ def _over_pace(pace: Pace, thresholds: AlertThresholds) -> list[str]:
     ]
 
 
+def saved_forecast(workspace: Path, month: Month) -> Plan | None:
+    """The forecast saved for a month, or None when none was. It only reads: nothing is saved or made again."""
+    path = workspace / "out" / month.label / PLAN_FILE_NAME
+    return read_plan(path) if path.exists() else None
+
+
 def read_plan(path: Path) -> Plan:
     problem = (
         f"{path} isn't a saved forecast the tool wrote. Removing it lets the next check save a new one, "

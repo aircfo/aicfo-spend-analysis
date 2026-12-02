@@ -151,6 +151,7 @@ LADDER: dict[str, tuple[Step, ...]] = {
     "tools named but never downloaded": (*EVERY_STAGE, name_tools),
     "tools": (*EVERY_STAGE, save_tools),
     "everything with a forecast": (*EVERY_STAGE, save_tools, save_the_forecast),
+    "a stage finished after the forecast": (save_ramp, save_the_forecast, save_export, price_seats, fill_roster),
     "tools added after the forecast": (*EVERY_STAGE, save_the_forecast, save_tools),
     "ramp only with tools and a forecast": (save_ramp, save_tools, save_the_forecast),
 }
@@ -328,6 +329,23 @@ def test_unassigned_seats_are_a_saving_once_the_roster_says_who_holds_what(tmp_p
     dropped = named(rows(savings, "opportunities"), "kind", "drop unassigned seats")
     assert (dropped["title"], dropped["monthly_cents"], dropped["who"]) == ("Drop 1 unassigned seat", 2500, "claude.ai admin")
     assert number(savings, "monthly_cents") >= 2500
+
+
+@pytest.mark.parametrize("view", ["person", "team"])
+def test_finishing_a_setup_stage_after_the_forecast_was_saved_doesnt_read_as_overspending(tmp_path: Path, view: str) -> None:
+    before = built(tmp_path / "before", save_ramp, save_the_forecast, view=view)
+    dashboard = built(tmp_path / "after", save_ramp, save_the_forecast, save_export, price_seats, fill_roster, view=view)
+    headline = part(dashboard, "headline")
+
+    assert number(headline, "on_pace_for_cents") > number(before, "headline", "on_pace_for_cents") + 10000
+    # The forecast was made again with seats and extra usage in it, so each is measured against its own
+    # forecast and the only gaps left are the month's real drift, a few dollars.
+    for row in [*rows(headline, "by_type"), *rows(dashboard, "teams", "rows")]:
+        assert row["forecast_cents"] is not None and abs(number(row, "vs_forecast_cents")) < 2000
+    assert abs(number(headline, "vs_forecast", "cents")) < 2000
+    assert not [action for action in rows(dashboard, "actions", "items") if action["rule"] == "team-over-forecast"]
+    assert not [alert for alert in rows(dashboard, "alerts") if str(alert).startswith("Over pace")]
+    assert part(headline, "verdict", "drivers", "team") is None
 
 
 # ---- The headline and company-wide tools ----
@@ -764,3 +782,20 @@ def test_things_to_fix_are_counted_in_fixed_words(tmp_path: Path) -> None:
     )
     assert to_fix["bills-off"]["count"] == 1
     assert part(checks, "days_behind") == 6
+
+
+def test_the_team_view_lists_only_the_savings_already_made_that_name_no_one(tmp_path: Path) -> None:
+    def a_seat_taken_back(folder: Path) -> None:
+        (folder / "recommendations.csv").write_text(
+            "id,made_on,basis,vendor,person,action,from_seat,to_seat,monthly_usd,baseline_usd,why,status,decided_on,note,"
+            "seats_bought_then\n"
+            "R1,2026-09-02,2026-08,anthropic,pat.lee@example.com,reclaim,standard,,25.00,,unused,done,2026-09-03,taken back,4\n",
+            encoding="utf-8",
+        )
+
+    shown = rows(built(tmp_path / "a", *EVERY_STAGE, a_seat_taken_back), "savings", "already_made")
+    hidden = built(tmp_path / "b", *EVERY_STAGE, a_seat_taken_back, view="team")
+
+    assert [(row["kind"], row["person"], row["since"]) for row in shown] == [("reclaim", "pat.lee@example.com", "2026-09")]
+    assert part(hidden, "savings", "already_made") == []
+    assert "pat.lee" not in json.dumps({name: hidden[name] for name in (*NEW_SECTIONS, "savings")})
