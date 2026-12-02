@@ -14,7 +14,9 @@ it is saved and the vendor was paid nothing in it. From then on, for the rest of
 a month with nothing paid to the vendor is on pace for a twelfth of the charge, and so is a
 forecast, so one yearly bill isn't expected again every month. One month can't show this:
 until the month after a first charge has ended, the charge is expected again in full. What
-was paid is always shown as paid, and a month that has ended counts only that.
+was paid is always shown as paid, and a month that has ended counts only that: the twelfth
+its forecast held is dropped with it, so the month isn't called under forecast for a bill
+that was never due in it.
 """
 
 from __future__ import annotations
@@ -67,7 +69,9 @@ class ToolPace:
     on_pace: Decimal
     # What the month's saved forecast expected the vendor to cost; None when it had none for it.
     forecast: Decimal | None = None
-    # The yearly charge `on_pace` is a twelfth of; None when it isn't one.
+    # The yearly charge in force with nothing paid toward it this month, else None. While the
+    # month runs, `on_pace` is a twelfth of it; once the month has ended nothing is counted
+    # for it, in `on_pace` or in `forecast`.
     yearly_charge: Decimal | None = None
 
 
@@ -112,14 +116,21 @@ def tools_pace(
     # A month that has ended is on pace for what it was paid, nothing more.
     ended = closed or (saved is not None and saved.end == month.last_day)
     last_month = None if ended else _whole_month(workspace, month.previous_month(), settings)
-    yearly = {} if ended else yearly_charges(workspace, month, settings)
+    yearly = yearly_charges(workspace, month, settings)
     tools: list[ToolPace] = []
     for name in settings.other_ai_vendors:
         on_pace = max(so_far[name], (last_month or {}).get(name, ZERO))
+        expected = (forecast or {}).get(name)
         spread = yearly.get(name) if not on_pace else None
-        if spread is not None:
+        if spread is not None and not ended:
             on_pace = monthly_share(spread)
-        tools.append(ToolPace(name, so_far[name], on_pace, (forecast or {}).get(name), spread))
+        elif spread is not None and expected == monthly_share(spread):
+            # The month is over and no bill was due in it: the twelfth its forecast held goes
+            # too, so a yearly charge doesn't read as a month under forecast eleven times a year.
+            expected = ZERO
+        elif spread is not None:
+            spread = None
+        tools.append(ToolPace(name, so_far[name], on_pace, expected, spread))
     return ToolsPace(sorted(tools, key=lambda tool: (-tool.on_pace, tool.vendor)), saved.end if saved else None)
 
 

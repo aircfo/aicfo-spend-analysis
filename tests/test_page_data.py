@@ -1547,11 +1547,44 @@ def test_one_month_cant_show_a_charge_is_yearly_so_a_first_charge_is_expected_ag
     assert tools_forecast(folder, load_settings(folder), THROUGH) == {"Cursor": Decimal("4800.00")}
 
 
-def test_a_month_that_has_ended_counts_what_a_yearly_tool_was_paid_and_no_twelfth(tmp_path: Path) -> None:
-    folder = started(tmp_path, save_ramp, october_to_its_end, a_yearly_cursor_bill)
+def test_the_month_after_a_first_yearly_charge_ends_at_what_was_paid_against_the_forecast_it_was_given(tmp_path: Path) -> None:
+    def charged_in_september(folder: Path) -> None:
+        write_settings(folder, other_ai_vendors=["Cursor"])
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "4800")),
+                 saved_at=SAVED_AT)
+
+    def nothing_in_october(folder: Path) -> None:
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, OCTOBER.last_day, ramp_vendor_spend_answer(("Cursor", "0")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, charged_in_september, save_the_forecast, october_to_its_end, nothing_in_october)
     vendor = rows(build(folder, OCTOBER, NOVEMBER_5), "teams", "company_wide_tools", "vendors")[0]
 
-    assert (vendor["so_far_cents"], vendor["on_pace_for_cents"], vendor["yearly_charge_cents"]) == (0, 0, None)
+    # October's forecast was made before anything could show the charge was yearly, so it held
+    # all $4,800 and the month really did end that far under it.
+    assert (vendor["so_far_cents"], vendor["on_pace_for_cents"], vendor["forecast_cents"], vendor["yearly_charge_cents"]) == (
+        0, 0, 480000, None)
+
+
+def test_a_month_that_ended_with_no_yearly_bill_due_counts_nothing_for_it_and_isnt_under_forecast(tmp_path: Path) -> None:
+    def november_to_its_end(folder: Path) -> None:
+        save_keys(folder, NOVEMBER, NOVEMBER.last_day, ramp_key("backend", 36000, "sam.cho@example.com"), saved_at=LATER)
+        save_raw(folder, RAMP_VENDOR_SPEND, NOVEMBER.first_day, NOVEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "0")),
+                 saved_at=LATER + timedelta(hours=1))
+
+    folder = started(tmp_path, save_ramp, october_to_its_end, a_yearly_cursor_bill, november_so_far)
+    running = build(folder, NOVEMBER, NOVEMBER_5)
+    november_to_its_end(folder)
+    ended = build(folder, NOVEMBER, date(2026, 12, 5))
+    tools = named(rows(ended, "headline", "by_type"), "type", "company-wide tools")
+
+    assert number(running, "headline", "forecast", "total_cents") == 36000 + 40000
+    assert rows(ended, "teams", "company_wide_tools", "vendors") == [
+        {"vendor": "Cursor", "so_far_cents": 0, "on_pace_for_cents": 0, "forecast_cents": 0, "yearly_charge_cents": 480000},
+    ]
+    assert (tools["so_far_cents"], tools["on_pace_for_cents"], tools["forecast_cents"], tools["standing"]) == (0, 0, 0, "on")
+    assert verdict(ended)[0] == "November ended at $360, on the $360 forecast made Oct 31."
+    december = rows(build(folder, Month(2026, 12), date(2026, 12, 5)), "forecast_ahead", "accuracy")
+    assert [(row["month"], row["forecast_cents"], row["actual_cents"]) for row in december] == [("2026-11", 36000, 36000)]
 
 
 def test_a_yearly_tool_paid_again_this_month_is_on_pace_for_what_was_paid(tmp_path: Path) -> None:
