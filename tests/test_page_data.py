@@ -706,7 +706,7 @@ def test_a_name_that_reads_as_an_instruction_never_reaches_a_sentence(tmp_path: 
 
 def test_a_sentence_takes_only_a_short_plain_name() -> None:
     assert short_name("prod-support-bot", "this API key") == "prod-support-bot"
-    assert short_name("Amara O'Neil-Smith", "this person") == "Amara O'Neil-Smith"
+    assert short_name("Amara O'Dell-Smith", "this person") == "Amara O'Dell-Smith"
     assert short_name("R&D / Platform", "this team") == "R&D / Platform"
     assert short_name("one two three four five", "this team") == "this team"
     assert short_name("x" * 41, "this team") == "this team"

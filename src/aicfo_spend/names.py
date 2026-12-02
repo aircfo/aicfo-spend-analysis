@@ -14,7 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from aicfo_spend.months import Month
 
 MOST_NAME_CHARACTERS = 40
-# Up to four words of letters, digits and a few marks: enough for "Amara O'Neil-Smith" or
+# Up to four words of letters, digits and a few marks: enough for "Amara O'Dell-Smith" or
 # "prod-support-bot", and nothing that reads as a sentence, markup or a web address.
 SHORT_NAME = re.compile(r"^[A-Za-z0-9._'&/-]{1,40}( [A-Za-z0-9._'&/-]{1,40}){0,3}$")
 
