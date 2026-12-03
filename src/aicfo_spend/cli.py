@@ -175,7 +175,7 @@ def _parser() -> argparse.ArgumentParser:
     decide.add_argument("--on", help="the day it was done or declined (defaults to today)")
     decide.add_argument("--note", default="", help="what was done, in a few words")
 
-    pack = commands.add_parser("pack", help="write the workspace as one file to publish with the dashboard page, and an index for its database")
+    pack = commands.add_parser("pack", help="write the workspace as one file to publish, and an index for the dashboard page's database")
     pack.add_argument("folder", help="the workspace folder")
     pack.add_argument("out", help="where to write the index and the file")
 
@@ -183,7 +183,7 @@ def _parser() -> argparse.ArgumentParser:
     unpack.add_argument("documents", help="the folder the index was read into from the database")
     unpack.add_argument("folder", help="a new or empty folder to rebuild the workspace in")
     # Optional here so that leaving it out gets a sentence saying what to fetch, not a usage line.
-    unpack.add_argument("--file", help="where the file the index names was saved when it was fetched from the page")
+    unpack.add_argument("--file", help="where the file the index names was saved when it was fetched")
 
     take = commands.add_parser("inbox", help="take the files dropped on the dashboard page into the workspace")
     take.add_argument("folder", help="the workspace folder")
@@ -440,7 +440,7 @@ def _run_pack(args: argparse.Namespace) -> int:
     packed = page_store.pack(Path(args.folder), Path(args.out), date.today())
     print(f"Packed {packed.files} files, {packed.characters} characters.")
     print(f"Index: {packed.index}")
-    # The file's name is printed once, on the "File:" line: whoever knows it can fetch the copy from the page.
+    # The file's name is printed once, on the "File:" line, to keep it out of every other log line.
     print(f"Files folder: {packed.file.parent.parent}")
     print(f"File: {packed.published_path}")
     print(f"File sha256: {packed.file_sha256}")

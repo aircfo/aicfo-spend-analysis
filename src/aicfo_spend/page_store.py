@@ -1,14 +1,15 @@
 """Carry a workspace to and from the dashboard page, so no computer has to hold it.
 
-`pack` writes the workspace as one compressed copy of the folder, in a text file published
-with the page under a random name, and a small index for the page's database that names
-the file and carries its fingerprints. `unpack` rebuilds the folder from the index and the
-fetched file, byte for byte. The file moves by path, to the page and back to disk, so no
-download is ever read or retyped by whatever moves it.
+`pack` writes the workspace as one compressed copy of the folder, in a text file to publish
+under a random name, and a small index for the page's database that names the file and
+carries its fingerprints. `unpack` rebuilds the folder from the index and the
+fetched file, byte for byte. The file moves by path, out and back to disk, so no download
+is ever read or retyped by whatever moves it.
 
-The file is served to anyone who can open the page and knows its name. The name is 256
-random bits, new on every pack, and is kept only in the index, which only the page's
-editors can read. So `pack` and `unpack` never print it beyond the one line a store needs.
+The random name gives every store a file of its own, so the earlier one can stay until the
+new index has landed. It is not what keeps the file private: anyone who can open the
+artifact a file is published to can list and read it. Which artifact that is, and who may
+open it, is the skill's concern. `pack` and `unpack` print the name on one line only.
 
 Only what can't be worked out again is packed: the settings, the roster and its defaults,
 the bills, the recommendations, the page's link, each month's frozen plan and the saved
@@ -73,14 +74,14 @@ FORMAT = 2
 FIRST_STORE_PLACEHOLDER = 0
 # What 1.0.0rc1 wrote: the copy cut into parts, each a database document.
 PARTS_FORMAT = 1
-# The packed copy is published with the page from this folder, at the path the index names.
+# The packed copy is published from this folder, at the path the index names.
 FILES_FOLDER = "files"
 PUBLISHED_FOLDER = "d"
 # 43 characters of the URL-safe alphabet is what 32 random bytes come to.
 PUBLISHED_PATH = re.compile(r"^d/[A-Za-z0-9_-]{43}\.txt$")
 PUBLISHED_FILE_NAME = re.compile(r"^[A-Za-z0-9_-]{43}\.txt$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-# A page's file may be 16 MiB. A real company's copy is well under 1 MiB, so one this big isn't one.
+# A published file may be 16 MiB. A real company's copy is well under 1 MiB, so one this big isn't one.
 MOST_FILE_CHARACTERS = 12 * 1024 * 1024
 
 # The skill keeps the roster's defaults for new people here; the engine never reads it.
@@ -103,9 +104,9 @@ MONTH_LABEL = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 @dataclass(frozen=True)
 class Packed:
     index: Path  # the document for the page's database
-    file: Path  # the packed copy on this computer, to publish with the page
-    published_path: str  # where the page serves it, which is also what the index names
-    file_sha256: str  # of the file's bytes, which is what a listing of the page's files shows
+    file: Path  # the packed copy on this computer, to publish
+    published_path: str  # where it is published, which is also what the index names
+    file_sha256: str  # of the file's bytes, which is what a listing of the published files shows
     characters: int
     files: int
     left_out: int  # downloads nothing reads: an old month's daily ones, and saves a later save replaced
@@ -140,7 +141,7 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
         # Only an earlier pack's own file: left there, a publish from this folder would carry both.
         if stale.is_file() and PUBLISHED_FILE_NAME.fullmatch(stale.name):
             stale.unlink()
-    # New on every pack, so a name someone once learned says nothing about where the next copy is.
+    # New on every pack, so a store never overwrites the file the stored index still names.
     file = published / f"{secrets.token_urlsafe(32)}.txt"
     file.write_bytes(text)
     published_path = f"{PUBLISHED_FOLDER}/{file.name}"
@@ -164,7 +165,7 @@ NOTHING_REBUILT = "Nothing was rebuilt."
 def unpack(documents: Path, folder: Path, file: Path | None) -> int:
     """Rebuild a workspace in an empty folder from the index and the fetched file, and return how many files it wrote.
 
-    The index comes from a database and the file from a page, both of which other people can
+    The index comes from a database and the file from an artifact, both of which other people can
     reach, so each is checked before it is used and neither is ever quoted in a refusal.
     """
     source = documents.expanduser()
@@ -199,14 +200,14 @@ def unpack(documents: Path, folder: Path, file: Path | None) -> int:
         raise InputError(f"{index_path} doesn't carry the two fingerprints pack writes. {NOTHING_REBUILT} Read the index from the database again")
     if file is None:
         raise InputError(
-            f"The folder is in a file published with the page, which {index_path} names. {NOTHING_REBUILT} Fetch that file "
-            "from the page to this computer and unpack again with --file and the path it was saved at"
+            f"The folder is in a published file, which {index_path} names. {NOTHING_REBUILT} Fetch that file "
+            "to this computer and unpack again with --file and the path it was saved at"
         )
     text = _fetched_file(file.expanduser())
     if hashlib.sha256(text).hexdigest() != index.get("file_sha256"):
         raise InputError(
             f"The file given with --file isn't the one {index_path} names: its fingerprint is different, so it was "
-            f"cut short, changed, or fetched from another version of the page. {NOTHING_REBUILT} Read the index and fetch the file again"
+            f"cut short, changed, or fetched from another store. {NOTHING_REBUILT} Read the index and fetch the file again"
         )
     try:
         archive = base64.b64decode(text, validate=True)
@@ -248,7 +249,7 @@ def _fetched_file(path: Path) -> bytes:
     """The fetched file's bytes, refusing one too big to be a copy before reading it."""
     try:
         if not path.is_file():
-            raise InputError(f"There is no file at the path given with --file. {NOTHING_REBUILT} Fetch the file from the page and unpack again")
+            raise InputError(f"There is no file at the path given with --file. {NOTHING_REBUILT} Fetch the file and unpack again")
         if path.stat().st_size > MOST_FILE_CHARACTERS:
             raise InputError(f"The file given with --file is far bigger than any copy pack writes. {NOTHING_REBUILT}")
         return path.read_bytes()
