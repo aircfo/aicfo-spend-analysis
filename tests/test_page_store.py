@@ -577,3 +577,29 @@ def test_keeps_an_earlier_days_export_that_totals_more_than_any_kept_one(tmp_pat
     unpack(tmp_path / "documents", tmp_path / "rebuilt")
 
     assert month_report(tmp_path / "rebuilt", NOVEMBER) == month_report(workspace, NOVEMBER)
+
+
+def test_on_the_first_of_a_month_the_month_just_ended_is_the_one_being_refreshed(acme: Path, tmp_path: Path) -> None:
+    # A run on December 1 refreshes November, so October is still "the one before" and keeps every day.
+    pack(acme, tmp_path / "documents", date(2026, 12, 1))
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert len(files_in(tmp_path / "rebuilt", "raw/2026-10")) == len(files_in(acme, "raw/2026-10")) > 90
+
+
+def test_an_older_month_keeps_the_totals_saved_for_the_same_days_as_its_keys_when_fuller_totals_exist(tmp_path: Path) -> None:
+    workspace = tmp_path / "acme"
+    create_workspace(workspace, "Acme")
+    first = date(2026, 10, 1)
+    saved_at = datetime(2026, 11, 1, 9, tzinfo=timezone.utc)
+    save_raw(workspace, RAMP_API_KEYS, first, date(2026, 10, 20), ramp_keys_answer(ramp_key("service-key", 100)), saved_at=saved_at)
+    save_raw(workspace, RAMP_PROVIDER_TOTALS, first, date(2026, 10, 20), ramp_totals_answer(ANTHROPIC="150"), saved_at=saved_at)
+    # Totals alone were saved again for more days; the keys still pair with the totals for their own days.
+    save_raw(workspace, RAMP_PROVIDER_TOTALS, first, date(2026, 10, 31), ramp_totals_answer(ANTHROPIC="400"), saved_at=saved_at)
+
+    pack(workspace, tmp_path / "documents", A_LATER_DAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    kept = sorted(path.name.split("_saved-")[0] for path in (tmp_path / "rebuilt" / "raw/2026-10").iterdir())
+    assert "ramp-provider-totals_2026-10-01_2026-10-20" in kept
+    assert month_report(tmp_path / "rebuilt", OCTOBER) == month_report(workspace, OCTOBER)

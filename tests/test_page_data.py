@@ -2006,3 +2006,10 @@ def test_a_yearly_charge_whose_year_just_ran_out_is_expected_again_ahead_and_sho
     setting = named(rows(dashboard, "tools_settings", "rows"), "vendor", "Cursor")
     assert (setting["yearly_charge_cents"], setting["last_paid_cents"], setting["last_paid_month"]) == (480000, 480000, "2025-10")
     assert cursor_row(dashboard)["yearly_charge_cents"] == 480000
+
+
+def test_a_forecast_that_covers_every_tool_but_not_another_spend_type_says_company_wide_tools_not_some(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, save_ramp, save_tools, save_the_forecast, export_for_october_only)
+
+    assert part(dashboard, "headline", "forecast", "not_covered") == ["extra usage"]
+    assert part(dashboard, "headline", "forecast", "covers_text") == "API and company-wide tools"
