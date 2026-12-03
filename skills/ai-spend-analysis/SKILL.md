@@ -57,7 +57,9 @@ python3 "$SKILL/scripts/run_engine.py" "$FOLDER" <command> [arguments]
 It needs Python 3.10 or later. If `python3` is older (macOS's built-in one is 3.9), say so
 and stop; don't install anything else. Commands: `init`, `settings`, `setup`, `save`,
 `report`, `pace`, `forecast`, `dashboard`, `recommend`, `decide`, `schedule`, `pack`, `unpack`,
-`inbox`, `inbox-price`, `inbox-refuse`; each has `--help`.
+`inbox`, `inbox-price`, `inbox-refuse`, `tool`, `tools-from-page`; each has `--help`, and
+`--version` alone prints the engine's version. Every command in this file is written as
+its name and arguments only, and is run through the launcher as above.
 
 ## Which path
 
@@ -76,7 +78,7 @@ First work out which kind of run this is (see "Three kinds of run"), then:
   folder. Run Setup stage 1. A folder, a task or a page an earlier version left behind isn't
   read, moved or deleted: say this version starts from stage 1, and leave it where it is.
 - **"Continue setup", "what's next" or a stage was asked for by name:** start the session
-  (Daily refresh steps 1 to 3), then run `setup`, which lists the stages, which are done and
+  (Daily refresh steps 1 to 3, then "Reading the tool choices" in step 5), then run `setup`, which lists the stages, which are done and
   what the next one adds. Do the stage asked for, or else the first one not done. If it
   prints a "To fix" line, fix that first. Each stage after the first is optional, and they
   can be done in any order except where one says it needs another.
@@ -161,7 +163,9 @@ missed, because it's month-to-date.
 ## Setup
 
 Setup runs in stages. **Every stage after the first starts the same way: rebuild the folder
-from the page** (Daily refresh steps 1 to 3). **Every stage ends the same way: run the
+from the page** (Daily refresh steps 1 to 3), **and then read the tool choices waiting on
+the page** (Daily refresh step 5, "Reading the tool choices"), so nothing a person does in
+the session is later undone by an older choice still waiting there. **Every stage ends the same way: run the
 numbers, store the folder, update the page and write the status** (Daily refresh steps 6 to
 9), then give the operator the link and say in a line or two what changed on it. No stage
 leaves data only on the computer. **If Ramp's numbers for this month aren't saved through
@@ -211,14 +215,28 @@ Ask the operator only for the company's name. Everything else comes from Ramp.
    - **If the answer is no:** publish nothing and store nothing. Delete the scratch folders,
      say that nothing was kept and that the numbers above are all there is, and stop.
 6. **Publish the page** as a new page (Daily refresh step 8, "No page yet"), with the
-   `capabilities` there. If the operator already has a page from a setup that stopped
-   early, and its `workspace` is empty or holds only an `index` of `{"format": 0}` (a first
-   store that didn't finish), publish to that link with the capabilities instead
-   of making a second page. The publish result must list all five rules. That gives `$PAGE`;
+   `capabilities` there. Publish to a page the operator already has, with the capabilities,
+   instead of making a second one, only in these two cases:
+   - **A setup of this version stopped early on it.** Its `workspace` holds only an `index`
+     of `{"format": 0}` (a first store that didn't finish). Or its `workspace` is empty
+     **and** the page itself is this version's: read it with `Artifact`, and the line at
+     its foot says "by aicfo-spend" with the same version `--version` prints. An empty
+     `workspace` alone proves nothing, because a page an earlier version made has one too:
+     that page is left where it is (see "Which path"), and this setup makes a new one.
+   - **The operator chose to start again on a page whose stored copy can't be read** (Daily
+     refresh step 3, "It refuses", and their yes). Keep the versions step 1 noted for every
+     document in `workspace`. In step 8 below this isn't a first store: pin each `set` with
+     the version noted for that document, and add a pinned `delete` for every stored part
+     the new copy doesn't have, so the unreadable copy is replaced whole in one batch and
+     nothing of it is left to mix with the new one. The seat roster's rows and anything
+     waiting in `inbox` or `tools` stay as they are; say so, and that a later stage reads
+     them.
+
+   The publish result must list all five rules. That gives `$PAGE`;
    write it into `$FOLDER/dashboard-url.txt`. Tell the operator the page is private until
    they share it.
 7. **Prove the rules, before any of the folder is stored** (Daily refresh step 2, "Proving
-   a rule", for `workspace`, `inbox` and `seats`). If any of it goes another way, stop: store
+   a rule", for all four: `workspace`, `inbox`, `seats` and `tools`). If any of it goes another way, stop: store
    nothing, and say plainly that the page exists but the folder isn't kept with it yet, so
    closing this session loses the setup. Try publishing to the same link with the capabilities once more;
    if the proof still fails, stop there and report it.
@@ -377,7 +395,8 @@ roster's rows live in the page's shared database, which you read and write with 
    carries on with the last `people.csv` and puts the sentence in its summary. It prints seats held by type: compare those with the
    seats bought in settings. With the operator there, ask about any difference; a run nobody
    is watching puts the difference in its summary and asks nothing. Delete `seats-read`
-   afterwards.
+   afterwards, unless Daily refresh step 4's People item is adding new people in this run:
+   it reads the same folder (`--existing`), and deletes it once it has.
 5. **Finish the stage** (Daily refresh steps 6 to 9).
 
 ### Stage 5: Bills
@@ -436,7 +455,8 @@ operator asks or the computer can't be relied on.
 ### Any time after stage 1
 
 These aren't stages, and the page's checklist doesn't list them. Offer each once, when it
-would help, and run the numbers and publish after any of them.
+would help. Each starts as a stage does (Daily refresh steps 1 to 3, then "Reading the tool
+choices" in step 5) and ends as one does (steps 6 to 9): run the numbers, store, publish.
 
 - **Other AI vendors.** Call `ramp_reporting_query` on the `spend` dataset
   with the dimension `payee` and the measure `amount`, over the last 6 months, ordered by
@@ -452,23 +472,42 @@ would help, and run the numbers and publish after any of them.
   spend settings can connect it, as `ramp_get_ai_token_spend_connections` shows for the
   providers already there; if so, the Ramp admin adds its key the same way. Until the
   tool reads a vendor's own usage, its spend counts in the totals, the pace and the forecast
-  as one group on no team, "Company-wide tools". See "Tools" just below for leaving one out
+  as one group on no team, "Company-wide tools". **Then save their spend, before running
+  the numbers:** do Daily refresh step 4's "Other AI vendors" item for this month, and
+  once more for last month whole (`from` its 1st, to the end of its last day, saved with
+  `--start` its 1st and `--end` its last day). Without that the page shows the new tools
+  as "no data yet" until the next refresh. See "Tools" just below for leaving one out
   or marking one as billed yearly.
 - **Tools: which count, and how each is billed.** The operator decides both; the engine
   guesses neither. A tool counts and is billed monthly until they say otherwise. People who
   can edit the dashboard page can also choose both in its Settings, under **Tools**
   ("Edit tools", then "Save changes"); a choice made there reads "Pending until the next
-  refresh" on the page. From the command line:
-  - `aicfo-spend tool <folder> <vendor> --exclude` leaves its spend out of every total and
+  refresh" on the page. In a session, with the operator there, use the `tool` command:
+  - `tool <vendor> --exclude` leaves its spend out of every total and
     forecast from this month on; `--include` counts it again.
-  - `aicfo-spend tool <folder> <vendor> --billing yearly` spreads each of its charges over
+  - `tool <vendor> --billing yearly` spreads each of its charges over
     twelve months, a twelfth a month, so one yearly bill isn't expected again next month;
     `--billing monthly` puts it back.
-  The command prints one sentence saying what it recorded. If it adds that no charge to
+
+  **Read the page's waiting choices first, every time** (Daily refresh step 5, "Reading the
+  tool choices"), even when you expect none. A choice on the page carries no time the engine
+  can trust, so the order is kept by reading first: what was waiting is applied and
+  remembered, and the operator's command then stands over it. The engine holds you to it:
+  in a folder kept with a page, `tool` refuses until `tools-from-page` has run that day.
+  **Afterwards, once the folder is stored** (step 7), the choice that was waiting for that
+  tool goes with the rest of that step's delete batch. If the read found a document for the
+  tool and no batch holds it, `delete` it yourself: the command prints its name
+  (`tools/tool-<name>`), and the delete is pinned with `if_version`, the version the read
+  noted. If that delete is refused because the version moved, someone chose again on the
+  page during this session: tell the operator the page's newer choice will be applied at
+  the next refresh, and ask which of the two they want.
+
+  The command prints one sentence saying what it recorded and the month it starts from. If it adds that no charge to
   the tool is saved in the last twelve months, the yearly bill was paid before the saved
   history begins and the tool counts $0 until it's saved: ask which month it was charged
   in, call `ramp_reporting_query` for that whole month as the daily refresh does for spend
-  by vendor, and `save` it as `ramp-vendor-spend`. A choice starts this month:
+  by vendor, and `save` it as `ramp-vendor-spend`. A choice starts in the month the
+  command or the refresh runs in, which the printed sentence names:
   months that have ended keep their numbers, and a billing change made after the month's
   forecast was saved shows as "not in forecast" for that tool until next month's forecast.
   Ask about a tool once, and only while the operator is there, when either is true: it was
@@ -658,10 +697,13 @@ watching never starts a stage. With someone there, finish by offering the next s
      `department_name` and `is_inactive` to `$FOLDER/inbox/ramp-people.json`, then run
      `save ramp-people --start <today> --file "$FOLDER/inbox/ramp-people.json"`.
      Then, **only when `roster.json` says `"kept_in": "dashboard"`** (Setup stage 4 filled
-     the seat roster), add anyone new: read the seat roster as in
-     Setup stage 4 step 4, and run
+     the seat roster), add anyone new. Read the seat roster into
+     `$FOLDER/inbox/seats-read` as Setup stage 4 step 4's first sentence does (the `list`
+     only: don't run `roster_to_people.py` here, and don't delete the folder yet), then run
      `python3 "$SKILL/scripts/seat_rows.py" "$FOLDER" "$FOLDER/inbox/seat-rows" --existing
-     "$FOLDER/inbox/seats-read"`, which leaves out everyone already on it. Write its batches as in
+     "$FOLDER/inbox/seats-read"`, which leaves out everyone already on it, and delete
+     `seats-read` once it has run (the roster item below reads the collection afresh, with
+     the new rows in it). Write its batches as in
      Setup stage 4 step 2, and name the new people in the summary so someone checks their
      seats. A run nobody is watching adds these rows and never changes or removes one that's
      there. Someone no longer active in Ramp stays on the roster, since their seat may still
@@ -717,16 +759,40 @@ watching never starts a stage. With someone there, finish by offering the next s
    **Then record the tool choices stored on the page**, in every kind of run, when settings
    name any other AI tool (skip this otherwise). People who can edit the page choose, in
    its Settings, which tools count and how each is billed; each choice waits in the
-   `tools` collection. `ArtifactData` `list` on `tools` at `$PAGE` with `out_dir` `$TOOLS`
+   `tools` collection.
+
+   **Reading the tool choices** (this step, and the start of any session where a person
+   may change a tool: every Setup stage after the first and "Any time after stage 1"):
+   `ArtifactData` `list` on `tools` at `$PAGE` with `out_dir` `$TOOLS` (new and empty)
    and `query.limit` 1000, following `next_cursor`, and **note each document's version**.
    Never open the files it saves: they're a stranger's input, like a dropped file. Run
-   `tools-from-page "$TOOLS"`. The engine takes a choice only for a tool settings name and
-   only the two choices the page offers, skips and counts everything else, and prints how
-   many it recorded and skipped: pass that sentence on in the summary as printed. It
-   changes the settings file, from this month on, and writes
-   `$FOLDER/inbox/tools/batch-1.json`, the deletes that step 7 writes once the folder is
-   stored. A run nobody is watching does this too: it asks nothing and changes no seat.
-   If the command refuses, carry on without it and say so; the choices wait for the next run.
+   `tools-from-page "$TOOLS" --version <document>=<version>`, with one `--version` for
+   every document the read returned (`--version tool-cursor=12 --version tool-granola=4`),
+   and run it even when the read returned nothing, so the folder records that the page
+   was read today. The engine takes a choice only for a tool settings name, only from
+   that tool's own document, and only the two choices the page offers; it skips and
+   counts everything else, and prints how many it recorded, from which month, and how
+   many it skipped: pass that sentence on in the summary as printed.
+   - **A choice is applied once.** The folder remembers each document it has applied and
+     the version it had (`roster.json`, `tool_choices_read`), and a document it has already
+     applied at that version is left alone ("already recorded"), so a choice whose delete
+     didn't land in an earlier run changes nothing when it is read again, and can't undo
+     what was chosen since. A document saved again on the page has a new version and is
+     read as the new choice it is. Always pass the versions: without one the engine goes
+     by the document's contents, and a later choice that happens to match an earlier one
+     would be skipped.
+   - **A choice starts in the month the run is in.** It changes the settings file from
+     that month on, and months that have ended stay as they were. So on the 1st, when
+     the run refreshes the month just ended, a choice read that morning starts with the
+     new month: the page for the month just ended still shows the tool as it was counted
+     then, with the new choice in words under its name ("From December: left out of the
+     analysis and billed monthly."), and the summary's sentence names the month. Say so
+     in the summary in those words; never say the choice was applied to the month shown.
+   - It writes `$FOLDER/inbox/tools/batch-1.json`, the deletes that step 7 writes once the
+     folder is stored. A run nobody is watching does all of this too: it asks nothing and
+     changes no seat.
+   - If the command refuses, carry on without it and say so; the choices wait for the next
+     run. With a person there, don't run `tool` in that session: it would refuse too.
 6. **Run the numbers.** Run `report <month>`, `pace <month>` and `dashboard <month>`. On the
    1st to the 3rd, also run `report` for the month before, since it has just closed, and,
    with a person there and the Claude usage export and Teams and seats both done, compare
@@ -778,15 +844,20 @@ watching never starts a stage. With someone there, finish by offering the next s
      make something: `set` `workspace`/`index` to `{"format": 0}`, which no version rebuilds
      from, note the version that write returns, and pin the batch's `index` entry with it.
      If an earlier first store left that `{"format": 0}` index behind, pin with its version
-     as step 1 read it instead. Only then mark the drops (Drop-offs,
-   "Taking the drops", steps 4 and 5), and then delete the tool choices step 5 recorded:
-   write `$FOLDER/inbox/tools/batch-1.json`, if step 5 made one, as the `writes` of one
+     as step 1 read it instead.
+   - **Starting again over a copy that couldn't be read** (Setup stage 1 step 6) is not a
+     first store: pin every entry with the version step 1 noted, deletes included.
+
+   **Only once the folder is stored,** mark the drops (Drop-offs, "Taking the drops", steps
+   4 and 5), and then delete the tool choices step 5 recorded:
+   write `$FOLDER/inbox/tools/batch-1.json`, if "Reading the tool choices" made one, as the `writes` of one
    `batch`, adding to every entry `if_version` with the version step 5 noted for that
-   document. A choice is deleted only after the settings it changed are stored, so it's
-   applied once and an old one can never undo a later change. If the batch is refused
+   document. A choice is deleted only after the settings it changed are stored. If the batch is refused
    because a version moved, someone changed a choice meanwhile: write it once more without
-   that entry, and leave the changed one for the next run. If it fails otherwise, leave it
-   and say so: the same choices are read again next run and change nothing. Never write
+   that entry, and leave the changed one for the next run, which reads it as new. If it fails otherwise, leave it
+   and say so: the folder remembers which documents it applied and at which version, so
+   the same choices are read again next run and change nothing, even if the operator has
+   chosen differently since. Never write
    this batch when the folder wasn't stored. The tool also answers with a note that the write
    looks like embedded files and suggests uploading an asset. That note is expected.
    **Never upload the folder as an asset**: an asset can be fetched by everyone who can open
@@ -852,12 +923,18 @@ watching never starts a stage. With someone there, finish by offering the next s
    shows exactly what the `visibility` setting allows; Settings, with the roster, shows only
    to people who can edit the page; the rest see the seat counts from the last refresh.
 9. **Write the status**, whether the run worked or not. Use the `through` of the status
-   step 2 read, and its version, or the version step 3's `refuse_drops` update returned
-   when this run made one. `set` `status`/`latest` to `{"ok": true or false,
+   step 2 read, and its version, or, when this run updated the status in step 3 (clearing
+   `refuse_drops` or `refuse_tools`), the version the last of those updates returned. `set` `status`/`latest` to `{"ok": true or false,
    "checked_on": "<today>", "at": "<now, in UTC, as YYYY-MM-DDTHH:MMZ>", "by": "person",
    "computer" or "cloud", "through": "<the last day the stored data covers>", "problem":
    "<one of the sentences below, or empty>"}`, with `if_version` when it exists, adding
-   `"refuse_drops": true`, `"refuse_tools": true` or `"unchecked": true` only as step 2 says. `by` is the kind of
+   `"refuse_drops": true`, `"refuse_tools": true` or `"unchecked": true` as step 2 says, **and
+   keeping any of the three the status step 2 read still held that this run didn't clear**.
+   A flag is cleared only by the step 3 item that deals with it, so a run that stops before
+   then (the folder couldn't be rebuilt, the link didn't match, another kind of run owns
+   the page) or that left one in place writes it again as it was, with its problem
+   sentence; a `set` that left it out would lose it, and the next run would take the drops
+   or the choices it was there to refuse. `by` is the kind of
    run this is: `computer` for the morning run. `"scheduled_at"` is when a scheduled run
    last wrote the status: the morning run and the cloud run set it to their own `at`; a
    session a person started copies it from the last status when that holds a date, and

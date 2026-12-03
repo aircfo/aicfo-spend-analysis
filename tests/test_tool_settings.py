@@ -376,6 +376,34 @@ def test_without_versions_an_unchanged_document_is_still_known_by_its_contents(t
     assert load_settings(folder).tool_choice("Cursor", NOVEMBER).included is True
 
 
+def test_a_document_read_with_its_version_is_still_known_when_a_later_run_passes_no_version(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+    take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24), {"tool-cursor": "7"})
+    set_tool(folder, "Cursor", NOVEMBER, included=True)
+
+    again = take_from_page(folder, documents, NOVEMBER, date(2026, 11, 26))
+
+    assert (again.applied, again.already_read) == (Applied(0, 0), 1)
+    assert load_settings(folder).tool_choice("Cursor", NOVEMBER).included is True
+    # And the other way round: read by its contents, then met with a version for the first time.
+    once_more = take_from_page(folder, documents, NOVEMBER, date(2026, 11, 27), {"tool-cursor": "7"})
+    assert (once_more.applied, once_more.already_read) == (Applied(0, 0), 1)
+
+
+def test_the_same_choice_written_with_its_keys_in_another_order_is_the_same_document(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+    take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24))
+    set_tool(folder, "Cursor", NOVEMBER, included=True)
+    (documents / "tool-cursor.json").write_text('{\n  "billing": "monthly",\n  "included": false, "vendor": "Cursor"}', encoding="utf-8")
+
+    assert take_from_page(folder, documents, NOVEMBER, date(2026, 11, 26)).already_read == 1
+    assert load_settings(folder).tool_choice("Cursor", NOVEMBER).included is True
+
+
 def test_a_document_changed_on_the_page_since_it_was_read_is_a_new_choice(tmp_path: Path) -> None:
     folder = new_workspace(tmp_path)
     name_tools(folder, "Cursor")

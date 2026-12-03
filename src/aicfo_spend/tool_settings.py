@@ -171,9 +171,11 @@ def take_from_page(
     Each document read is listed for deleting once the folder is stored, used or not. A
     document whose own name isn't plain can't be named in a write, so it is counted and left.
 
-    The folder remembers each document it has read, by the database version it had (or, when
-    none is given, by its contents). A document met again unchanged is not read a second
-    time, so when its delete failed it can't undo a choice made since another way.
+    The folder remembers each document it has read: the database version it had, when one
+    is given, and its contents. A document met again at the same version is not read a
+    second time, and nor is one met with no version on either side whose contents are the
+    same, so when its delete failed it can't undo a choice made since another way. A new
+    version is a new choice, even with the same contents.
     """
     workspace = workspace.expanduser()
     settings = load_settings(workspace)
@@ -203,20 +205,21 @@ def take_from_page(
     owners = {identifier: name for name, identifier in document_ids(settings.other_ai_vendors).items()}
     choices: list[tuple[str, ToolChoice]] = []
     deletes: list[Json] = []
-    seen_now: dict[str, str] = {}
+    seen_now: dict[str, Seen] = {}
     unusable = already = 0
     for name in names[:MOST_ROWS]:
         if DOCUMENT_NAME.fullmatch(name) is None:
             unusable += 1
             continue
         deletes.append({"op": "delete", "collection": COLLECTION, "doc_id": name})
-        mark = (versions or {}).get(name) or _contents_mark(source / f"{name}.json")
+        row = _stored_row(source / f"{name}.json")
+        mark = Seen((versions or {}).get(name), _contents_mark(source / f"{name}.json", row))
         seen_now[name] = mark
-        if seen_before.get(name) == mark:
+        if name in seen_before and mark.same_document_as(seen_before[name]):
             already += 1
             continue
         owner = owners.get(name)
-        choice = _row_choice(settings, _stored_row(source / f"{name}.json"), month, owner) if owner is not None else None
+        choice = _row_choice(settings, row, month, owner) if owner is not None else None
         if choice is None:
             unusable += 1
         else:
@@ -224,7 +227,10 @@ def take_from_page(
     unusable += max(0, len(names) - MOST_ROWS)
     changed = _record(workspace, settings, choices, month)
     # Written after the settings, so a crash between the two reads the choice again, which changes nothing.
-    record[READ_KEY] = {"on": (today or date.today()).isoformat(), "seen": seen_now}
+    record[READ_KEY] = {
+        "on": (today or date.today()).isoformat(),
+        "seen": {name: {"version": mark.version, "contents": mark.contents} for name, mark in seen_now.items()},
+    }
     write_roster_record(workspace, record)
     batch: Path | None = None
     if deletes:
@@ -282,19 +288,42 @@ def describe_from_page(taken: FromPage) -> str:
     return "\n".join(lines)
 
 
-def _seen(record: Mapping[str, object]) -> dict[str, str]:
+@dataclass(frozen=True)
+class Seen:
+    """A page document as a refresh met it: its database version, when given, and its contents."""
+
+    version: str | None
+    contents: str
+
+    def same_document_as(self, earlier: "Seen") -> bool:
+        # Two versions settle it. With one missing on either side, the contents do.
+        if self.version is not None and earlier.version is not None:
+            return self.version == earlier.version
+        return self.contents == earlier.contents
+
+
+def _seen(record: Mapping[str, object]) -> dict[str, Seen]:
     read = record.get(READ_KEY)
     seen = read.get("seen") if isinstance(read, dict) else None
     if not isinstance(seen, dict):
         return {}
-    return {name: mark for name, mark in seen.items() if isinstance(name, str) and isinstance(mark, str)}
+    found: dict[str, Seen] = {}
+    for name, mark in seen.items():
+        if not isinstance(name, str) or not isinstance(mark, dict):
+            continue
+        version, contents = mark.get("version"), mark.get("contents")
+        if isinstance(contents, str) and (version is None or isinstance(version, str)):
+            found[name] = Seen(version, contents)
+    return found
 
 
-def _contents_mark(path: Path) -> str:
+def _contents_mark(path: Path, row: object | None) -> str:
+    """A fingerprint of what the document says: of its JSON, however it was laid out, else of its bytes."""
     try:
-        return "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
-    except OSError:
+        told = path.read_bytes() if row is None else json.dumps(row, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    except (OSError, ValueError, RecursionError):
         return "unread"
+    return "sha256:" + hashlib.sha256(told).hexdigest()
 
 
 def _stored_row(path: Path) -> object | None:
