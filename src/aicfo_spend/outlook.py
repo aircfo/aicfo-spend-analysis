@@ -76,7 +76,7 @@ def months_ahead(forecast: Forecast, settings: Settings) -> list[MonthAhead]:
     by_type = {product: sum((amounts[product] for amounts in forecast.by_team.values()), ZERO) for product in PRODUCTS}
     if settings.other_ai_vendors:
         by_type[TOOLS] = sum(forecast.other_tools.values(), ZERO)
-    first_changes = sum((change.amount_usd for _, change in forecast.known_changes), ZERO)
+    first_changes = sum((change.amount_usd for _, change in forecast.known_changes if change.month == forecast.month), ZERO)
     ahead = [MonthAhead(forecast.month, by_type, first_changes)]
     while len(ahead) < MONTHS_AHEAD:
         month = ahead[-1].month.next_month()

@@ -140,7 +140,11 @@ def forecast_after(workspace: Path, settings: Settings, as_of: date) -> Forecast
                 team_amounts[product] += amounts[product] * scale.get(month, Decimal(1)) / len(months)
     applied: list[tuple[str, KnownChange]] = []
     for change in settings.known_changes:
-        if change.month != target:
+        # A change counts from its month on. One dated before the month forecast is added only
+        # until its month is among the months the forecast is drawn from, which then hold it.
+        drawn_from = history.get(change.product, [])
+        carried = change.month < target and bool(drawn_from) and all(month < change.month for month in drawn_from)
+        if change.month != target and not carried:
             continue
         name = spellings.setdefault(change.team.casefold(), change.team)
         by_team.setdefault(name, {product_name: ZERO for product_name in PRODUCTS})[change.product] += change.amount_usd

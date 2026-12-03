@@ -1891,3 +1891,41 @@ def test_seats_forecast_with_the_roster_in_place_are_compared_team_by_team_and_n
 
     assert part(dashboard, "teams", "seats_text") is None
     assert named(rows(dashboard, "teams", "rows"), "team", "Sales")["standing"] == "on"
+
+
+# ---- A known change dated in the running month ----
+
+
+def test_a_known_change_dated_this_month_stays_in_next_months_forecast_until_the_history_holds_it(tmp_path: Path) -> None:
+    def a_launch_this_month(folder: Path) -> None:
+        write_settings(folder, known_changes=[
+            {"month": "2026-10", "team": "Engineering", "product": "api", "amount_usd": 100, "note": "a launch"},
+        ])
+
+    folder = started(tmp_path, save_ramp, a_launch_this_month)
+    settings = load_settings(folder)
+
+    # Mid-October the forecast for November is drawn from September, which never saw the launch.
+    early = forecast_after(folder, settings, date(2026, 10, 15))
+    assert early.by_team["Engineering"]["api"] == Decimal("400.00")
+    assert [change.month.label for _, change in early.known_changes] == ["2026-10"]
+    # Once October itself is what the forecast is drawn from, the launch is in its numbers and isn't added twice.
+    late = forecast_after(folder, settings, TODAY)
+    assert late.by_team["Engineering"]["api"] == Decimal("310.00") and late.known_changes == []
+
+
+def test_the_page_and_the_forecast_command_give_the_same_next_month_with_a_known_change_under_way(tmp_path: Path) -> None:
+    def a_launch_this_month(folder: Path) -> None:
+        write_settings(folder, known_changes=[
+            {"month": "2026-10", "team": "Engineering", "product": "api", "amount_usd": 100, "note": "a launch"},
+        ])
+
+    folder = started(tmp_path, save_ramp, a_launch_this_month)
+    today = date(2026, 10, 16)
+    months = rows(build(folder, today=today), "forecast_ahead", "months")
+    command = forecast_after(folder, load_settings(folder), today - timedelta(days=1))
+
+    assert number(months[0], "api_cents") == cents(sum((amounts["api"] for amounts in command.by_team.values()), Decimal(0))) == 40000
+    # The change is dated October, so November doesn't count it as new and the later months stay level.
+    assert [month["known_changes_cents"] for month in months] == [0, 0, 0]
+    assert [number(month, "api_cents") for month in months] == [40000, 40000, 40000]
