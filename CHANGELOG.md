@@ -2,19 +2,14 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semantic versioning](https://semver.org/). Each release's wheel is attached to its GitHub Release. The `ai-spend-analysis` skill ships in the same release; a copy of its folder on its own pins that wheel by SHA-256.
 
-## Unreleased
+## [1.0.0] — 2026-12-03
+
+The first release with the dashboard page as the company's home for its data. 1.0.0rc1, the same day, was its release candidate; the first two changes below came from testing it.
 
 ### Changed
 
 - Clicking a tab no longer scrolls the page down past its header. The page named the tab in its address in a way that made the browser jump to the tab's panel.
 - The dashboard page says less, after the owner's review of the Acme preview. It is titled "<company> AI Spend Breakdown", with the month alone above the title. The notes beside and under most panels are gone: sort orders, "top 10 of 42", the median person, "most extra usage", the count of changes and check-ins, the legend and footnotes under the Spend tab's team table, and the date the forecast was made beside the headline (the Forecast tab's foot still gives it). Actions are a table of Action and Description, one to a row, and neither actions nor savings print who would act. Month-to-date columns are headed "Nov MTD" and an API key's change "MoM +/-". The Spend tab's team table drops its last-month column, "API Spend by Purpose" gains a Total line, and a company-wide tool's row in "Spend by Vendor" no longer says "Company-wide tool" under its name. On the Forecast tab the scenario moves to the top as "Forecast Assumptions" and its result reads "December Forecast: $9,916". The Savings tab opens on the list of opportunities, without the two numbers above it. Neither the Overview's day-by-day chart nor the Forecast tab's monthly chart has a "Show as table" list any more, the monthly chart's key says "Forecast" for its lines and no longer prints "so far" under the current month, and the Savings list carries no note beside its heading. Each chart's description for screen readers still gives the totals.
-
-## [1.0.0rc1] — 2026-12-03
-
-A release candidate for 1.0.0, for testing a full run before the release.
-
-### Changed
-
 - The company's folder now lives with the dashboard page, in its database, and no longer on a computer. Setup's first stage publishes the page, proves its access rules at both viewer levels and stores the folder there. Every refresh, whoever starts it and wherever it runs, has one shape: rebuild the folder from the page into a new scratch folder, check the rules, refresh, store the folder back in one write pinned to the versions it read, update the page, write the status, delete the scratch copy. The page always wins: if the stored copy moved under a run, the run stops and writes nothing, and nothing is ever merged. **There is no upgrade path from an earlier version.** Set up again from stage 1, which makes a new page. A folder, a page or a scheduled task an earlier version left is never read, moved or deleted: a run that meets one stops with one sentence saying so. Delete an old scheduled task yourself.
 - The morning task on the operator's computer is the recommended daily refresh, because only a run on a computer can fetch the claude.ai export (with Claude in Chrome). Its instruction now names the page, not a folder. The cloud refresh stays as an optional extra without that export. Only one of the two may refresh a page: the folder records which (`schedule computer` or `schedule cloud`), and a scheduled run of the other kind does nothing and says how to switch.
 - The people list is fetched again whenever the 1st or a Monday was missed, not only on those days, and a setup stage finished after the 1st brings Ramp's numbers up to yesterday before it publishes.

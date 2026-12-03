@@ -9,7 +9,7 @@ Open-source AI spend analysis, built on Ramp. Each month it answers two question
 
 ## Status
 
-v1.0.0rc1 is a release candidate for 1.0.0, out for testing; v0.3.3 is the release before it, and 1.0 keeps no upgrade path from it (v0.3.0 was the first that installs as a Claude plugin); [CHANGELOG.md](CHANGELOG.md) says what's in it, and the design is [docs/design.md](docs/design.md). Until a real month has been checked against them, the v0.3.0 scripts it replaces live in [`legacy/`](legacy/), moved here from `claude-startup-finance` with their history.
+v1.0.0 is the latest release; it keeps no upgrade path from v0.3.3, the release before it, so set up again from stage 1 (v0.3.0 was the first that installs as a Claude plugin); [CHANGELOG.md](CHANGELOG.md) says what's in it, and the design is [docs/design.md](docs/design.md). Until a real month has been checked against them, the v0.3.0 scripts it replaces live in [`legacy/`](legacy/), moved here from `claude-startup-finance` with their history.
 
 ## What you need
 
@@ -31,7 +31,7 @@ That installs the tagged release the marketplace file names, never unreleased wo
 ## Without Claude
 
 ```
-uv tool install git+https://github.com/aircfo/aicfo-spend-analysis@v1.0.0rc1
+uv tool install git+https://github.com/aircfo/aicfo-spend-analysis@v1.0.0
 aicfo-spend init ~/acme-ai-spend --company "Acme"
 aicfo-spend settings ~/acme-ai-spend
 ```
