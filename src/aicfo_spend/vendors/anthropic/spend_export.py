@@ -168,7 +168,11 @@ EMAIL = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{
 MOST_EMAIL_CHARACTERS = 100
 # claude.ai puts a label in brackets, a word or two, where a row has no person behind it.
 NO_PERSON = re.compile(r"^\([A-Za-z]{1,20}( [A-Za-z]{1,20}){0,2}\)$")
-NAME = re.compile(r"^[A-Za-z0-9._:/()-]{1,40}( [A-Za-z0-9._:/()-]{1,40}){0,2}$")
+# Up to six words: claude.ai names a product "Chat and Cowork unified", and at three words that
+# became "(other)" and hid a large share of a company's use. The 40 characters overall, and
+# the plain alphabet, are what keep a sentence out; the word count only has to fit real names.
+MOST_NAME_WORDS = 6
+NAME = re.compile(r"^[A-Za-z0-9._:/()-]{1,40}( [A-Za-z0-9._:/()-]{1,40}){0,%d}$" % (MOST_NAME_WORDS - 1))
 MOST_NAME_CHARACTERS = 40
 NAME_COLUMNS = ("product", "model")
 # What stands in for a value that isn't one of those. Each passes its own column's rule.

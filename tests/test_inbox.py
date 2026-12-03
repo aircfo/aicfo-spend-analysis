@@ -854,3 +854,16 @@ def test_does_not_save_an_export_twice_when_the_stored_copy_kept_only_the_column
 
     assert len(saved_files(rebuilt, CLAUDE_SPEND_EXPORT, NOVEMBER)) == 1
     assert "already saved" in only(again).said
+
+
+def test_takes_a_dropped_export_the_browser_numbered_and_saves_it_without_the_number(tmp_path: Path) -> None:
+    """Chrome names a second download of the same export "<name> (1).csv" while the first is still in the folder."""
+    workspace = new_workspace(tmp_path)
+    drop(tmp_path / "documents", FIRST, EXPORT, "export", "spend-report-acme-2026-11-01-to-2026-11-30 (1).csv")
+
+    taken = take(workspace, tmp_path / "documents", TODAY)
+
+    (saved,) = saved_files(workspace, CLAUDE_SPEND_EXPORT, NOVEMBER)
+    assert (saved.start, saved.end) == (date(2026, 11, 1), date(2026, 11, 30))
+    assert "(" not in saved.path.name and " " not in saved.path.name
+    assert "refused" not in only(taken).said
