@@ -138,19 +138,19 @@ def test_spend_export_refuses_a_spend_that_isnt_a_number(tmp_path: Path, amount:
 
 def test_an_export_cut_down_to_each_person_gives_every_person_the_same_extra_usage() -> None:
     export = spend_export(
-        ("ana@acme.example", "claude-opus", "12.50"),
-        ("ana@acme.example", "claude-sonnet", "0.25"),
+        ("noor@acme.example", "claude-opus", "12.50"),
+        ("noor@acme.example", "claude-sonnet", "0.25"),
         ("bo@acme.example", "claude-sonnet", "0"),
         ("cy@acme.example", "claude-haiku", "3"),
     ).decode()
 
     cut = spend_per_person(export, "export.csv")
 
-    assert cut == "user_email,model,total_net_spend_usd\nana@acme.example,,12.75\ncy@acme.example,,3\n"
+    assert cut == "user_email,model,total_net_spend_usd\nnoor@acme.example,,12.75\ncy@acme.example,,3\n"
 
 
 def test_cutting_an_export_down_a_second_time_changes_nothing() -> None:
-    export = spend_export(("ana@acme.example", "claude-opus", "12.50"), ("ana@acme.example", "claude-sonnet", "0.25")).decode()
+    export = spend_export(("noor@acme.example", "claude-opus", "12.50"), ("noor@acme.example", "claude-sonnet", "0.25")).decode()
 
     once = spend_per_person(export, "export.csv")
 
@@ -158,12 +158,12 @@ def test_cutting_an_export_down_a_second_time_changes_nothing() -> None:
 
 
 def test_a_person_whose_extra_usage_cancels_out_keeps_their_rows_so_they_are_still_read() -> None:
-    export = spend_export(("ana@acme.example", "claude-opus", "5.00"), ("ana@acme.example", "claude-sonnet", "-5.00")).decode()
+    export = spend_export(("noor@acme.example", "claude-opus", "5.00"), ("noor@acme.example", "claude-sonnet", "-5.00")).decode()
 
     cut = spend_per_person(export, "export.csv")
 
     assert [(usage.email, usage.amount_usd) for usage in parse_spend_export(cut, "cut.csv")] == [
-        ("ana@acme.example", Decimal("5.00")),
-        ("ana@acme.example", Decimal("-5.00")),
+        ("noor@acme.example", Decimal("5.00")),
+        ("noor@acme.example", Decimal("-5.00")),
     ]
     assert spend_per_person(cut, "cut.csv") == cut
