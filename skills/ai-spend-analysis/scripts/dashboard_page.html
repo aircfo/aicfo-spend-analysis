@@ -917,7 +917,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     about: "part", headline: "part", teams: "part", spend: "part", savings: "part", counts: "part", checks: "part",
     forecast_ahead: "part", forecast: "part", seat_types: "part", daily: "part", actions: "part", setup: "part",
     people_names: "part", usage: "part or nothing", people: "part or nothing", tools_settings: "part or nothing",
-    history: "list", notes: "list",
+    history: "rows", notes: "list",
   };
   // Inside each part: which fields are lists of rows, plain lists, or parts. "if there" marks the
   // few the engine leaves out until their setup stage is done or in the team view.
@@ -948,14 +948,23 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     seat_types: "the seat prices", daily: "the month day by day", actions: "the actions", setup: "the setup steps", people_names: "people's names",
     usage: "usage", people: "the people", tools_settings: "the tools", history: "the earlier months", notes: "the notes",
   };
+  // The amounts the top of the page is built on. One that is there must be a number: text
+  // would be drawn as a dash or as "NaN", which reads as a fact about the month.
+  const AMOUNTS = { headline: [["so_far_cents"], ["on_pace_for_cents"], ["forecast", "total_cents"], ["vs_forecast", "cents"], ["vs_forecast", "compared_cents"]] };
+  const amountIsRight = (section, path) => {
+    const value = path.reduce((at, key) => (isPart(at) ? at[key] : undefined), section);
+    return value === undefined || value === null || Number.isFinite(value);
+  };
   const fitsKind = (value, kind) => kind === "list" ? Array.isArray(value)
     : kind === "rows" ? Array.isArray(value) && value.every(isPart)
     : isPart(value) || (kind === "part or nothing" && value === null);
   const unreadable = new Set(Object.keys(SECTION_KINDS).filter((name) => {
     const value = data[name];
     if (!fitsKind(value, SECTION_KINDS[name])) return true;
-    return isPart(value) && Object.entries(FIELD_KINDS[name] || {}).some(([field, kind]) => Object.hasOwn(value, field)
-      ? !fitsKind(value[field], kind.replace(" if there", "")) : !kind.endsWith(" if there"));
+    if (!isPart(value)) return false;
+    return Object.entries(FIELD_KINDS[name] || {}).some(([field, kind]) => Object.hasOwn(value, field)
+      ? !fitsKind(value[field], kind.replace(" if there", "")) : !kind.endsWith(" if there"))
+      || (AMOUNTS[name] || []).some((path) => !amountIsRight(value, path));
   }));
   // An unreadable part is read as absent from here on, so no panel draws half of it.
   unreadable.forEach((name) => { if (name !== "headline" && name !== "about") data[name] = null; });
@@ -1207,6 +1216,13 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
   panel("the month's verdict", () => {
   byId("hero-label").textContent = ended ? "Ended at" : closed ? "Was on pace for" : "On pace for";
+  if (unreadable.has("headline")) {
+    // A headline with a part that isn't what the engine writes is not put into words or numbers.
+    byId("on-pace").textContent = DASH;
+    byId("pace-chip").className = "chip none";
+    byId("pace-chip").textContent = couldntRead("headline");
+    return;
+  }
   byId("on-pace").textContent = nothingSaved ? DASH : money(headline.on_pace_for_cents);
   const chip = byId("pace-chip");
   const gapStanding = gap ? standingOf(gap) : "no forecast";

@@ -47,12 +47,19 @@ def run_page(page: Path, scenario: Json | None = None) -> Json:
     return did
 
 
-def shown_in(did: Json) -> Shown:
-    """What ended up in each element a script looked up, by the element's id. Hidden ones read as empty."""
+def shown_in(did: Json, damaged: bool = False) -> Shown:
+    """What ended up in each element a script looked up, by the element's id. Hidden ones read as empty.
+
+    Unless the test damaged the data on purpose, a page that says part of it couldn't be
+    drawn fails here: the engine's own data must never be read as broken.
+    """
     said = did["said"]
     assert isinstance(said, dict)
-    return {str(name): "" if element["hidden"] else str(element["text"]) for name, element in said.items()}
+    shown = {str(name): "" if element["hidden"] else str(element["text"]) for name, element in said.items()}
+    if not damaged:
+        assert shown.get("not-drawn", "") == "", shown["not-drawn"]
+    return shown
 
 
-def shown_by(page: Path) -> Shown:
-    return shown_in(run_page(page))
+def shown_by(page: Path, damaged: bool = False) -> Shown:
+    return shown_in(run_page(page), damaged)

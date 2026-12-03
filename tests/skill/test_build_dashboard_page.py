@@ -19,7 +19,7 @@ def dashboard(company: str = "Acme", month: str = "2026-10") -> dict[str, object
 def whole_dashboard(month: str = "2026-10") -> dict[str, object]:
     """Every part the page reads, each of the right kind and otherwise empty."""
     parts: dict[str, object] = {
-        name: [] if kind == builder.LIST else None if kind == builder.PART_OR_NOTHING else {}
+        name: [] if kind in (builder.LIST, builder.ROWS) else None if kind == builder.PART_OR_NOTHING else {}
         for name, kind in builder.SECTION_KINDS.items()
     }
     return {**parts, **dashboard(month=month)}
@@ -188,6 +188,13 @@ class FolderTest(unittest.TestCase):
                       str(refused.exception))
         self.assertIn("Run the engine's `dashboard` again, then this.", str(refused.exception))
         self.assertFalse(path.with_name("dashboard.html").exists())
+
+    def test_an_earlier_month_that_is_no_row_is_not_this_versions_data(self) -> None:
+        broken = whole_dashboard()
+        broken["history"] = [{"month": "2026-09"}, None]
+
+        self.assertEqual(builder.wrong_sections(broken), ["history"])
+        self.assertEqual(builder.wrong_sections({**broken, "history": [{"month": "2026-09"}], "notes": ["a note", 3]}), [])
 
     def test_refuses_data_whose_part_is_the_wrong_kind(self) -> None:
         for name, wrong in (("teams", []), ("history", {}), ("headline", None), ("usage", "none"), ("people", 7)):

@@ -84,7 +84,12 @@ def test_the_page_is_read_before_any_tool_command_and_in_every_session_a_person_
 def test_tools_from_page_is_given_every_documents_version_and_runs_even_when_nothing_waits() -> None:
     assert "`tools-from-page \"$TOOLS\" --version <document>=<version>`, with one `--version` for every document the read returned" in FLAT
     assert "run it even when the read returned nothing" in FLAT
-    assert "a document it has already applied at that version is left alone" in FLAT
+    assert "a document it has already applied, saying the same thing at that version, is left alone" in FLAT
+    assert "pass the version exactly as the read gave it" in FLAT
+
+
+def test_a_session_with_a_person_reads_the_tool_choices_even_before_settings_name_a_tool() -> None:
+    assert "At the start of a session with a person there, do it even when settings name no tool yet" in FLAT
 
 
 def test_after_a_tool_command_the_choice_that_was_waiting_for_that_tool_is_deleted_pinned() -> None:
@@ -119,6 +124,13 @@ def test_the_roster_read_is_kept_until_the_step_that_adds_new_people_has_read_it
 def test_an_empty_database_alone_never_makes_a_page_this_versions() -> None:
     assert "An empty `workspace` alone proves nothing, because a page an earlier version made has one too" in FLAT
     assert "this isn't a first store: pin each `set` with the version noted for that document" in FLAT
+
+
+def test_a_page_is_known_as_this_versions_by_something_no_earlier_page_has() -> None:
+    marker = 'id="tab-page-settings"'
+    assert marker in (SKILL_FOLDER / "scripts" / "dashboard_page.html").read_text(encoding="utf-8")
+    assert f"its source has the Settings tab (`{marker}`), which no page an earlier version made has" in FLAT
+    assert "The version in the line at its foot isn't enough" in FLAT
 
 
 def test_adding_a_vendor_saves_its_spend_before_the_numbers_are_run() -> None:

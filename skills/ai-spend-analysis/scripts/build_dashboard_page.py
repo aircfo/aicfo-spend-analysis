@@ -28,12 +28,12 @@ RUN_AGAIN = "Run the engine's `dashboard` again, then this."
 
 # The parts the page's script reads and what each one is, as this version's engine writes them.
 # The same table is in dashboard_page.html (SECTION_KINDS), and a test keeps the two alike.
-PART, PART_OR_NOTHING, LIST = "part", "part or nothing", "list"
+PART, PART_OR_NOTHING, LIST, ROWS = "part", "part or nothing", "list", "rows"
 SECTION_KINDS: dict[str, str] = {
     "about": PART, "headline": PART, "teams": PART, "spend": PART, "savings": PART, "counts": PART, "checks": PART,
     "forecast_ahead": PART, "forecast": PART, "seat_types": PART, "daily": PART, "actions": PART, "setup": PART,
     "people_names": PART, "usage": PART_OR_NOTHING, "people": PART_OR_NOTHING, "tools_settings": PART_OR_NOTHING,
-    "history": LIST, "notes": LIST,
+    "history": ROWS, "notes": LIST,
 }
 
 
@@ -43,8 +43,8 @@ def wrong_sections(dashboard: dict[str, object]) -> list[str]:
         if name not in dashboard:
             return False
         value = dashboard[name]
-        if kind == LIST:
-            return isinstance(value, list)
+        if kind in (LIST, ROWS):
+            return isinstance(value, list) and (kind == LIST or all(isinstance(row, dict) for row in value))
         return isinstance(value, dict) or (kind == PART_OR_NOTHING and value is None)
 
     return [name for name, kind in SECTION_KINDS.items() if not fits(name, kind)]

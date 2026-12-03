@@ -55,7 +55,8 @@ MOST_ID_CHARACTERS = 60
 NOT_ID_CHARACTERS = re.compile(r"[^a-z0-9]+")
 # Where the engine keeps what it has read from the page, in the skill's roster.json, which is stored with the folder.
 READ_KEY = "tool_choices_read"
-VERSION = re.compile(r"^[A-Za-z0-9._:+/=-]{1,200}$")
+# Whatever short text the database gave: the engine only ever compares it with itself.
+VERSION = re.compile(r"^[!-~]{1,200}$")
 # A choice is a name and two short values. Anything much bigger isn't one.
 MOST_DOCUMENT_BYTES = 2000
 # A page can't hold more tools than this, so a longer list isn't one the page wrote.
@@ -172,10 +173,10 @@ def take_from_page(
     document whose own name isn't plain can't be named in a write, so it is counted and left.
 
     The folder remembers each document it has read: the database version it had, when one
-    is given, and its contents. A document met again at the same version is not read a
-    second time, and nor is one met with no version on either side whose contents are the
-    same, so when its delete failed it can't undo a choice made since another way. A new
-    version is a new choice, even with the same contents.
+    is given, and its contents. A document met again saying the same thing at the same
+    version (or with no version on one side) is not read a second time, so when its delete
+    failed it can't undo a choice made since another way. A new version is a new choice,
+    even with the same contents, and so are new contents at any version.
     """
     workspace = workspace.expanduser()
     settings = load_settings(workspace)
@@ -296,10 +297,10 @@ class Seen:
     contents: str
 
     def same_document_as(self, earlier: "Seen") -> bool:
-        # Two versions settle it. With one missing on either side, the contents do.
-        if self.version is not None and earlier.version is not None:
-            return self.version == earlier.version
-        return self.contents == earlier.contents
+        # It must say the same thing, and where both reads had a version, be at the same one.
+        if self.contents != earlier.contents:
+            return False
+        return self.version is None or earlier.version is None or self.version == earlier.version
 
 
 def _seen(record: Mapping[str, object]) -> dict[str, Seen]:

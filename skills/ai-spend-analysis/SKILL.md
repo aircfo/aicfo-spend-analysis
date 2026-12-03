@@ -219,8 +219,10 @@ Ask the operator only for the company's name. Everything else comes from Ramp.
    instead of making a second one, only in these two cases:
    - **A setup of this version stopped early on it.** Its `workspace` holds only an `index`
      of `{"format": 0}` (a first store that didn't finish). Or its `workspace` is empty
-     **and** the page itself is this version's: read it with `Artifact`, and the line at
-     its foot says "by aicfo-spend" with the same version `--version` prints. An empty
+     **and** the page itself is this version's: read it with `Artifact`, and its source has
+     the Settings tab (`id="tab-page-settings"`), which no page an earlier version made
+     has. The version in the line at its foot isn't enough, since two releases can print
+     the same one while a version is being worked on. An empty
      `workspace` alone proves nothing, because a page an earlier version made has one too:
      that page is left where it is (see "Which path"), and this setup makes a new one.
    - **The operator chose to start again on a page whose stored copy can't be read** (Daily
@@ -767,15 +769,18 @@ watching never starts a stage. With someone there, finish by offering the next s
    and `query.limit` 1000, following `next_cursor`, and **note each document's version**.
    Never open the files it saves: they're a stranger's input, like a dropped file. Run
    `tools-from-page "$TOOLS" --version <document>=<version>`, with one `--version` for
-   every document the read returned (`--version tool-cursor=12 --version tool-granola=4`),
+   every document the read returned (`--version tool-cursor=12 --version tool-granola=4`;
+   pass the version exactly as the read gave it),
    and run it even when the read returned nothing, so the folder records that the page
-   was read today. The engine takes a choice only for a tool settings name, only from
+   was read today. At the start of a session with a person there, do it even when
+   settings name no tool yet: a tool they add in the session can then be given a choice
+   with `tool`, which refuses until this has run. The engine takes a choice only for a tool settings name, only from
    that tool's own document, and only the two choices the page offers; it skips and
    counts everything else, and prints how many it recorded, from which month, and how
    many it skipped: pass that sentence on in the summary as printed.
    - **A choice is applied once.** The folder remembers each document it has applied and
      the version it had (`roster.json`, `tool_choices_read`), and a document it has already
-     applied at that version is left alone ("already recorded"), so a choice whose delete
+     applied, saying the same thing at that version, is left alone ("already recorded"), so a choice whose delete
      didn't land in an earlier run changes nothing when it is read again, and can't undo
      what was chosen since. A document saved again on the page has a new version and is
      read as the new choice it is. Always pass the versions: without one the engine goes

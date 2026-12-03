@@ -418,6 +418,44 @@ def test_a_document_changed_on_the_page_since_it_was_read_is_a_new_choice(tmp_pa
     assert load_settings(folder).tool_choice("Cursor", NOVEMBER).included is False
 
 
+def test_a_document_that_says_something_else_at_the_same_version_is_read_as_a_new_choice(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+    take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24), {"tool-cursor": "7"})
+    # A version passed wrongly must never hide a choice the folder hasn't recorded.
+    stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "yearly"}})
+
+    again = take_from_page(folder, documents, NOVEMBER, date(2026, 11, 26), {"tool-cursor": "7"})
+
+    assert (again.applied, again.already_read) == (Applied(1, 0), 0)
+    assert load_settings(folder).tool_choice("Cursor", NOVEMBER).billing == "yearly"
+
+
+@pytest.mark.parametrize("version", ['W/"3f2a"', "2026-11-24T09:00:00.000Z#3", "v~7,(b)", "1" * 200])
+def test_a_version_is_whatever_short_text_the_database_gave(tmp_path: Path, version: str) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+
+    assert main(["tools-from-page", str(folder), str(documents), "--version", f"tool-cursor={version}"]) == 0
+    assert load_settings(folder).tool_choice("Cursor", Month.of(date.today())).included is False
+
+
+@pytest.mark.parametrize("version", ["7 8", "7\n8", "1" * 201, "caf\u00e9"])
+def test_a_version_with_a_space_or_too_long_to_be_one_is_refused_in_plain_words_and_nothing_changes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], version: str
+) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+
+    assert main(["tools-from-page", str(folder), str(documents), "--version", f"tool-cursor={version}"]) == 1
+
+    assert "a --version is a document's name, an equals sign and the version" in capsys.readouterr().err
+    assert load_settings(folder).tool_choice("Cursor", Month.of(date.today())) == ToolChoice()
+
+
 def test_a_document_that_was_deleted_is_forgotten_so_the_same_choice_made_again_counts(tmp_path: Path) -> None:
     folder = new_workspace(tmp_path)
     name_tools(folder, "Cursor")

@@ -8,6 +8,7 @@ Without Node the page-script tests are skipped, and the data checks still run.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 import re
 from datetime import date
 from pathlib import Path
@@ -540,7 +541,7 @@ def test_a_section_the_page_cant_read_leaves_the_other_panels_drawn_and_says_so(
     spend["api_keys"] = [None, 5, "key", {"api_key": 7}]
     broken["actions"] = {"items": [None, "do it"], "more": "many"}
 
-    shown = shown_by(page_of(tmp_path / "page", broken))
+    shown = shown_by(page_of(tmp_path / "page", broken), damaged=True)
 
     assert shown["on-pace"] == shown_by(acme_page[1])["on-pace"]
     for filled in ("ov-teams", "teams-table", "vendors-table", "months-table", "next-table", "savings-kpis", "data-summary"):
@@ -556,7 +557,7 @@ def test_a_panel_that_fails_is_named_at_the_foot_and_every_other_panel_is_still_
     acme_page: tuple[dict[str, object], Path], element: str, panel: str
 ) -> None:
     whole = shown_by(acme_page[1])
-    shown = shown_in(run_page(acme_page[1], {"fault": element}))
+    shown = shown_in(run_page(acme_page[1], {"fault": element}), damaged=True)
 
     assert shown["not-drawn"] == f"Part of this page couldn't be drawn from its data ({panel}). Ask Claude to refresh the dashboard."
     drawn = ("on-pace", "kpis", "actions", "ov-teams", "teams-table", "people-table", "next-table", "savings-kpis", "usage-kpis", "data-summary")
@@ -573,7 +574,7 @@ def test_any_one_section_holding_junk_never_stops_the_page_or_blanks_the_tabs(
     broken: dict[str, object] = json.loads(json.dumps(acme_page[0]))
     broken[section] = junk
 
-    shown = shown_by(page_of(tmp_path / "page", broken))
+    shown = shown_by(page_of(tmp_path / "page", broken), damaged=True)
     whole = shown_by(acme_page[1])
 
     assert shown["title"] == "Acme"
@@ -603,7 +604,7 @@ def test_a_part_of_the_wrong_kind_is_named_at_the_foot_and_its_panel_says_it_cou
     broken: dict[str, object] = json.loads(json.dumps(acme_page[0]))
     broken[section] = {"rows": "seven", "opportunities": 3}
 
-    shown = shown_by(page_of(tmp_path / "page", broken))
+    shown = shown_by(page_of(tmp_path / "page", broken), damaged=True)
 
     assert shown["not-drawn"] == f"Part of this page couldn't be drawn from its data ({words}). Ask Claude to refresh the dashboard."
     assert shown[place] == f"{words[0].upper()}{words[1:]} couldn't be read from this page's data."
@@ -618,10 +619,46 @@ def test_the_engines_data_at_every_setup_stage_is_all_of_the_kind_the_page_reads
             assert shown_by(page_of(tmp_path / f"page-{stage}-{view}", dashboard)).get("not-drawn", "") == "", (stage, view)
 
 
+def with_text_for_a_headline_amount(dashboard: dict[str, object]) -> None:
+    headline = dashboard["headline"]
+    assert isinstance(headline, dict)
+    headline["so_far_cents"] = "x"
+
+
+def with_text_for_the_forecast_total(dashboard: dict[str, object]) -> None:
+    headline = dashboard["headline"]
+    assert isinstance(headline, dict) and isinstance(headline["forecast"], dict)
+    headline["forecast"]["total_cents"] = "768436"
+
+
+def with_an_earlier_month_that_is_no_row(dashboard: dict[str, object]) -> None:
+    history = dashboard["history"]
+    assert isinstance(history, list)
+    history[0] = None
+
+
+@pytest.mark.parametrize(("damage", "words"), [
+    (with_text_for_a_headline_amount, "the month's headline"),
+    (with_text_for_the_forecast_total, "the month's headline"),
+    (with_an_earlier_month_that_is_no_row, "the earlier months"),
+])
+@needs_node
+def test_an_amount_that_is_text_or_an_earlier_month_that_is_no_row_is_named_at_the_foot(
+    acme_page: tuple[dict[str, object], Path], tmp_path: Path, damage: Callable[[dict[str, object]], None], words: str
+) -> None:
+    broken: dict[str, object] = json.loads(json.dumps(acme_page[0]))
+    damage(broken)
+
+    shown = shown_by(page_of(tmp_path / "page", broken), damaged=True)
+
+    assert shown["not-drawn"] == f"Part of this page couldn't be drawn from its data ({words}). Ask Claude to refresh the dashboard."
+    assert not [text for text in shown.values() if "NaN" in text or "undefined" in text or "over the — forecast" in text]
+
+
 def test_the_page_and_its_builder_hold_the_same_table_of_parts() -> None:
     template = builder.TEMPLATE.read_text(encoding="utf-8")
     table = template[template.index("const SECTION_KINDS = {"):]
-    in_page = dict(re.findall(r'(\w+): "(part or nothing|part|list)"', table[:table.index("};")]))
+    in_page = dict(re.findall(r'(\w+): "(part or nothing|part|list|rows)"', table[:table.index("};")]))
 
     assert in_page == builder.SECTION_KINDS
 
