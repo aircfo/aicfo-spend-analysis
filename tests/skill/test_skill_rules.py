@@ -176,7 +176,7 @@ def test_the_new_file_is_published_and_checked_before_the_index_is_switched_and_
 
 def test_the_index_is_switched_in_one_write_pinned_to_the_version_the_run_read() -> None:
     step = flat(store_step())
-    assert "in **one write, pinned to the version step 1 noted**" in step
+    assert "in **one write, pinned to the version of the index it replaces**" in step
     assert "**note its version**: step 7 pins to it" in FLAT
 
 
@@ -200,7 +200,7 @@ def test_only_files_the_run_listed_before_the_switch_are_removed_and_never_one_t
 
 
 def test_the_data_file_is_fetched_to_disk_and_never_read_inline() -> None:
-    assert "**Fetch that file from `$PAGE` to disk** (the tools table, \"Fetch a file to disk\"), never with an inline read" in FLAT
+    assert "**Fetch that file from `$DATA` to disk** (the tools table, \"Fetch a file to disk\"), never with an inline read" in FLAT
     assert "**Never `read_file` with `path`**" in FLAT
     assert "in Cowork that means `read_file` with `paths`, never with `path`" in hard_rules()
     # The index is the only thing read from `workspace`: no step lists the collection to rebuild from.
@@ -244,17 +244,20 @@ def test_each_operation_is_given_for_claude_code_and_for_cowork() -> None:
     assert table[0] == "| Operation | Claude Code | Cowork (the `claude-artifacts` tools) |"
     rows = {cells[0]: (cells[1], cells[2]) for cells in ([cell.strip() for cell in line.strip("|").split("|")] for line in table[2:])}
     expected = {
+        "Find an artifact": ("`Artifact` `list`", "`list_artifacts`"),
         "Publish the page": ("`Artifact` publish", "`publish_files`"),
-        "Add one file to the page, keeping the rest": ("`files`", "`publish_files`"),
-        "Remove a file from the page": ("null", "removing one published file"),
-        "List the page's files with their fingerprints": ("`scope` `files`", "`list_files`"),
-        "Fetch a file to disk": ("`out_dir`", "`read_file` with `paths`"),
+        "Add one file to an artifact, keeping the rest": ("`files`", "`base_version`"),
+        "Remove a file from an artifact": ("null", "`remove`"),
+        "List an artifact's files with their fingerprints": ("`scope` `files`", "`list_files`"),
+        "Fetch a file to disk": ("`out_dir`", "`read_file` with `slug` and `paths`"),
         "Read the database": ("`ArtifactData`", "`db_get`"),
-        "Write the database": ("`ArtifactData`", "`db_write`"),
+        "Write the database": ("`ArtifactData`", "`db_write` with `ops`"),
         "A write pinned to a version": ("`if_version`", "`ifVersion`"),
         "Several writes that land together or not at all": ("`batch`", "`db_write`"),
+        "Read or write as a viewer, for proving a rule": ("`as_level`", "`asLevel`"),
         "Set the database's rules": ("`capabilities`", "`declare_capabilities`"),
         "See the rules in force": ("publish result", "`read_declaration`"),
+        "Create a scheduled task": ("scheduler", "`create_trigger`"),
     }
     for operation, (claude_code, cowork) in expected.items():
         assert operation in rows, operation
@@ -264,7 +267,7 @@ def test_each_operation_is_given_for_claude_code_and_for_cowork() -> None:
 
 
 def test_cowork_declares_all_the_rules_together_after_the_first_publish() -> None:
-    assert "`declare_capabilities`, after the first publish, **always all the rules together**; publishing again keeps them" in FLAT
+    assert "`declare_capabilities` with `base_version` and `capabilities`, after the first publish, **always all the rules together**; publishing again keeps them" in FLAT
 
 
 def test_a_refusal_that_looks_like_not_found_counts_only_when_the_owner_can_read_the_document() -> None:
@@ -288,10 +291,23 @@ def test_the_morning_task_is_made_with_the_downloads_folder_and_only_with_a_yes(
     assert "The morning task can't read the Downloads folder, so nothing was refreshed." in FLAT
 
 
-def test_the_security_overview_says_what_protects_the_stored_folder_and_what_isnt_verified() -> None:
-    overview = flat((SKILL_FOLDER / "references" / "security-overview.md").read_text(encoding="utf-8"))
-    assert "**A published file is served to anyone who can open the page and knows the file's name.**" in overview
-    assert "256 bits, new at every store" in overview
-    assert "protected by an unguessable name, not by a platform access rule" in overview
-    assert "**Not yet verified:** that a view-only person can't list a page's files, and can't open older versions of the page." in overview
-    assert "**Older versions of the page keep older copies.**" in overview
+def test_a_second_store_in_one_session_gets_its_own_folders_and_never_rolls_back_past_the_last_store() -> None:
+    assert "**Every store gets a `$STORE-new` and a `$PROOF` of its own**" in FLAT
+    step = flat(store_step())
+    assert "write back the index this write replaced" in step
+    assert "**Never write back an index from before an earlier store of this session: the file it names is gone.**" in step
+    assert "makes a new `$STORE-new` and a new `$PROOF` for each store, pins (c) to the version its last proof noted" in step
+
+
+def test_cowork_is_told_what_its_tools_need_that_claude_codes_dont() -> None:
+    assert "**Cowork's tools take the artifact's `slug`, not its link.**" in FLAT
+    assert "Call `list_files` before any `publish_files` that changes an artifact, and pass `base_version`" in FLAT
+    assert "**In Cowork, every write to a document that already exists needs `ifVersion`**, deletes included" in FLAT
+    assert "never read it into the conversation to get past that" in FLAT
+
+
+def test_nothing_says_the_files_name_is_what_protects_it() -> None:
+    overview = (SKILL_FOLDER / "references" / "security-overview.md").read_text(encoding="utf-8")
+    for claim in ("unguessable", "protected by", "knows the name", "knows the file's name", "name is what"):
+        assert claim not in SKILL, claim
+        assert claim not in overview, claim
