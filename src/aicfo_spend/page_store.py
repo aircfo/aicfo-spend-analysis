@@ -15,8 +15,9 @@ of each download only what something reads:
   and an earlier one only when it totals more than every save kept, so the report can still say
   the newest download shrank;
 - a spend export from an earlier day of the two newest months keeps each person's extra
-  usage and nothing else, which is all the day-by-day view takes from it. Each month's
-  fullest export, the one usage and the report read, stays whole.
+  usage and nothing else, which is all the day-by-day view takes from it;
+- each month's fullest export, the one usage and the report read, keeps every row and only
+  the columns the engine reads, token counts included.
 """
 
 from __future__ import annotations
@@ -56,7 +57,7 @@ from aicfo_spend.raw_store import (
 from aicfo_spend.recommendations import LEDGER_FILE_NAME
 from aicfo_spend.settings import SETTINGS_FILE_NAME
 from aicfo_spend.sources.ramp import read_key_spend
-from aicfo_spend.vendors.anthropic.spend_export import read_spend_export, spend_per_person
+from aicfo_spend.vendors.anthropic.spend_export import columns_read, read_spend_export, spend_per_person
 from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME, PEOPLE_FILE_NAME, git_repo_containing
 
 COLLECTION = "workspace"
@@ -94,6 +95,7 @@ class Packed:
     files: int
     left_out: int  # downloads nothing reads: an old month's daily ones, and saves a later save replaced
     cut_down: int  # earlier days' spend exports, kept as each person's extra usage only
+    columns_only: int  # each month's fullest spend export, kept with only the columns the engine reads
 
 
 def pack(workspace: Path, out: Path, today: date) -> Packed:
@@ -101,8 +103,8 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
     workspace = workspace.expanduser().resolve()
     if not (workspace / SETTINGS_FILE_NAME).is_file():
         raise InputError(f"{workspace} isn't a workspace; set one up with `aicfo-spend init`")
-    kept, left_out, cut_down = _files_to_pack(workspace, today)
-    archive = _archive(workspace, kept, cut_down)
+    kept, left_out, cut_down, columns_only = _files_to_pack(workspace, today)
+    archive = _archive(workspace, kept, cut_down, columns_only)
     text = base64.b64encode(archive).decode("ascii")
     parts = [text[start : start + PART_CHARACTERS] for start in range(0, len(text), PART_CHARACTERS)]
     if len(parts) > MOST_PARTS:
@@ -132,7 +134,7 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
     documents = [_write_document(folder / INDEX_FILE_NAME, index)]
     for name, content in zip(names, parts):
         documents.append(_write_document(folder / f"{name}.json", {"content": content}))
-    return Packed(documents, len(kept), left_out, len(cut_down))
+    return Packed(documents, len(kept), left_out, len(cut_down), len(columns_only))
 
 
 def unpack(documents: Path, folder: Path) -> int:
@@ -236,8 +238,12 @@ def _checked_files(archive: bytes) -> dict[str, bytes]:
     return files
 
 
-def _files_to_pack(workspace: Path, today: date) -> tuple[list[str], int, set[str]]:
-    """The files to pack, how many downloads were left out, and which exports to cut down to each person's spend."""
+def _files_to_pack(workspace: Path, today: date) -> tuple[list[str], int, set[str], set[str]]:
+    """The files to pack, how many downloads were left out, and which exports to cut down.
+
+    Two sets of exports come back: the earlier days' ones, kept as each person's spend, and
+    each month's fullest, kept with every row and only the columns the engine reads.
+    """
     kept = [name for name in TOP_LEVEL_FILES if (workspace / name).is_file()]
     kept += sorted(
         path.relative_to(workspace).as_posix()
@@ -258,7 +264,8 @@ def _files_to_pack(workspace: Path, today: date) -> tuple[list[str], int, set[st
     exports = downloads[CLAUDE_SPEND_EXPORT]
     whole = {fullest.path for month in {Month.of(saved.start) for saved in exports} if (fullest := fullest_in_month(exports, month))}
     cut_down = {saved.path.relative_to(workspace).as_posix() for saved in exports if saved.path in keep and saved.path not in whole}
-    return kept, len(every) - len(keep), cut_down
+    columns_only = {saved.path.relative_to(workspace).as_posix() for saved in exports if saved.path in keep and saved.path in whole}
+    return kept, len(every) - len(keep), cut_down, columns_only
 
 
 def _downloads_to_keep(downloads: dict[str, list[SavedFile]], today: date) -> set[Path]:
@@ -337,7 +344,7 @@ def _keys_total(path: Path) -> Decimal:
 _TOTAL_OF: dict[str, Callable[[Path], Decimal]] = {CLAUDE_SPEND_EXPORT: _export_total, RAMP_API_KEYS: _keys_total}
 
 
-def _archive(workspace: Path, names: list[str], cut_down: set[str]) -> bytes:
+def _archive(workspace: Path, names: list[str], cut_down: set[str], columns_only: set[str]) -> bytes:
     """A gzipped tar of the named files that comes out the same for the same files, whenever it's made."""
     plain = io.BytesIO()
     with tarfile.open(fileobj=plain, mode="w", format=tarfile.PAX_FORMAT) as tar:
@@ -345,6 +352,8 @@ def _archive(workspace: Path, names: list[str], cut_down: set[str]) -> bytes:
             content = (workspace / name).read_bytes()
             if name in cut_down:
                 content = _per_person(content, name)
+            elif name in columns_only:
+                content = _columns_read(content)
             member = tarfile.TarInfo(name)
             member.size = len(content)
             member.mode = 0o644
@@ -363,6 +372,17 @@ def _per_person(content: bytes, name: str) -> bytes:
     except (InputError, UnicodeDecodeError, csv.Error):
         # A file that was put there by hand, unchecked: whoever reads it next says what is wrong with it.
         return content
+
+
+def _columns_read(content: bytes) -> bytes:
+    try:
+        text = content.decode("utf-8-sig")
+        cut = columns_read(text)
+    except (UnicodeDecodeError, csv.Error):
+        # A file that was put there by hand, unchecked: whoever reads it next says what is wrong with it.
+        return content
+    # An export with nothing to drop stays as its own bytes, so packing a rebuilt folder changes nothing.
+    return content if cut == text else cut.encode()
 
 
 def _is_packable(name: str) -> bool:

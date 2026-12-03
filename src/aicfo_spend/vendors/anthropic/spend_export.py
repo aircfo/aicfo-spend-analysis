@@ -69,6 +69,44 @@ def spend_per_person(text: str, label: str) -> str:
 
 # Older exports had only the spend columns; these came later.
 USAGE_COLUMNS = ("total_requests", "total_uncached_input_tokens", "total_cache_read_tokens", "total_completion_tokens")
+# Every column anything here reads, token counts included. claude.ai's export carries more
+# (account and user ids, gross spend, channel ids, whether someone is still a member), and
+# nothing reads those. A test holds this list to the columns the readers below name.
+READ_COLUMNS = (
+    "user_email",
+    "product",
+    "model",
+    "total_requests",
+    "total_net_spend_usd",
+    "total_uncached_input_tokens",
+    "total_cache_read_tokens",
+    "total_cache_write_5m_tokens",
+    "total_cache_write_1h_tokens",
+    "total_completion_tokens",
+)
+
+
+def columns_read(text: str) -> str:
+    """The export with only the columns the engine reads, in the order and with the values it came with.
+
+    The copy stored with the dashboard page keeps this in place of the whole export, so it
+    carries nothing no report uses. Every reader gets the same rows from the result as from
+    the export. No column is added: an export without one of the columns stays without it.
+    An export that already holds nothing else comes back exactly as it was, so cutting a
+    file a second time changes nothing.
+    """
+    rows = list(csv.reader(io.StringIO(text)))
+    if not rows:
+        return text
+    kept = [position for position, column in enumerate(rows[0]) if column in READ_COLUMNS]
+    if not kept or len(kept) == len(rows[0]):
+        return text
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    for row in rows:
+        # A short row is missing its last cells, so the ones it has keep their places.
+        writer.writerow([row[position] for position in kept if position < len(row)])
+    return out.getvalue()
 
 
 @dataclass(frozen=True)
