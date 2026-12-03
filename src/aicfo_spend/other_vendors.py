@@ -183,9 +183,11 @@ def tools_forecast(workspace: Path, settings: Settings, as_of: date) -> dict[str
     """What each vendor that counts is forecast to cost in the month after as_of's, seen on as_of.
 
     Billed monthly: the last whole month saved by then, or as_of's month so far if that's
-    more. Billed yearly: a twelfth of its newest charge in the twelve months before the one
-    forecast, which a charge due again in that month still is. A vendor with nothing saved to
-    go on is absent, which is not the same as a forecast of $0.
+    more. Billed yearly: a twelfth of its charges in the twelve months before the one
+    forecast; when the year a charge paid for has just run out and it hasn't been paid again
+    yet, a twelfth of that charge, since it's expected again. A vendor with nothing saved to
+    go on, a yearly one with no charge saved among them, is absent, which is not the same as
+    a forecast of $0.
     """
     if not settings.other_ai_vendors:
         return {}
@@ -205,6 +207,7 @@ def tools_forecast(workspace: Path, settings: Settings, as_of: date) -> dict[str
                 monthly[name] = max(known)
     # The twelve months before the one forecast: a charge due again in it is still among them.
     in_force = charges_in_force(workspace, current, settings, as_of)
+    due_again = charges_due_again(workspace, current, settings, as_of)
     forecast: dict[str, Decimal] = {}
     for name in settings.tools_counted(target):
         if settings.tool_choice(name, target).billing != YEARLY:
@@ -212,9 +215,14 @@ def tools_forecast(workspace: Path, settings: Settings, as_of: date) -> dict[str
                 forecast[name] = monthly[name]
         elif name in in_force:
             forecast[name] = monthly_share(in_force[name])
-        elif name in monthly:
-            forecast[name] = ZERO
+        elif name in due_again:
+            forecast[name] = monthly_share(due_again[name].amount)
     return forecast
+
+
+def charges_due_again(workspace: Path, month: Month, settings: Settings, as_of: date | None = None) -> dict[str, Charge]:
+    """Each vendor's charge from twelve months before `month`: the year it paid for is up, so it's due again in `month`."""
+    return _charges_in(workspace, _months_back(month, MONTHS_A_YEARLY_CHARGE_COVERS), settings, as_of)
 
 
 def forecast_as_yearly(settings: Settings, month: Month, forecast: Collection[str]) -> list[str]:

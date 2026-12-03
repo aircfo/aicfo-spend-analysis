@@ -16,10 +16,10 @@ from aicfo_spend.errors import InputError, UserError
 from aicfo_spend.forecast import describe_forecast, describe_score, forecast_after
 from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend, summarize_other_ai_spend
-from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
+from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of, saved_forecast
 from aicfo_spend.raw_store import DATES_IN_NAME, REPLACED_NOTE, SOURCES, save_raw
 from aicfo_spend import inbox, page_store, recommendations
-from aicfo_spend.report import build_month, describe_change, summarize
+from aicfo_spend.report import build_month, describe_change, dollars, summarize
 from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Settings, load_settings
 from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_schedule, describe_setup, record_schedule, setup_problems, setup_stages
 from aicfo_spend.spend_table import write_spend_csv
@@ -366,6 +366,17 @@ def _run_forecast(args: argparse.Namespace) -> int:
                 f"a forecast made as of {as_of} is for {forecast.month.label}; score it against that month"
             )
         print("\n" + describe_score(forecast, build_month(workspace, month, settings), other_ai_spend(workspace, month, settings)))
+        try:
+            saved = saved_forecast(workspace, month)
+        except UserError:
+            saved = None
+        if saved is not None:
+            # The page, `pace` and `report` go by the forecast that was saved; this is a replay, which can differ.
+            print(
+                f"\nThis replays the forecast with today's downloads and settings. The forecast saved for {month.label} "
+                f"on {saved.saved_on} was {dollars(saved.total)}, and `report {month.label}`, `pace` and the dashboard "
+                "score that one."
+            )
     return 0
 
 

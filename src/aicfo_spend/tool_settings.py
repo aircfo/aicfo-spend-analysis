@@ -21,7 +21,7 @@ from pathlib import Path
 
 from aicfo_spend.months import Month
 from aicfo_spend.names import bounded, month_name
-from aicfo_spend.other_vendors import YEARLY, charges_in_force, last_charges
+from aicfo_spend.other_vendors import YEARLY, charges_due_again, charges_in_force, last_charges
 from aicfo_spend.raw_store import RAMP_VENDOR_SPEND, fullest_in_month, saved_files
 from aicfo_spend.errors import InputError
 from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Billing, Settings, SettingsError, ToolChoice, load_settings, parse_settings
@@ -328,12 +328,17 @@ def tools_section(workspace: Path, settings: Settings, month: Month) -> Json | N
     paid = read_vendor_spend(saved.path) if saved is not None else {}
     charges = last_charges(workspace, month, settings)
     in_force = charges_in_force(workspace, month, settings)
+    # A yearly charge whose twelve months have just run out is expected again, as the teams table counts it.
+    due_again = charges_due_again(workspace, month, settings)
     ids = document_ids(settings.other_ai_vendors)
     rows: list[Json] = []
     for name in settings.other_ai_vendors:
         choice = settings.tool_choice(name, month)
         charge = charges.get(name)
-        yearly = choice.billing == YEARLY and name in in_force
+        spread = in_force.get(name)
+        if choice.billing == YEARLY and spread is None and name in due_again:
+            charge, spread = due_again[name], due_again[name].amount
+        yearly = choice.billing == YEARLY and spread is not None
         rows.append({
             "vendor": bounded(name),
             # The document in the page's `tools` collection a choice for this tool is saved to.
@@ -345,7 +350,7 @@ def tools_section(workspace: Path, settings: Settings, month: Month) -> Json | N
             "last_paid_cents": _cents(charge.amount) if charge else None,
             "last_paid_month": charge.month.label if charge else None,
             # What's being spread at a twelfth a month: every charge in the last twelve months. Set only for a tool billed yearly.
-            "yearly_charge_cents": _cents(in_force[name]) if yearly else None,
+            "yearly_charge_cents": _cents(spread) if yearly and spread is not None else None,
             # A choice recorded for a later month than this page shows: a refresh on the 1st still
             # shows the month just ended, and a choice never reaches back into it.
             "later": _later_choice(settings, name, month),

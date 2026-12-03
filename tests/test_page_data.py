@@ -1712,7 +1712,8 @@ def test_a_forecast_replayed_for_an_earlier_day_sees_only_the_charges_that_day_c
     settings = load_settings(folder)
 
     assert tools_forecast(folder, settings, THROUGH) == {"Cursor": Decimal("400.00")}
-    assert tools_forecast(folder, settings, date(2026, 10, 10)) == {"Cursor": Decimal("0")}
+    # With no charge saved by that day there is nothing to forecast it from, which isn't a forecast of $0.
+    assert tools_forecast(folder, settings, date(2026, 10, 10)) == {}
 
 
 def test_a_tool_left_out_is_in_no_total_forecast_or_comparison_and_is_still_listed_with_what_it_was_paid(tmp_path: Path) -> None:
@@ -1954,3 +1955,54 @@ def test_report_scores_like_with_like_when_a_tools_billing_changed_after_the_for
         "actual $360.00, $60.00 (20%) over it"
     )
     assert lines[2] == "  doing nothing, calling it 2026-09's $300.00: actual was $60.00 (20%) over it"
+
+
+def test_scoring_a_replay_says_which_forecast_the_page_and_report_go_by(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from aicfo_spend.cli import main
+
+    folder = started(tmp_path, save_ramp, save_the_forecast, october_to_its_end)
+
+    assert main(["forecast", str(folder), "--as-of", "2026-09-30", "--score", "2026-10"]) == 0
+
+    said = capsys.readouterr().out
+    assert "Spend came in $60.00 (20.0%) over the forecast." in said
+    assert "The forecast saved for 2026-10 on 2026-10-01 was $300.00, and `report 2026-10`, `pace` and the dashboard score that one." in said
+
+
+# ---- A yearly tool with nothing to forecast it from, and one due again ----
+
+
+def test_a_yearly_tool_first_charged_after_its_forecast_reads_not_in_forecast_and_never_over(tmp_path: Path) -> None:
+    def yearly_and_not_charged_yet(folder: Path) -> None:
+        write_settings(folder, other_ai_vendors=[{"name": "Cursor", "billing": "yearly"}])
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "0")),
+                 saved_at=SAVED_AT)
+
+    def charged_in_october(folder: Path) -> None:
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer(("Cursor", "2400")), saved_at=LATER)
+
+    dashboard = built(tmp_path, save_ramp, yearly_and_not_charged_yet, save_the_forecast, charged_in_october)
+    tools = named(rows(dashboard, "teams", "rows"), "team", "Company-wide tools")
+
+    assert cursor_row(dashboard)["forecast_cents"] is None
+    assert (tools["standing"], tools["on_pace_for_cents"]) == ("not in forecast", 20000)
+    assert " over" not in " ".join(sentence for sentence in verdict(dashboard) if "ompany-wide" in sentence)
+
+
+def test_a_yearly_charge_whose_year_just_ran_out_is_expected_again_ahead_and_shown_the_same_in_settings(tmp_path: Path) -> None:
+    def charged_a_year_ago(folder: Path) -> None:
+        write_settings(folder, other_ai_vendors=[{"name": "Cursor", "billing": "yearly"}])
+        a_year_ago = Month(2025, 10)
+        save_raw(folder, RAMP_VENDOR_SPEND, a_year_ago.first_day, a_year_ago.last_day, ramp_vendor_spend_answer(("Cursor", "4800")),
+                 saved_at=SAVED_AT)
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer(("Cursor", "0")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, charged_a_year_ago)
+    dashboard = build(folder)
+
+    # October is the renewal month and nothing is paid yet: the months ahead still expect $400 a month.
+    assert tools_forecast(folder, load_settings(folder), THROUGH) == {"Cursor": Decimal("400.00")}
+    assert [number(month, "company_wide_tools_cents") for month in rows(dashboard, "forecast_ahead", "months")] == [40000] * 3
+    setting = named(rows(dashboard, "tools_settings", "rows"), "vendor", "Cursor")
+    assert (setting["yearly_charge_cents"], setting["last_paid_cents"], setting["last_paid_month"]) == (480000, 480000, "2025-10")
+    assert cursor_row(dashboard)["yearly_charge_cents"] == 480000
