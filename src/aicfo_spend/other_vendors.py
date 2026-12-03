@@ -16,9 +16,12 @@ rule on the day it's made. Nothing is scaled up from part of a month. A whole mo
 nothing paid ends that: the tool is taken as cancelled and forecast at $0. Yearly: each
 charge is spread over the twelve months from the one it was paid in, so every one of those
 months counts a twelfth of it, so far, on pace and in the forecast, and a year of them adds
-up to the charge once. When the twelve months are up the charge is expected again: the
-month it's due in is on pace for a twelfth until the month ends without one. What was paid
-is always shown beside what was counted.
+up to the charge once. Two charges in a year, such as seats added part way through, are
+each spread, so a month counts a twelfth of both. When a charge's twelve months are up it's
+expected again: the month it's due in is on pace for a twelfth until the month ends without
+one. What was paid is always shown beside what was counted. Only charges in the saved
+downloads can be spread: a yearly tool with none saved in the last twelve months counts $0,
+and the dashboard says so.
 
 A choice never reaches back: a month before the one it starts in reads as it did. A month's
 forecast is saved once and never changed, so a tool whose billing was changed after the
@@ -66,7 +69,7 @@ YEARLY = "yearly"
 
 @dataclass(frozen=True)
 class Charge:
-    """The newest payment to a vendor, and the month it was made in."""
+    """What a vendor was paid in a month."""
 
     amount: Decimal
     month: Month
@@ -82,12 +85,11 @@ def other_ai_spend(workspace: Path, month: Month, settings: Settings) -> OtherAi
     if saved is None:
         return OtherAiSpend([(name, ZERO) for name in names], None, left_out=left_out)
     paid = _paid(saved, settings)
-    charges = last_charges(workspace, month, settings)
+    in_force = charges_in_force(workspace, month, settings)
     counted: list[tuple[str, Decimal]] = []
     for name in names:
         if settings.tool_choice(name, month).billing == YEARLY:
-            charge = charges.get(name)
-            counted.append((name, monthly_share(charge.amount) if charge else ZERO))
+            counted.append((name, monthly_share(in_force.get(name, ZERO))))
         else:
             counted.append((name, paid[name]))
     differs = {name: paid[name] for name, amount in counted if paid[name] != amount}
@@ -104,7 +106,8 @@ class ToolPace:
     # What the month's saved forecast expected the vendor to cost; None when it had none for
     # it, or had one made under the other kind of billing.
     forecast: Decimal | None = None
-    # The charge being spread, for a vendor billed yearly with one in force; else None.
+    # What's being spread, for a vendor billed yearly: its charges in force, with the one
+    # expected again when that's what the month is on pace for. None when there's none.
     yearly_charge: Decimal | None = None
     # What Ramp paid the vendor in the month so far, whatever is counted for it.
     paid: Decimal = ZERO
@@ -153,7 +156,7 @@ def tools_pace(
     # A month that has ended is on pace for what it was paid, nothing more.
     ended = closed or (saved is not None and saved.end == month.last_day)
     last_month = None if ended else _whole_month(workspace, month.previous_month(), settings)
-    charges = last_charges(workspace, month, settings)
+    in_force = charges_in_force(workspace, month, settings)
     due_again = {} if ended else _charges_in(workspace, _months_back(month, MONTHS_A_YEARLY_CHARGE_COVERS), settings)
     tools: list[ToolPace] = []
     for name in settings.tools_counted(month):
@@ -163,13 +166,13 @@ def tools_pace(
             # The forecast was made under the other billing, so the two don't compare.
             expected = None
         if yearly:
-            charge = charges.get(name)
-            so_far = monthly_share(charge.amount) if charge else ZERO
-            # The year a charge paid for is up: it's expected again until the month ends without one.
-            renewal = None if charge else due_again.get(name)
-            on_pace = monthly_share(renewal.amount) if renewal else so_far
-            spread = charge or renewal
-            tools.append(ToolPace(name, so_far, on_pace, expected, spread.amount if spread else None, paid[name]))
+            spread = in_force.get(name, ZERO)
+            so_far = monthly_share(spread)
+            # The year a charge paid for is up: it's expected again until it's paid or the month ends without it.
+            renewal = due_again.get(name) if not paid[name] else None
+            if renewal is not None:
+                spread += renewal.amount
+            tools.append(ToolPace(name, so_far, monthly_share(spread), expected, spread or None, paid[name]))
         else:
             on_pace = max(paid[name], (last_month or {}).get(name, ZERO))
             tools.append(ToolPace(name, paid[name], on_pace, expected, None, paid[name]))
@@ -200,14 +203,15 @@ def tools_forecast(workspace: Path, settings: Settings, as_of: date) -> dict[str
             known = [amounts[name] for amounts in (so_far, last_month) if amounts is not None]
             if known:
                 monthly[name] = max(known)
-    charges = last_charges(workspace, current, settings, as_of, months=MONTHS_A_YEARLY_CHARGE_COVERS)
+    # The twelve months before the one forecast: a charge due again in it is still among them.
+    in_force = charges_in_force(workspace, current, settings, as_of)
     forecast: dict[str, Decimal] = {}
     for name in settings.tools_counted(target):
         if settings.tool_choice(name, target).billing != YEARLY:
             if name in monthly:
                 forecast[name] = monthly[name]
-        elif name in charges:
-            forecast[name] = monthly_share(charges[name].amount)
+        elif name in in_force:
+            forecast[name] = monthly_share(in_force[name])
         elif name in monthly:
             forecast[name] = ZERO
     return forecast
@@ -222,22 +226,37 @@ def monthly_share(yearly_charge: Decimal) -> Decimal:
     return (yearly_charge / MONTHS_A_YEARLY_CHARGE_COVERS).quantize(CENT, ROUND_HALF_UP)
 
 
-def last_charges(
-    workspace: Path, month: Month, settings: Settings, as_of: date | None = None, months: int = MONTHS_A_YEARLY_CHARGE_COVERS
-) -> dict[str, Charge]:
-    """Each named vendor's newest payment in the `months` months ending with `month`, by vendor.
+def charges_in_force(workspace: Path, month: Month, settings: Settings, as_of: date | None = None) -> dict[str, Decimal]:
+    """Each named vendor's payments in the twelve months ending with `month`, added up, for the vendors paid anything.
 
-    A month counts whether or not it's saved to its last day: a payment seen is a payment
-    made. `as_of` leaves out downloads that reach past that day, so a forecast replayed for an
-    earlier date sees what that date saw.
+    This is what a vendor billed yearly spreads: every charge whose twelve months include
+    `month`. A month counts whether or not it's saved to its last day: a payment seen is a
+    payment made. `as_of` leaves out downloads that reach past that day, so a forecast
+    replayed for an earlier date sees what that date saw.
     """
+    total: dict[str, Decimal] = {}
+    for charges in _charges_by_month(workspace, month, settings, as_of):
+        for name, charge in charges.items():
+            total[name] = total.get(name, ZERO) + charge.amount
+    return total
+
+
+def last_charges(workspace: Path, month: Month, settings: Settings) -> dict[str, Charge]:
+    """Each named vendor's newest payment in the twelve months ending with `month`, by vendor."""
     found: dict[str, Charge] = {}
-    earlier = month
-    for _ in range(months):
-        for name, charge in _charges_in(workspace, earlier, settings, as_of).items():
+    for charges in _charges_by_month(workspace, month, settings, None):
+        for name, charge in charges.items():
             found.setdefault(name, charge)
-        earlier = earlier.previous_month()
     return found
+
+
+def _charges_by_month(workspace: Path, month: Month, settings: Settings, as_of: date | None) -> list[dict[str, Charge]]:
+    """The payments in each of the twelve months ending with `month`, newest month first."""
+    months: list[dict[str, Charge]] = []
+    for _ in range(MONTHS_A_YEARLY_CHARGE_COVERS):
+        months.append(_charges_in(workspace, month, settings, as_of))
+        month = month.previous_month()
+    return months
 
 
 def _charges_in(workspace: Path, month: Month, settings: Settings, as_of: date | None = None) -> dict[str, Charge]:

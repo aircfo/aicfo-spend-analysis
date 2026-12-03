@@ -17,14 +17,19 @@ from pathlib import Path
 
 from aicfo_spend.months import Month
 from aicfo_spend.names import bounded, month_name
-from aicfo_spend.other_vendors import YEARLY, last_charges
+from aicfo_spend.other_vendors import YEARLY, charges_in_force, last_charges
 from aicfo_spend.raw_store import RAMP_VENDOR_SPEND, fullest_in_month, saved_files
-from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Billing, Settings, SettingsError, ToolChoice, load_settings
+from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Billing, Settings, SettingsError, ToolChoice, load_settings, parse_settings
 from aicfo_spend.sources.ramp import read_vendor_spend
 
 Json = dict[str, object]
 
 SECTION_TEXT = "A change here takes effect at the next refresh. It applies from this month on; months that have ended stay as they were."
+# A yearly tool is spread from its charges in the saved downloads, and setup may have begun after the last one.
+NO_CHARGE_SAVED = (
+    "No charge to {name} is saved in the last twelve months, so it counts $0 until one is: save Ramp's spend by "
+    "vendor for the month it was charged in."
+)
 ROW_KEYS = ("vendor", "included", "billing")
 # A page can't hold more tools than this, so a longer list isn't one the page wrote.
 MOST_ROWS = 200
@@ -60,7 +65,10 @@ def set_tool(workspace: Path, vendor: str, month: Month, included: bool | None =
     if (wanted.included, wanted.billing) == (now.included, now.billing):
         return f"{name} is already {_described(wanted)}; nothing changed."
     _write(workspace, settings, name, wanted)
-    return f"{name} is now {_described(wanted)}, from {month_name(month)} on. Months that have ended stay as they were."
+    said = f"{name} is now {_described(wanted)}, from {month_name(month)} on. Months that have ended stay as they were."
+    if wanted.included and wanted.billing == YEARLY and name not in charges_in_force(workspace, month, settings):
+        said += f" {NO_CHARGE_SAVED.format(name=name)}"
+    return said
 
 
 def apply_rows(workspace: Path, rows: object, month: Month) -> Applied:
@@ -106,11 +114,12 @@ def tools_section(workspace: Path, settings: Settings, month: Month) -> Json | N
     saved = fullest_in_month(saved_files(workspace, RAMP_VENDOR_SPEND, month), month)
     paid = read_vendor_spend(saved.path) if saved is not None else {}
     charges = last_charges(workspace, month, settings)
+    in_force = charges_in_force(workspace, month, settings)
     rows: list[Json] = []
     for name in settings.other_ai_vendors:
         choice = settings.tool_choice(name, month)
         charge = charges.get(name)
-        yearly = choice.billing == YEARLY and charge is not None
+        yearly = choice.billing == YEARLY and name in in_force
         rows.append({
             "vendor": bounded(name),
             "included": choice.included,
@@ -119,8 +128,8 @@ def tools_section(workspace: Path, settings: Settings, month: Month) -> Json | N
             "paid_this_month_cents": _cents(paid.get(name.lower(), Decimal(0))) if saved is not None else None,
             "last_paid_cents": _cents(charge.amount) if charge else None,
             "last_paid_month": charge.month.label if charge else None,
-            # The charge being spread at a twelfth a month; set only for a tool billed yearly.
-            "yearly_charge_cents": _cents(charge.amount) if yearly and charge else None,
+            # What's being spread at a twelfth a month: every charge in the last twelve months. Set only for a tool billed yearly.
+            "yearly_charge_cents": _cents(in_force[name]) if yearly else None,
         })
     return {"rows": rows, "billings": list(BILLINGS), "text": SECTION_TEXT}
 
@@ -182,11 +191,11 @@ def _write(workspace: Path, settings: Settings, name: str, wanted: ToolChoice) -
     text = json.dumps(document, indent=2, default=_keep_number) + "\n"
     text = _KEPT_NUMBER.sub(lambda match: match.group(1), text)
     # Written beside the final name, then renamed, so a crash can't leave half a settings file.
+    # Checked before it replaces the file, so a mistake here can never leave settings the next command can't read.
+    parse_settings(json.loads(text, parse_float=Decimal))
     partial = path.with_suffix(".json.partial")
     partial.write_text(text, encoding="utf-8")
     os.replace(partial, path)
-    # A file this wrote must read back, or the next command would fail on it.
-    load_settings(workspace)
 
 
 def _entry_name(entry: object) -> str:

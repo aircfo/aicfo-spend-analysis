@@ -1436,6 +1436,13 @@ def _checks(context: Context) -> Json:
     left_out = [name for name in context.settings.other_ai_vendors if name not in context.settings.tools_counted(month)]
     for name in left_out[:MOST_LISTED]:
         to_note.append({"id": "tool-left-out", "text": f"{short_name(name, 'One tool')} is left out by choice."})
+    if pace.tools is not None:
+        nothing_to_spread = [tool.vendor for tool in pace.tools.vendors
+                             if context.settings.tool_choice(tool.vendor, month).billing == YEARLY and tool.yearly_charge is None]
+        for name in nothing_to_spread[:MOST_LISTED]:
+            fix("yearly-tool-with-no-charge-saved",
+                f"{short_name(name, 'One tool')} is billed yearly and no charge to it is saved in the last twelve months, so it "
+                "counts $0: save Ramp's spend by vendor for the month it was charged in.", 1)
     bills = _bill_counts(context)
     off = sum(_amount(row, "off") for row in _rows(bills["months"]))
     if off:

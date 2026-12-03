@@ -347,7 +347,11 @@ would help, and run the numbers and publish after any of them.
   - `aicfo-spend tool <folder> <vendor> --billing yearly` spreads each of its charges over
     twelve months, a twelfth a month, so one yearly bill isn't expected again next month;
     `--billing monthly` puts it back.
-  The command prints one sentence saying what it recorded. A choice starts this month:
+  The command prints one sentence saying what it recorded. If it adds that no charge to
+  the tool is saved in the last twelve months, the yearly bill was paid before the saved
+  history begins and the tool counts $0 until it's saved: ask which month it was charged
+  in, call `ramp_reporting_query` for that whole month as the daily refresh does for spend
+  by vendor, and `save` it as `ramp-vendor-spend`. A choice starts this month:
   months that have ended keep their numbers, and a billing change made after the month's
   forecast was saved shows as "not in forecast" for that tool until next month's forecast.
   Ask about a tool once, and only while the operator is there, when either is true: it was

@@ -1525,6 +1525,56 @@ def test_the_month_a_yearly_charge_is_paid_in_counts_a_twelfth_and_shows_what_wa
         [("Cursor", Decimal("400.00"))], THROUGH, {"Cursor": Decimal("4800.00")})
 
 
+def test_two_charges_to_a_yearly_tool_in_one_year_are_each_spread(tmp_path: Path) -> None:
+    def seats_added_in_october(folder: Path) -> None:
+        write_settings(folder, other_ai_vendors=[{"name": "Cursor", "billing": "yearly"}])
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "4800")),
+                 saved_at=SAVED_AT)
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer(("Cursor", "200")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, seats_added_in_october)
+    dashboard = build(folder)
+    vendor = cursor_row(dashboard)
+
+    # A twelfth of $5,000, not a twelfth of the $200 paid last.
+    assert (vendor["so_far_cents"], vendor["on_pace_for_cents"], vendor["yearly_charge_cents"], vendor["paid_cents"]) == (
+        41667, 41667, 500000, 20000)
+    assert named(rows(dashboard, "tools_settings", "rows"), "vendor", "Cursor") == {
+        "vendor": "Cursor", "included": True, "billing": "yearly", "paid_this_month_cents": 20000,
+        "last_paid_cents": 20000, "last_paid_month": "2026-10", "yearly_charge_cents": 500000,
+    }
+    assert tools_forecast(folder, load_settings(folder), THROUGH) == {"Cursor": Decimal("416.67")}
+
+
+def test_a_yearly_tool_with_no_charge_saved_counts_nothing_and_the_dashboard_and_the_command_say_why(tmp_path: Path) -> None:
+    def charged_before_setup(folder: Path) -> None:
+        """Cursor's yearly bill was paid in June, before anything was saved; September and October show $0."""
+        write_settings(folder, other_ai_vendors=["Cursor"])
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day, ramp_vendor_spend_answer(("Cursor", "0")),
+                 saved_at=SAVED_AT)
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer(("Cursor", "0")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, charged_before_setup)
+    said = set_tool(folder, "Cursor", OCTOBER, billing="yearly")
+    dashboard = build(folder)
+    june = Month(2026, 6)
+
+    assert said.endswith(
+        "No charge to Cursor is saved in the last twelve months, so it counts $0 until one is: save Ramp's spend by vendor "
+        "for the month it was charged in."
+    )
+    assert (cursor_row(dashboard)["on_pace_for_cents"], cursor_row(dashboard)["yearly_charge_cents"]) == (0, None)
+    assert named(rows(dashboard, "checks", "to_fix"), "id", "yearly-tool-with-no-charge-saved")["text"] == (
+        "Cursor is billed yearly and no charge to it is saved in the last twelve months, so it counts $0: "
+        "save Ramp's spend by vendor for the month it was charged in."
+    )
+    # Saving the month it was charged in is all it takes.
+    save_raw(folder, RAMP_VENDOR_SPEND, june.first_day, june.last_day, ramp_vendor_spend_answer(("Cursor", "4800")), saved_at=LATER)
+    mended = build(folder)
+    assert (cursor_row(mended)["on_pace_for_cents"], cursor_row(mended)["yearly_charge_cents"]) == (40000, 480000)
+    assert not [row for row in rows(mended, "checks", "to_fix") if row["id"] == "yearly-tool-with-no-charge-saved"]
+
+
 def test_marking_a_tool_yearly_leaves_the_months_that_ended_before_as_they_were(tmp_path: Path) -> None:
     folder = started(tmp_path, save_ramp, october_to_its_end, a_yearly_cursor_bill, cursor_is_yearly_from_november, november_so_far)
     settings = load_settings(folder)
