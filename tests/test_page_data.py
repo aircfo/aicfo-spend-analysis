@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from aicfo_spend.bills import BILLS_FILE_NAME
-from aicfo_spend.dashboard import build_dashboard
+from aicfo_spend.bills import BILLS_FILE_NAME, check_bills, read_bills
+from aicfo_spend.dashboard import build_dashboard, cents
 from aicfo_spend.months import Month
 from aicfo_spend.forecast import describe_score, forecast_after
 from aicfo_spend.names import OTHER_MODELS, bounded, cheaper_model_exists, model_label, short_name, whole_dollars
@@ -142,6 +142,12 @@ def built(tmp_path: Path, *steps: Step, view: str = "person", today: date = TODA
     return build_dashboard(folder, load_settings(folder), OCTOBER, today)
 
 
+def alerts(tmp_path: Path) -> list[str]:
+    """What `aicfo-spend pace` warns of for the folder `built` filled, which the page must never contradict."""
+    folder = tmp_path / "acme"
+    return list(pace_of(folder, load_settings(folder), OCTOBER, TODAY).alerts)
+
+
 def name_another_tool(folder: Path) -> None:
     """Perplexity is named in settings after the forecast took its tools in, with $90 paid so far."""
     write_settings(folder, other_ai_vendors=["Cursor", "Granola", "Perplexity"])
@@ -252,8 +258,10 @@ def test_the_parts_add_up_to_the_totals_at_every_setup_stage(tmp_path: Path, sta
 
     for column in ("so_far_cents", "on_pace_for_cents"):
         assert number(headline, column) == added(types, column) == added(teams, column) == number(dashboard, "teams", "total", column)
-    # The page's older sections leave company-wide tools out, and nothing else.
-    assert number(headline, "so_far_cents") == number(dashboard, "pace", "so_far_cents") + tools_so_far
+    # The pace the terminal prints leaves company-wide tools out, and nothing else.
+    folder = tmp_path / "acme"
+    pace = pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    assert number(headline, "so_far_cents") == sum(cents(amount) for amount in pace.so_far.values()) + tools_so_far
     for row in teams:
         assert row["so_far_cents"] == sum(value for value in (row[key] for key in PRODUCT_KEYS) if isinstance(value, int))
 
@@ -273,7 +281,7 @@ def test_the_parts_add_up_to_the_totals_at_every_setup_stage(tmp_path: Path, sta
         assert compared + left_out == number(headline, "on_pace_for_cents")
         assert number(headline, "vs_forecast", "cents") == compared - forecast
         assert number(headline, "vs_forecast", "cents") == added(teams, "vs_forecast_cents") == added(types, "vs_forecast_cents")
-        assert forecast == number(dashboard, "pace", "plan", "total_cents") + added(tools, "forecast_cents")
+        assert pace.plan is not None and forecast == cents(pace.plan.total) + added(tools, "forecast_cents")
         assert part(headline, "forecast", "partial") is (left_out > 0)
         assert (part(dashboard, "daily", "forecast_line") is None) is (left_out > 0)
         for row in [*teams, *types]:
@@ -388,7 +396,7 @@ def test_finishing_a_setup_stage_after_the_forecast_was_saved_doesnt_read_as_ove
         assert row["forecast_cents"] is not None and abs(number(row, "vs_forecast_cents")) < 2000
     assert abs(number(headline, "vs_forecast", "cents")) < 2000
     assert not [action for action in rows(dashboard, "actions", "items") if action["rule"] == "team-over-forecast"]
-    assert not [alert for alert in rows(dashboard, "alerts") if str(alert).startswith("Over pace")]
+    assert not [alert for alert in alerts(tmp_path / "after") if alert.startswith("Over pace")]
     assert part(headline, "verdict", "drivers", "team") is None
 
 
@@ -408,8 +416,8 @@ def test_company_wide_tools_count_in_the_headline_as_their_own_group_pinned_befo
         {"vendor": "Cursor", "so_far_cents": 50000, "on_pace_for_cents": 50000, "forecast_cents": 48000, "yearly_charge_cents": None},
         {"vendor": "Granola", "so_far_cents": 0, "on_pace_for_cents": 0, "forecast_cents": 0, "yearly_charge_cents": None},
     ]
-    # The older sections the current page reads are untouched by the tools.
-    assert dashboard["pace"] == without["pace"] and dashboard["spend"] == without["spend"]
+    # The three spend types are untouched by the tools.
+    assert dashboard["spend"] == without["spend"]
 
 
 def test_the_headline_compares_the_pace_with_the_saved_forecast_and_says_when_it_was_made(tmp_path: Path) -> None:
@@ -443,7 +451,7 @@ def test_tools_join_a_saved_forecast_once_and_a_tool_named_after_that_is_left_ou
     assert part(headline, "forecast", "not_covered_text") == (
         "The forecast doesn't cover some company-wide tools, so the $90 on pace there is left out of the comparison."
     )
-    assert dashboard["alerts"] == before["alerts"]
+    assert alerts(tmp_path / "after") == alerts(tmp_path / "before")
 
 
 @pytest.mark.parametrize("view", ["person", "team"])
@@ -472,10 +480,7 @@ def test_a_forecast_that_covers_only_api_is_compared_with_api_alone(tmp_path: Pa
     ]
     assert part(dashboard, "daily", "forecast_line") is None
     assert not [action for action in rows(dashboard, "actions", "items") if action["rule"] == "team-over-forecast"]
-    assert not [alert for alert in rows(dashboard, "alerts") if str(alert).startswith("Over pace")]
-    # The older keys agree: the same covered types and the same like-for-like pace.
-    assert part(dashboard, "pace", "plan", "covers") == ["api"]
-    assert part(dashboard, "pace", "plan", "compared_cents") == 31000
+    assert not [alert for alert in alerts(tmp_path) if alert.startswith("Over pace")]
 
 
 def test_a_team_whose_spend_the_forecast_doesnt_cover_is_marked_so_and_never_over(tmp_path: Path) -> None:
@@ -601,7 +606,7 @@ def test_a_team_far_over_its_forecast_becomes_an_action(tmp_path: Path) -> None:
     assert action["amount_cents"] == team["vs_forecast_cents"] and team["standing"] == "over"
     # No download of September ends on the same day, so no key's rise is known.
     assert part(dashboard, "headline", "verdict", "drivers") == {"type": "api", "team": "Engineering", "api_key": None}
-    assert any(str(alert).startswith("Over pace: 2026-10") for alert in rows(dashboard, "alerts"))
+    assert any(alert.startswith("Over pace: 2026-10") for alert in alerts(tmp_path))
 
 
 def test_a_team_a_little_over_its_forecast_is_not_an_action(tmp_path: Path) -> None:
@@ -953,10 +958,11 @@ def test_the_method_doesnt_mention_seats_before_seats_are_priced(tmp_path: Path)
 def test_the_bill_check_counts_a_line_setup_hasnt_reached_as_not_checked(tmp_path: Path) -> None:
     dashboard = built(tmp_path, save_ramp, enter_a_bill)
     month = rows(dashboard, "checks", "bills", "months")[0]
-    line = rows(rows(dashboard, "bills")[0], "lines")[0]
+    settings = load_settings(tmp_path / "acme")
+    line = check_bills(build_month(tmp_path / "acme", SEPTEMBER, settings), read_bills(tmp_path / "acme", settings), settings)[0]
 
     assert month == {"month": "2026-09", "checked": 1, "match": 0, "off": 0, "not_checked": 1, "not_judged": 0}
-    assert line["not_checked"] == "seat prices aren't set up yet"
+    assert line.not_checked == "seat prices aren't set up yet"
     assert not [item for item in rows(dashboard, "checks", "to_fix") if item["id"] == "bills-off"]
 
 
@@ -1082,7 +1088,7 @@ def test_the_pace_printout_the_alert_and_the_page_reach_the_same_cent(tmp_path: 
 
     assert cents_of(pace.total_projected) == number(dashboard, "headline", "on_pace_for_cents")
     assert cents_of(pace.projected_against_forecast) == number(dashboard, "headline", "vs_forecast", "compared_cents")
-    assert cents_of(sum(pace.projected.values(), Decimal(0))) == added(rows(dashboard, "pace", "by_team"), "on_pace_for_cents")
+    assert cents_of(sum(pace.projected.values(), Decimal(0))) == added(rows(dashboard, "teams", "rows"), "on_pace_for_cents")
 
 
 def cents_of(amount: Decimal) -> int:
@@ -1395,7 +1401,7 @@ def test_names_from_files_are_cut_to_a_length_a_table_can_show(tmp_path: Path) -
         save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH, ramp_vendor_spend_answer((long_vendor, "10")), saved_at=LATER)
 
     dashboard = built(tmp_path, save_ramp, long_names)
-    longest = max((len(text) for text in strings_in({name: dashboard[name] for name in (*NEW_SECTIONS, "spend", "notes", "pace")})), default=0)
+    longest = max((len(text) for text in strings_in({name: dashboard[name] for name in (*NEW_SECTIONS, "spend", "notes")})), default=0)
 
     assert bounded("x" * 80) == "x" * 80 and bounded("x" * 81) == "x" * 79 + "…"
     assert rows(dashboard, "spend", "api_keys")[0]["api_key"] == "k" * 79 + "…"
@@ -1659,6 +1665,14 @@ def test_the_months_ahead_open_with_one_sentence_against_this_months_pace_and_it
     assert lead.startswith("November is forecast at $")
     assert "October's pace" in lead and lead.endswith(".")
     assert part(dashboard, "forecast_ahead", "not_set_up_text") is None
+
+
+def test_the_months_ahead_sentence_sets_next_month_against_what_a_closed_month_ended_at(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, save_ramp, save_the_forecast, october_to_its_end, today=NOVEMBER_5)
+
+    assert part(dashboard, "forecast_ahead", "lead_text") == (
+        "November is forecast at $360, level with what October ended at, and $60 (20%) above what was forecast for October."
+    )
 
 
 def test_a_forecast_from_ramp_alone_says_which_spend_it_leaves_out(tmp_path: Path) -> None:

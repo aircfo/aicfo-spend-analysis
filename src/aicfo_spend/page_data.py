@@ -1337,12 +1337,12 @@ def _ahead_lead(context: Context, headline: Json, next_total: int) -> str:
     on_pace = _amount(headline, "on_pace_for_cents")
     move = next_total - on_pace
     share = percent_of(move, on_pace)
-    paced = "what it ended at" if context.closed and context.whole else "pace"
+    paced = f"what {this} ended at" if context.closed and context.whole else f"{this}'s pace"
     if abs(move) < ON_FORECAST_WITHIN_CENTS or share == 0:
-        against_pace = f"level with {this}'s {paced}"
+        against_pace = f"level with {paced}"
     else:
         against_pace = (f"{cents_as_dollars(abs(move))}{'' if share is None else f' ({abs(share)}%)'} "
-                        f"{'above' if move > 0 else 'below'} {this}'s {paced}")
+                        f"{'above' if move > 0 else 'below'} {paced}")
     text = f"{following} is forecast at {cents_as_dollars(next_total)}, {against_pace}"
     saved = headline.get("forecast")
     gap = headline.get("vs_forecast")

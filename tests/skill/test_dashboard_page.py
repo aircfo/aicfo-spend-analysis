@@ -98,7 +98,7 @@ def test_a_mid_setup_page_carries_what_is_done_and_what_is_next(mid_setup: Json)
 
 
 def test_the_setup_checklist_and_everything_for_editors_start_hidden() -> None:
-    for element_id in ("setup-panel", "tab-page-settings", "page-settings", "drop-panel", "drop-zone", "old-data"):
+    for element_id in ("setup-panel", "tab-page-settings", "page-settings", "drop-panel", "drop-zone", "no-data", "not-drawn"):
         assert " hidden" in opening_tag(TEMPLATE, element_id), f"{element_id} would show before the page knows it should"
     assert "Ask Claude to continue setup" in TEMPLATE
 
@@ -133,7 +133,8 @@ def test_settings_opens_only_after_the_viewer_is_known_to_be_an_editor() -> None
 
 
 def test_no_value_is_ever_written_as_markup() -> None:
-    for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "createContextualFragment", "srcdoc", "eval("):
+    for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "setHTMLUnsafe", "setHTML", "parseHTMLUnsafe", "DOMParser",
+                   "document.write", "createContextualFragment", "srcdoc", "eval(", "new Function"):
         assert unsafe not in TEMPLATE, f"the page uses {unsafe}"
 
 

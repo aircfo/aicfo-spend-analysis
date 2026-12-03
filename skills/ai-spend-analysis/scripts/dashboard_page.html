@@ -47,8 +47,10 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .column { max-width: 1040px; margin-inline: auto; }
 h1, h2, h3 { margin: 0; text-wrap: balance; }
 p { margin: 0; }
-:focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
-summary { cursor: pointer; }
+/* The focus ring is the ink colour, which stands out on every surface in both themes; the masthead is dark in both, so there it is the highlight. */
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.masthead :focus-visible { outline-color: var(--highlight); }
+summary { cursor: pointer; padding-block: 13px; margin-block: -13px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Masthead and tabs. The tab row wraps onto a second row on a phone, so no tab hides off the edge. */
@@ -75,16 +77,17 @@ main { padding-block: 28px 16px; }
 .panel-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
 h2 { font-family: var(--font-display); font-size: 18px; font-weight: 600; }
 h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; border-top: 1px solid var(--line); padding-top: 14px; }
-.aside { font-size: 13px; color: var(--muted); }
+.aside { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .aside b { color: var(--ink-2); font-weight: 600; }
-.lead { font-size: 17px; color: var(--ink-2); max-width: 66ch; }
+.lead { font-size: 17px; color: var(--ink-2); max-width: 66ch; overflow-wrap: anywhere; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: start; }
 @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
-.empty { color: var(--ink-2); font-size: 14px; }
-.link-button { appearance: none; background: none; border: none; padding: 0; font: inherit; font-size: 14px; color: var(--under); font-weight: 500; cursor: pointer; text-decoration: none; }
+.empty { color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
+/* The padding with its negative margin makes the touch target 44px tall without moving the text. */
+.link-button { appearance: none; background: none; border: none; padding: 12px 0; margin: -12px 0; font: inherit; font-size: 14px; color: var(--under); font-weight: 500; cursor: pointer; text-decoration: none; }
 .link-button:hover { text-decoration: underline; }
 .button { appearance: none; background: none; border: 1px solid var(--line-2); border-radius: 8px; padding: 0 14px; min-height: 44px; font: inherit; font-size: 14px; color: var(--under); font-weight: 500; cursor: pointer; }
-.button.small { min-height: 32px; font-size: 13px; padding: 0 10px; }
+.button.small { font-size: 13px; padding: 0 10px; }
 .button.primary { background: var(--under); border-color: var(--under); color: var(--surface); font-weight: 600; }
 .button:disabled { opacity: 0.6; cursor: default; }
 .panel-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 16px; font-size: 13px; color: var(--muted); }
@@ -96,7 +99,7 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); }
 .legend > span { display: inline-flex; align-items: center; gap: 6px; }
 
-.banner { border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; background: var(--warning-soft); color: var(--ink); }
+.banner { overflow-wrap: anywhere; border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; background: var(--warning-soft); color: var(--ink); }
 .banner strong { color: var(--warning); font-weight: 600; }
 
 /* Setup that isn't finished: what's done, what's next and what it adds */
@@ -211,14 +214,14 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .actions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .actions.side { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
 @media (max-width: 760px) { .actions.side { grid-template-columns: 1fr; } }
-.action { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 12px 0; border-top: 1px solid var(--line); align-content: start; }
+.action { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 2px 16px; padding: 12px 0; border-top: 1px solid var(--line); align-content: start; }
 .actions:not(.side) .action:first-child, .actions.side .action:nth-child(-n+2) { border-top: none; padding-top: 2px; }
 @media (max-width: 760px) { .actions.side .action:nth-child(2) { border-top: 1px solid var(--line); padding-top: 12px; } }
 .action-title { font-weight: 600; overflow-wrap: anywhere; }
-.action-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--under); }
+.action-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: var(--under); min-width: 0; max-width: 100%; }
 .action-value.plain { color: var(--ink-2); }
-.action-why { grid-column: 1 / -1; font-size: 14px; color: var(--ink-2); }
-.action-who { font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+.action-why { grid-column: 1 / -1; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; min-width: 0; }
+.action-who { font-size: 12px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
 .more { font-size: 14px; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
 @media (max-width: 560px) { .action { grid-template-columns: 1fr; } .action-value { text-align: left; } }
 
@@ -235,7 +238,8 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
 th { white-space: normal; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
-th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; font-variant-numeric: normal; overflow-wrap: anywhere; }
+/* A name wraps between words and only breaks inside one that is longer than the column, which is never narrower than a short word. */
+th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; font-variant-numeric: normal; overflow-wrap: break-word; min-width: 96px; max-width: 320px; }
 th.l, td.l { text-align: left; }
 td.l { color: var(--ink-2); white-space: normal; }
 tbody tr:last-child td { border-bottom: none; }
@@ -262,26 +266,28 @@ td.bar-cell { padding-left: 24px; }
 .mstack { position: relative; width: min(46px, 78%); display: flex; flex-direction: column-reverse; gap: 1px; min-height: 2px; }
 .mstack.ahead { outline: 2px dashed var(--line-2); outline-offset: 2px; }
 .mseg { width: 100%; min-height: 1px; }
-.mseg.past { background: var(--bar); }
+/* Past months are a tint with an edge, so they can't be taken for the company-wide tools segment. */
+.mseg.past { background: color-mix(in srgb, var(--bar) 35%, var(--surface)); box-shadow: inset 0 0 0 1px var(--bar); }
 .mseg.pending { flex: 1; border: 2px dashed var(--line-2); border-bottom: none; box-sizing: border-box; }
 .mtick { position: absolute; left: -7px; right: -7px; height: 3px; margin-bottom: -1px; background: var(--ink); }
 .mlabel { text-align: center; font-size: 13px; color: var(--ink-2); min-width: 0; }
 .msub { display: block; font-size: 12px; color: var(--muted); }
 .msub.over { color: var(--over); font-weight: 600; } .msub.under { color: var(--under); font-weight: 600; }
 .k-pending { width: 10px; height: 10px; border: 2px dashed var(--line-2); box-sizing: border-box; }
-.k-ahead { width: 10px; height: 10px; outline: 2px dashed var(--line-2); outline-offset: -2px; }
+.k-ahead { width: 8px; height: 8px; margin: 3px; background: var(--bar); outline: 2px dashed var(--line-2); outline-offset: 2px; }
 .k-line { width: 16px; height: 3px; background: var(--ink); }
 
 /* The what-if scenario */
 .levers { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 16px 24px; }
 .lever { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 10px; }
 .lever label, .lever .figure-label { font-size: 13px; color: var(--muted); }
-.lever input[type="range"] { grid-column: 1 / -1; width: 100%; accent-color: var(--under); min-height: 28px; }
+.lever input[type="range"] { grid-column: 1 / -1; width: 100%; accent-color: var(--under); min-height: 44px; }
 .lever output { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
 .lever-ends { grid-column: 1 / -1; display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
 .lever-number, .hires-input { font: inherit; font-size: 14px; color: var(--ink); background: var(--field); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 8px; font-variant-numeric: tabular-nums; }
-.lever-number { grid-column: 1 / -1; width: 100%; box-sizing: border-box; min-height: 36px; }
-.hires-input { width: 72px; text-align: right; min-height: 32px; }
+.lever-number { grid-column: 1 / -1; width: 100%; box-sizing: border-box; min-height: 44px; }
+.hires-input { width: 72px; text-align: right; min-height: 44px; }
+.lever-note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
 .whatif-result { font-size: 16px; border-top: 1px solid var(--line); padding-top: 14px; color: var(--ink-2); }
 .whatif-result b { font-size: 20px; color: var(--ink); font-variant-numeric: tabular-nums; }
 .scenario-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
@@ -296,7 +302,7 @@ td.bar-cell { padding-left: 24px; }
 .use-bar .used, .sw.used { background: var(--under); }
 .use-bar .idle, .sw.idle { background: var(--bar); }
 .use-bar .unreported, .sw.unreported { background: repeating-linear-gradient(135deg, var(--bar) 0 4px, var(--surface) 4px 7px); }
-.sw.past { background: var(--bar); }
+.sw.past { background: color-mix(in srgb, var(--bar) 35%, var(--surface)); box-shadow: inset 0 0 0 1px var(--bar); }
 .sw.empty { background: var(--surface); border: 1px solid var(--line-2); box-sizing: border-box; }
 
 /* Settings: files for the next refresh, and the seat roster. Shown only to people who can edit the page. */
@@ -308,9 +314,9 @@ td.bar-cell { padding-left: 24px; }
 .drop-list { list-style: none; margin: 0; padding: 0; }
 .drop-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
 .drop-name { font-weight: 600; overflow-wrap: anywhere; }
-.drop-state { grid-column: 1; font-size: 13px; color: var(--ink-2); }
+.drop-state { grid-column: 1; font-size: 13px; color: var(--ink-2); overflow-wrap: anywhere; min-width: 0; }
 .drop-state.refused { color: var(--over); }
-.drop-price { grid-column: 1 / -1; font-size: 13px; color: var(--warning); }
+.drop-price { grid-column: 1 / -1; font-size: 13px; color: var(--warning); overflow-wrap: anywhere; }
 .message { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 .roster-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 .search { appearance: none; font: inherit; font-size: 14px; color: var(--ink); background: var(--field); border: 1px solid var(--line-2); border-radius: 8px; padding: 0 12px; min-height: 44px; width: min(300px, 100%); box-sizing: border-box; }
@@ -322,7 +328,7 @@ td.bar-cell { padding-left: 24px; }
 .skeleton { display: flex; flex-direction: column; gap: 8px; }
 .skeleton-row { height: 36px; border-radius: 6px; background: var(--line); }
 
-.dataline { font-size: 13px; color: var(--muted); }
+.dataline { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .dataline ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .dataline b { color: var(--ink-2); font-weight: 600; }
 .method ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
@@ -383,7 +389,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
 <main class="gutter">
   <div class="column">
-    <p class="empty" id="old-data" hidden>This page was built from data an older version of the tool wrote. Ask Claude to refresh the dashboard.</p>
+    <p class="empty" id="no-data" hidden>This page has no dashboard data in it. Ask Claude to refresh the dashboard.</p>
 
     <section class="tabpanel" role="tabpanel" id="overview" aria-labelledby="tab-overview">
       <div class="banner" id="stale" role="status" hidden></div>
@@ -399,7 +405,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
       <section class="verdict" aria-label="Where this month is heading">
         <div class="verdict-line">
-          <span class="hero-label">On pace for</span>
+          <span class="hero-label" id="hero-label">On pace for</span>
           <span class="hero" id="on-pace">—</span>
           <span class="chip none" id="pace-chip"></span>
         </div>
@@ -499,6 +505,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       <p class="empty" id="forecast-nothing" hidden></p>
       <div class="stack" id="forecast-body">
       <p class="empty" id="forecast-unready" hidden>No forecast yet for the months ahead. The next refresh makes one once there is spend saved to make it from.</p>
+      <p class="lead" id="forecast-lead" hidden></p>
+      <p class="banner" id="forecast-partial" role="note" hidden></p>
       <section class="kpis" id="forecast-kpis" aria-label="The months ahead in four numbers"></section>
 
       <section class="panel" aria-labelledby="months-heading">
@@ -523,6 +531,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         <p class="empty" id="scenario-unset" hidden>Not set up yet: the what-if needs seat prices and the seat roster. Ask Claude to continue setup.</p>
         <div id="scenario-body" class="stack">
           <div class="levers">
+            <div class="lever">
+              <label for="lever-hires">New hires</label>
+              <input type="text" id="lever-hires" class="lever-number" value="0" inputmode="numeric">
+              <span class="lever-note">Or set them team by team, below.</span>
+            </div>
             <div class="lever" id="lever-premium-wrap" hidden>
               <label for="lever-premium">New hires on Premium</label>
               <output id="lever-premium-out" for="lever-premium"></output>
@@ -556,7 +569,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
           <details class="as-table">
             <summary>New hires by team</summary>
             <div class="table-wrap"><table id="scenario-table"></table></div>
-            <p class="aside">New hires get a Claude seat and their team's average extra usage, filling unassigned seats first. Known changes aren't scaled.</p>
+            <p class="aside">New hires get a Claude seat and their team's average extra usage (the company's average when no team is given), filling unassigned seats first. Known changes aren't scaled.</p>
           </details>
         </div>
       </section>
@@ -599,7 +612,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       </section>
 
       <section class="panel" aria-labelledby="least-heading" id="least-panel" hidden>
-        <div class="panel-head"><h2 id="least-heading">Seat Use by Person</h2><span class="aside">Least used first</span></div>
+        <div class="panel-head"><h2 id="least-heading">Seat Use by Person</h2><span class="aside" id="least-note">Least used first</span></div>
         <div class="table-wrap" id="least-wrap"><table id="least-table"></table></div>
         <p class="aside" id="least-foot"></p>
       </section>
@@ -612,7 +625,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     </section>
 
     <section class="tabpanel" role="tabpanel" id="usage" aria-labelledby="tab-usage" hidden>
-      <p class="empty" id="usage-empty" hidden>Not set up yet: who uses Claude, and how much, comes from the Claude usage export. Ask Claude to continue setup.</p>
+      <p class="empty" id="usage-empty" hidden>Not set up yet: who uses Claude, and how much, comes from the Claude usage export. Once it's saved, this tab shows requests, seats used, and use by team, product and model. Ask Claude to continue setup.</p>
       <div id="usage-body" class="stack">
         <section class="kpis three" id="usage-kpis" aria-label="Claude use this month"></section>
 
@@ -647,7 +660,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       <section class="panel" id="settings-setup" aria-labelledby="settings-setup-heading">
         <div class="panel-head"><h2 id="settings-setup-heading">Setup</h2><span class="aside" id="settings-setup-count"></span></div>
         <ul class="setup-list" id="settings-setup-list"></ul>
-        <p class="aside">To start or redo a step, ask Claude to continue setup.</p>
+        <p class="aside" id="settings-setup-how">To start or redo a step, ask Claude to continue setup.</p>
       </section>
 
       <section class="panel" id="drop-panel" aria-labelledby="drop-heading" data-ready="__DROP_OFFS__" hidden>
@@ -706,6 +719,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       <summary id="data-summary"></summary>
       <ul id="data-notes"></ul>
     </details>
+    <p class="empty" id="not-drawn" role="status" hidden></p>
     <p id="made-with"></p>
   </div>
 </footer>
@@ -716,9 +730,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 // page decides a number or a verdict: figures, standings and sentences come from the data, and
 // the only arithmetic is where to draw a bar or a line. The one exception is the what-if, which
 // is a calculator by design and says so. Every value from the data is set as text, never markup.
+// Each panel is drawn on its own, so data one panel can't read leaves the others standing.
 (function () {
   "use strict";
-  const data = JSON.parse(document.getElementById("spend-data").textContent);
+  const loaded = JSON.parse(document.getElementById("spend-data").textContent);
+  const data = loaded && typeof loaded === "object" && !Array.isArray(loaded) ? loaded : {};
   const SVG = "http://www.w3.org/2000/svg";
   const TAB_IDS = ["overview", "spend", "forecast", "savings", "usage", "page-settings"];
   const TYPE_CLASS = { "seats": "bg-seats", "company-wide tools": "bg-tools", "extra usage": "bg-extra", "api": "bg-api" };
@@ -749,17 +765,45 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
   const words = (value) => typeof value === "string" ? value : "";
   const list = (value) => Array.isArray(value) ? value : [];
-  const part = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const isPart = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+  const part = (value) => isPart(value) ? value : {};
+  // A list of rows, keeping only the entries that are rows.
+  const rowsOf = (value) => list(value).filter(isPart);
+  const wordsOf = (value) => list(value).filter((each) => typeof each === "string");
+  // Every standing the engine gives a figure set against its forecast; anything else reads as no forecast.
+  const STANDINGS = ["on", "over", "under", "no forecast", "not in forecast", "not set up", "no data yet"];
+  const standingOf = (row) => STANDINGS.includes(row.standing) ? row.standing : "no forecast";
+  const notDrawn = [];
+  function panel(name, fill) {
+    try { fill(); } catch (error) { notDrawn.push(name); }
+  }
   // Whole dollars everywhere. Something with no figure behind it prints a dash, never $0.
-  const money = (cents) => !isNumber(cents) ? DASH : (cents < 0 ? "−" : "") + "$" + Math.round(Math.abs(cents) / 100).toLocaleString("en-US");
-  const signed = (cents) => !isNumber(cents) ? DASH : Math.round(Math.abs(cents) / 100) === 0 ? "$0" : (cents > 0 ? "+" : "−") + money(Math.abs(cents));
+  const wholeDollars = (cents) => Math.round(Math.abs(cents) / 100);
+  const money = (cents) => !isNumber(cents) ? DASH : (cents < 0 && wholeDollars(cents) > 0 ? "−" : "") + "$" + wholeDollars(cents).toLocaleString("en-US");
+  const signed = (cents) => !isNumber(cents) ? DASH : wholeDollars(cents) === 0 ? "$0" : (cents > 0 ? "+" : "−") + money(Math.abs(cents));
+  // A rounded figure for a rate that isn't a promise: "about $119,000".
+  const aboutMoney = (cents) => {
+    if (!isNumber(cents)) return DASH;
+    const dollars = wholeDollars(cents);
+    const to = dollars >= 10000 ? 1000 : dollars >= 1000 ? 100 : 1;
+    return (to > 1 ? "about " : "") + (cents < 0 && dollars > 0 ? "−" : "") + "$" + (Math.round(dollars / to) * to).toLocaleString("en-US");
+  };
+  // Money short enough for an axis or a narrow bar: $950, $9.8k, $1.2M.
   const shortMoney = (cents) => {
     if (!isNumber(cents)) return DASH;
     const dollars = Math.abs(cents) / 100;
-    return dollars >= 1000 ? "$" + (dollars / 1000).toFixed(1) + "k" : "$" + Math.round(dollars);
+    const trim = (value) => String(Number(value.toFixed(1)));
+    const sign = cents < 0 && Math.round(dollars) > 0 ? "−" : "";
+    return sign + "$" + (dollars >= 1000000 ? trim(dollars / 1000000) + "M" : dollars >= 1000 ? trim(dollars / 1000) + "k" : Math.round(dollars).toLocaleString("en-US"));
   };
   const count = (value) => isNumber(value) ? value.toLocaleString("en-US") : DASH;
-  const percent = (value) => !isNumber(value) ? "" : (value > 0 ? "+" : value < 0 ? "−" : "") + Math.abs(value) + "%";
+  // Whole percents, with the sign taken after rounding so nothing reads "−0%".
+  const wholePercent = (value) => Math.round(Math.abs(value));
+  const percent = (value) => !isNumber(value) ? "" : (wholePercent(value) === 0 ? "" : value > 0 ? "+" : "−") + wholePercent(value) + "%";
+  // A share of a whole, where a sliver that rounds to nothing still isn't nothing.
+  const sharePercent = (value, some) => !isNumber(value) ? "" : wholePercent(value) === 0 && some ? "<1%" : wholePercent(value) + "%";
+  // A change with its percent, or "no change" when it rounds to nothing.
+  const changeWords = (cents, share) => !isNumber(cents) ? DASH : wholeDollars(cents) === 0 ? "no change" : signed(cents) + (isNumber(share) && wholePercent(share) > 0 ? " (" + percent(share) + ")" : "");
   const plural = (value, one, many) => count(value) + " " + (value === 1 ? one : many);
   const monthName = (label) => {
     const [year, month] = words(label).split("-").map(Number);
@@ -779,11 +823,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const dayOfMonth = (iso) => Number(words(iso).slice(8, 10)) || 0;
   const listOf = (items) => items.length < 2 ? items.join("") : items.slice(0, -1).join(", ") + " and " + items[items.length - 1];
   const sentence = (value) => value.charAt(0).toUpperCase() + value.slice(1);
+  // The engine's notes are written for the terminal: here file names, ISO dates and cents are put in the page's words.
+  const plainNote = (text) => sentence(text.replace(/\S+_saved-\S+\.(?:json|csv)\b/g, "a saved download").replace(/\b\d{4}-\d{2}-\d{2}\b/g, (iso) => dayName(iso))
+    .replace(/(\$[\d,]+)\.00\b/g, "$1").replace(/ of api\b/g, " of API spend")) + ".";
   const vendorName = (vendor) => Object.hasOwn(VENDOR_COMPANIES, vendor) ? VENDOR_COMPANIES[vendor] : words(vendor);
   const share = (value, top) => (top > 0 && isNumber(value) ? Math.max(0, value) / top * 100 : 0) + "%";
 
   const about = part(data.about);
-  const headline = data.headline ? part(data.headline) : null;
+  const headline = isPart(data.headline) ? data.headline : null;
   const month = words(about.month);
   const thisMonth = monthName(month);
 
@@ -831,8 +878,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   showTab(location.hash.slice(1));
 
   if (!headline) {
-    byId("old-data").hidden = false;
-    // Settings keeps its panels: the roster and the drop panel don't need the newer data.
+    // A page built with nothing in it says so. Settings keeps its panels: they read the database.
+    byId("no-data").hidden = false;
     TAB_IDS.filter((id) => id !== "page-settings").forEach((id) => byId(id).replaceChildren());
     return;
   }
@@ -843,43 +890,52 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const counts = part(data.counts);
   const checks = part(data.checks);
   const ahead = part(data.forecast_ahead);
-  const usage = data.usage ? part(data.usage) : null;
-  const people = data.people ? part(data.people) : null;
-  const types = list(headline.by_type);
+  const usage = isPart(data.usage) ? data.usage : null;
+  const people = isPart(data.people) ? data.people : null;
+  const types = rowsOf(headline.by_type);
   const typeOf = (key) => part(types.find((row) => row.type === key));
+  // A month that is over reads in the past tense, as the engine's sentences do.
+  const closed = headline.closed === true;
+  const ended = closed && headline.whole === true;
+  const paceLabel = ended ? "Ended at" : closed ? "Was on pace" : "On pace";
+  const soFarLabel = closed ? "" : " so far";
   const names = part(data.people_names);
   const nameOf = (email) => (Object.hasOwn(names, email) && words(names[email])) || words(email);
 
   // Setup runs in stages and only the first is needed, so a part of the page may have nothing
   // behind it yet. The engine lists the stages; data with no list reads as fully set up.
-  const stages = list(part(data.setup).stages);
+  const stages = rowsOf(part(data.setup).stages);
   const notDone = (id) => stages.some((stage) => stage.id === id && !stage.done);
   const stageLabel = (id) => words(part(stages.find((stage) => stage.id === id)).label) || words(id);
-  const needsWords = (needs) => "Needs " + listOf(list(needs).map(stageLabel)) + ". Ask Claude to continue setup.";
+  const needsWords = (needs) => "Needs " + listOf(wordsOf(needs).map(stageLabel)) + ". Ask Claude to continue setup.";
   // A seat figure of zero means nothing while seats or the roster aren't set up: it prints a dash.
   const seatMoney = (cents) => !cents && (notDone("seat_prices") || notDone("roster")) ? DASH : money(cents);
-  const typeMoney = (key, cents) => !cents && list(typeOf(key).needs).length ? DASH : money(cents);
+  // A type that isn't set up, or that has nothing saved for the month yet, has no figure, which isn't $0.
+  const typeMoney = (key, cents) => !cents && (wordsOf(typeOf(key).needs).length || typeOf(key).standing === "no data yet") ? DASH : money(cents);
 
   // A saved forecast can cover only some spend types, when it was made before a later setup
   // stage. The engine says which, and gives each row the part of its spend the forecast covers,
   // so a forecast is only ever set against like spend. Data that doesn't say covers everything.
-  const savedForecast = headline.forecast ? part(headline.forecast) : null;
+  const savedForecast = isPart(headline.forecast) ? headline.forecast : null;
   const typeWord = (key) => { const label = words(typeOf(key).label) || words(key); return label === "API" ? label : label.toLowerCase(); };
-  const coverWords = (covers) => " for " + listOf(list(covers).map(typeWord)) + " only";
-  const forecastPartial = Boolean(savedForecast && savedForecast.partial && list(savedForecast.covers).length);
-  const forecastFor = forecastPartial ? coverWords(savedForecast.covers) : "";
+  const coverWords = (covers) => " for " + listOf(wordsOf(covers).map(typeWord)) + " only";
+  // The forecast is partial when it leaves a spend type out, and also while a type it covers has no data yet.
+  const forecastPartial = Boolean(savedForecast && savedForecast.partial && wordsOf(savedForecast.covers).length);
+  const forecastLeavesOut = forecastPartial && wordsOf(savedForecast.not_covered).length > 0;
+  const forecastFor = forecastLeavesOut ? coverWords(savedForecast.covers) : "";
+  // When the forecast was made, in the engine's words: "made Sep 30", or "saved Oct 22 from spend through Sep 30".
+  const madeWords = (forecast) => words(forecast.made_text) || (forecast.made_as_of ? "made " + dayName(forecast.made_as_of) : "");
   // What a row's forecast is compared with: its covered spend, or all of it when the data doesn't split it.
   const comparedOf = (row) => isNumber(row.compared_cents) ? row.compared_cents : isNumber(row.forecast_cents) ? row.on_pace_for_cents : null;
   const leftOutOf = (row) => isNumber(row.not_in_forecast_cents) && row.not_in_forecast_cents > 0 ? row.not_in_forecast_cents : 0;
 
   // One wording for a figure against its forecast, from the engine's own standing.
+  const STANDING_WORDS = { "on": "on forecast", "not set up": "not set up yet", "not in forecast": "not in forecast", "no data yet": "no data yet", "no forecast": "no forecast yet" };
   function gapWords(row, withPercent) {
     const box = make("span");
-    if (row.standing === "on") { box.className = "flat"; box.textContent = "on forecast"; return box; }
-    if (row.standing === "not set up") { box.className = "flat"; box.textContent = "not set up yet"; return box; }
-    if (row.standing === "not in forecast") { box.className = "flat"; box.textContent = "not in forecast"; return box; }
-    if (row.standing !== "over" && row.standing !== "under") { box.className = "flat"; box.textContent = "no forecast yet"; return box; }
-    box.className = row.standing;
+    const standing = standingOf(row);
+    if (standing !== "over" && standing !== "under") { box.className = "flat"; box.textContent = STANDING_WORDS[standing]; return box; }
+    box.className = standing;
     box.textContent = signed(row.vs_forecast_cents);
     if (withPercent && isNumber(row.vs_forecast_percent)) box.append(" ", make("span", "pct", "(" + percent(row.vs_forecast_percent) + ")"));
     return box;
@@ -952,10 +1008,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     if (!isNumber(row.on_pace_for_cents)) return track;
     track.setAttribute("role", "img");
     const compared = comparedOf(row);
-    const hasForecast = isNumber(row.forecast_cents) && isNumber(compared) && row.standing !== "not in forecast";
-    const leftOut = hasForecast ? leftOutOf(row) : row.standing === "not in forecast" ? row.on_pace_for_cents : 0;
+    const outside = standingOf(row) === "not in forecast";
+    const hasForecast = isNumber(row.forecast_cents) && isNumber(compared) && !outside;
+    const leftOut = hasForecast ? leftOutOf(row) : outside ? row.on_pace_for_cents : 0;
     const solid = hasForecast ? compared : row.on_pace_for_cents - leftOut;
-    track.setAttribute("aria-label", "On pace for " + money(row.on_pace_for_cents)
+    track.setAttribute("aria-label", paceLabel + (ended ? " " : " for ") + money(row.on_pace_for_cents)
       + (hasForecast ? (leftOut ? ", " + money(compared) + " of it" : "") + " against a forecast of " + money(row.forecast_cents) : "")
       + (leftOut ? (hasForecast ? "; " + money(leftOut) + " isn't in the forecast" : ", which isn't in the forecast") : ""));
     const piece = (name, from, size) => {
@@ -975,10 +1032,16 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     }
     return track;
   }
-  const teamRows = list(teams.rows);
+  const teamRows = rowsOf(teams.rows);
+  // Tools named in settings whose spend by vendor was never downloaded have no figure yet, which isn't $0.
+  const tools = isPart(teams.company_wide_tools) ? teams.company_wide_tools : null;
+  const toolVendors = tools ? rowsOf(tools.vendors) : [];
+  const toolsWaiting = Boolean(tools && !tools.through);
+  const isWaitingTools = (row) => toolsWaiting && (row.kind === "company-wide tools" || row.type === "company-wide tools") && !row.on_pace_for_cents;
+  const NO_DATA = "No data yet";
   const teamScale = Math.max(...teamRows.map((row) => Math.max(isNumber(row.on_pace_for_cents) ? row.on_pace_for_cents : 0, isNumber(row.forecast_cents) ? row.forecast_cents : 0)), 1);
   const teamNameClass = (row) => "name" + (row.kind === "not on a team" ? " muted" : "");
-  const forecastMade = teams.forecast_made_as_of || part(headline.forecast).made_as_of;
+  const forecastMade = savedForecast ? madeWords(savedForecast) : teams.forecast_made_as_of ? "made " + dayName(teams.forecast_made_as_of) : "";
 
   // A list of things to do or to save: the title and who acts, what it's worth, and why.
   function actionItem(title, who, value, valueClass, why) {
@@ -990,9 +1053,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     return li;
   }
   const savingValue = (item) => (item.at_most ? "up to " : "") + money(item.monthly_cents) + "/mo";
-  const opportunities = list(savings.opportunities);
-  const checkIns = list(savings.check_ins);
-  const savingsNeeds = list(savings.needs);
+  const opportunities = rowsOf(savings.opportunities);
+  const checkIns = rowsOf(savings.check_ins);
+  const savingsNeeds = wordsOf(savings.needs);
   const savingItems = (items) => items.map((item) => actionItem(words(item.title), words(item.who), savingValue(item), "", words(item.detail)));
   const notReady = words(savings.not_ready);
   // Nothing to show and something still missing: a stage, or a second month of use to judge by.
@@ -1019,8 +1082,22 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     countEl.textContent = stages.filter((stage) => stage.done).length + " of " + stages.length + " steps done";
   }
 
+  // What several panels share, read once and defensively so no panel depends on another having drawn.
+  const stale = rowsOf(checks.to_fix).find((item) => item.id === "data-behind");
+  // A month with nothing saved has no pace: a $0 here would read as "we'll spend nothing".
+  const nothingSaved = !headline.through && !headline.so_far_cents && !headline.on_pace_for_cents;
+  const gap = isPart(headline.vs_forecast) ? headline.vs_forecast : null;
+  const forecastNow = savedForecast;
+  const verdict = rowsOf(part(headline.verdict).sentences);
+  const lastMonth = isPart(headline.last_month) ? headline.last_month : null;
+  const months = rowsOf(ahead.months);
+  const next = part(months[0]);
+  const nextName = monthName(next.month) || "Next month";
+  const versusNow = part(ahead.vs_this_month);
+  const made = rowsOf(savings.already_made);
+
   // ---- Masthead: how fresh the data is ----
-  const stale = list(checks.to_fix).find((item) => item.id === "data-behind");
+  panel("the data's date", () => {
   if (checks.data_through) {
     const fresh = byId("fresh");
     fresh.hidden = false;
@@ -1030,8 +1107,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       : !isNumber(left) ? "" : left > 0 ? " · " + plural(left, "day", "days") + " left" : " · month closed";
     fresh.replaceChildren("Data through ", make("b", "", dayName(checks.data_through)), tail);
   }
+  });
 
   // ---- Overview ----
+  panel("the setup steps", () => {
   if (stale) {
     const banner = byId("stale");
     banner.hidden = false;
@@ -1041,25 +1120,28 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     byId("setup-panel").hidden = false;
     setupList(byId("setup-list"), byId("setup-count"));
   }
+  });
 
-  // A month with nothing saved has no pace: a $0 here would read as "we'll spend nothing".
-  const nothingSaved = !headline.through && !headline.so_far_cents && !headline.on_pace_for_cents;
+  panel("the month's verdict", () => {
+  byId("hero-label").textContent = ended ? "Ended at" : closed ? "Was on pace for" : "On pace for";
   byId("on-pace").textContent = nothingSaved ? DASH : money(headline.on_pace_for_cents);
-  const gap = headline.vs_forecast ? part(headline.vs_forecast) : null;
-  const forecastNow = headline.forecast ? part(headline.forecast) : null;
   const chip = byId("pace-chip");
-  if (gap && forecastNow && (gap.standing === "over" || gap.standing === "under")) {
-    chip.className = "chip " + gap.standing;
-    chip.textContent = (gap.standing === "over" ? "▲ " : "▼ ") + money(Math.abs(gap.cents)) + (isNumber(gap.percent) ? " (" + Math.abs(gap.percent) + "%) " : " ")
-      + gap.standing + " the " + money(forecastNow.total_cents) + " forecast" + forecastFor + " (made " + dayName(forecastNow.made_as_of) + ")";
-  } else if (gap && forecastNow && gap.standing === "on") {
+  const gapStanding = gap ? standingOf(gap) : "no forecast";
+  const madeNote = forecastNow && madeWords(forecastNow) ? " (" + madeWords(forecastNow) + ")" : "";
+  if (forecastNow && (gapStanding === "over" || gapStanding === "under")) {
+    chip.className = "chip " + gapStanding;
+    chip.textContent = (gapStanding === "over" ? "▲ " : "▼ ") + money(Math.abs(gap.cents)) + (isNumber(gap.percent) ? " (" + wholePercent(gap.percent) + "%) " : " ")
+      + gapStanding + " the " + money(forecastNow.total_cents) + " forecast" + forecastFor + madeNote;
+  } else if (forecastNow && gapStanding === "on") {
     chip.className = "chip on";
-    chip.textContent = "On the " + money(forecastNow.total_cents) + " forecast" + forecastFor + " (made " + dayName(forecastNow.made_as_of) + ")";
+    chip.textContent = "On the " + money(forecastNow.total_cents) + " forecast" + forecastFor + madeNote;
+  } else if (forecastNow && gapStanding === "no data yet") {
+    chip.className = "chip none";
+    chip.textContent = "No data yet to set against the forecast" + madeNote;
   } else {
     chip.className = "chip none";
     chip.textContent = "No forecast yet";
   }
-  const verdict = list(part(headline.verdict).sentences);
   // The pace sentence repeats the big number and the chip, and the team and API key sentences
   // open the Spend tab; what a partial forecast leaves out, and the spend types, are said here.
   const elsewhere = gap ? ["pace", "team", "api-key"] : ["team", "api-key"];
@@ -1074,47 +1156,53 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     });
   }
   byId("why").hidden = !byId("why").textContent;
+  });
 
+  panel("the spend types", () => {
   const mixBar = byId("mix-bar");
   const mix = byId("mix");
   const mixLabel = [];
   types.forEach((row) => {
     const cls = Object.hasOwn(TYPE_CLASS, row.type) ? TYPE_CLASS[row.type] : "bg-tools";
-    const unset = list(row.needs).length > 0 && !isNumber(row.on_pace_for_cents);
+    const unset = wordsOf(row.needs).length > 0 && !isNumber(row.on_pace_for_cents);
+    // A type the forecast covers with nothing saved for the month, or tools never downloaded: no figure, never $0.
+    const waiting = !unset && (standingOf(row) === "no data yet" || isWaitingTools(row));
     if (isNumber(row.on_pace_for_cents) && row.on_pace_for_cents > 0) {
       const segment = make("span", cls);
       segment.style.width = share(row.on_pace_for_cents, headline.on_pace_for_cents);
       mixBar.appendChild(segment);
     }
-    mixLabel.push(words(row.label) + " " + (unset ? "not set up yet" : money(row.on_pace_for_cents)));
+    mixLabel.push(words(row.label) + " " + (unset ? "not set up yet" : waiting ? "no data yet" : money(row.on_pace_for_cents)));
     const item = make("div", "mix-item");
     const name = make("span", "mix-name");
     name.append(make("span", "sw " + cls), words(row.label));
     const sub = gapWords(row, false);
     const tone = sub.className;
-    if (unset) sub.textContent = "Needs " + listOf(list(row.needs).map(stageLabel));
-    else if (row.standing === "not in forecast") sub.textContent = "not in the forecast";
+    if (unset) sub.textContent = "Needs " + listOf(wordsOf(row.needs).map(stageLabel));
+    else if (waiting) sub.textContent = isNumber(row.waiting_forecast_cents) ? "forecast " + money(row.waiting_forecast_cents) + ", not compared yet" : "Spend by vendor isn't saved yet";
+    else if (standingOf(row) === "not in forecast") sub.textContent = "not in the forecast";
     else if (tone === "over" || tone === "under") sub.append(" vs. forecast");
-    sub.className = "mix-sub" + (tone === "over" || tone === "under" ? " " + tone : "");
-    item.append(name, make("span", "mix-value" + (unset ? " unset" : ""), unset ? NOT_SET_UP : money(row.on_pace_for_cents)), sub);
+    sub.className = "mix-sub" + (!waiting && (tone === "over" || tone === "under") ? " " + tone : "");
+    item.append(name, make("span", "mix-value" + (unset || waiting ? " unset" : ""), unset ? NOT_SET_UP : waiting ? NO_DATA : money(row.on_pace_for_cents)), sub);
     mix.appendChild(item);
   });
-  mixBar.setAttribute("aria-label", "On pace for the month: " + mixLabel.join(", "));
+  mixBar.setAttribute("aria-label", (ended ? "Spent in the month: " : "On pace for the month: ") + mixLabel.join(", "));
   mixBar.hidden = !mixBar.firstChild;
+  });
 
+  panel("the four numbers", () => {
   const kpis = byId("kpis");
-  const lastMonth = headline.last_month ? part(headline.last_month) : null;
   const perEmployee = part(headline.per_employee);
   const dayRange = shortMonth(month) + " 1–" + dayOfMonth(headline.through);
-  kpi(kpis, "Spent so far", nothingSaved ? DASH : money(headline.so_far_cents), headline.through ? dayRange : "");
+  kpi(kpis, closed ? "Spent" : "Spent so far", nothingSaved ? DASH : money(headline.so_far_cents), headline.through ? dayRange : "");
   kpi(kpis, "Per employee", money(perEmployee.on_pace_for_cents),
     isNumber(perEmployee.employees) ? plural(perEmployee.employees, "employee", "employees")
       + (lastMonth && isNumber(perEmployee.last_month_cents) ? " · " + money(perEmployee.last_month_cents) + " in " + shortMonth(lastMonth.month) : "") : "No people list saved");
   if (lastMonth && headline.vs_last_month) {
     const moved = part(headline.vs_last_month);
-    kpi(kpis, "On pace vs. " + monthName(lastMonth.month), signed(moved.cents), (isNumber(moved.percent) ? percent(moved.percent) + " on " : "") + money(lastMonth.total_cents));
+    kpi(kpis, (ended ? "" : "On pace ") + "vs. " + monthName(lastMonth.month), signed(moved.cents), (isNumber(moved.percent) ? percent(moved.percent) + " on " : "") + money(lastMonth.total_cents));
   } else {
-    kpi(kpis, "On pace vs. last month", DASH, "No earlier month saved");
+    kpi(kpis, (ended ? "" : "On pace ") + "vs. last month", DASH, "No earlier month saved");
   }
   if (savingsWaiting) {
     kpi(kpis, "Savings opportunities", waitingValue, waitingWhy || "Needs " + listOf(savingsNeeds.map(stageLabel)), "unset");
@@ -1122,26 +1210,32 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     kpi(kpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
       + (savings.saved_cents ? " · " + money(savings.saved_cents) + " saved so far" : ""), "save");
   }
+  });
 
   // The month day by day: what was spent, the forecast for the month as a line, and the pace.
+  panel("the month day by day", () => {
   const daily = part(data.daily);
-  const days = list(daily.days);
-  const spikes = list(daily.spikes).map((spike) => {
+  const days = rowsOf(daily.days);
+  const spikes = rowsOf(daily.spikes).map((spike) => {
     const from = dayOfMonth(spike.from);
     const to = dayOfMonth(spike.to);
     const team = words(spike.team);
     return { team, from, to, label: to > from ? team + ", " + shortMonth(month) + " " + from + "–" + to : team + " spike" };
   });
   const spikeOn = (day) => spikes.filter((spike) => day >= spike.from && day <= spike.to).map((spike) => spike.team + " spike").join(", ");
-  if (!days.length || !isNumber(headline.days_in_month)) {
+  const monthDays = headline.days_in_month;
+  const points = [{ day: 0, total: daily.starts_at_cents }].concat(days.map((entry) => ({ day: dayOfMonth(entry.day), iso: entry.day, total: entry.total_cents, spent: entry.usage_cents })))
+    .filter((point) => isNumber(point.total));
+  const lastPoint = points[points.length - 1];
+  const onPace = headline.on_pace_for_cents;
+  const forecastLine = isPart(daily.forecast_line) ? daily.forecast_line : null;
+  // No days, a month of no days, or figures that aren't numbers: there is nothing to draw a line through.
+  const drawable = isNumber(monthDays) && monthDays > 0 && isNumber(onPace) && Boolean(lastPoint) && Boolean(lastPoint.iso)
+    && (!forecastLine || (isNumber(forecastLine.starts_at_cents) && isNumber(forecastLine.ends_at_cents)));
+  if (!drawable) {
     byId("daily-panel").hidden = true;
   } else {
-    const line = daily.forecast_line ? part(daily.forecast_line) : null;
-    const monthDays = headline.days_in_month;
-    const points = [{ day: 0, total: daily.starts_at_cents }].concat(days.map((entry) => ({ day: dayOfMonth(entry.day), iso: entry.day, total: entry.total_cents, spent: entry.usage_cents })))
-      .filter((point) => isNumber(point.total));
-    const lastPoint = points[points.length - 1];
-    const onPace = headline.on_pace_for_cents;
+    const line = forecastLine;
     byId("daily-heading").textContent = line ? "Spend vs. Forecast, Day by Day" : "Spend, Day by Day";
     byId("daily-note").textContent = "Through " + dayName(lastPoint.iso)
       + (!line && forecastPartial ? " · no forecast line: the forecast is" + forecastFor : "");
@@ -1150,10 +1244,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     byId("daily-why").hidden = !leftOutWhy;
     byId("daily-why").textContent = leftOutWhy;
     const ends = byId("ends");
-    ends.append(make("b", "", money(onPace)), " on pace" + (line ? " · " + money(line.ends_at_cents) + " forecast" : ""));
+    const paceWord = ended ? "spent" : "on pace";
+    ends.append(make("b", "", money(onPace)), " " + paceWord + (line ? " · " + money(line.ends_at_cents) + " forecast" : ""));
     const chart = byId("chart");
     let drawnWidth = 0;
-    const axisMoney = (cents) => cents >= 100000 ? "$" + (cents / 100000) + "k" : "$" + (cents / 100);
     function drawChart() {
       const width = chart.clientWidth;
       if (!width || width === drawnWidth) return;
@@ -1174,11 +1268,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       const x = (day) => box.left + day / monthDays * (width - box.left - box.right);
       const y = (cents) => box.top + (1 - (cents - floor) / (top - floor)) * (height - box.top - box.bottom);
       const svg = draw("svg", { viewBox: "0 0 " + width + " " + height, width, height, role: "img",
-        "aria-label": "Spend so far" + (line ? " against the forecast" : "") + ", by day. " + money(lastPoint.total) + " spent through " + dayName(lastPoint.iso) + ", on pace for " + money(onPace)
+        "aria-label": "Spend" + soFarLabel + (line ? " against the forecast" : "") + ", by day. " + money(lastPoint.total) + " spent through " + dayName(lastPoint.iso) + (ended ? "" : ", on pace for " + money(onPace))
           + (line ? " against a forecast of " + money(line.ends_at_cents) : "") + ". The scale starts at " + money(floor) + "." });
       for (let tick = floor; tick <= top; tick += step) {
         svg.appendChild(draw("line", { class: "grid", x1: box.left, x2: width - box.right, y1: y(tick), y2: y(tick), "stroke-width": 1 }));
-        svg.appendChild(draw("text", { x: box.left - 8, y: y(tick) + 4, "text-anchor": "end" }, axisMoney(tick)));
+        svg.appendChild(draw("text", { x: box.left - 8, y: y(tick) + 4, "text-anchor": "end" }, shortMoney(tick)));
       }
       (narrow ? [1, 15, monthDays] : [1, 8, 15, 22, monthDays]).forEach((day) => {
         svg.appendChild(draw("text", { x: x(day), y: height - 8, "text-anchor": day === 1 ? "start" : day === monthDays ? "end" : "middle" }, shortMonth(month) + " " + day));
@@ -1209,7 +1303,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         let lineY = line ? y(line.ends_at_cents) : null;
         if (lineY !== null && Math.abs(lineY - paceY) < 34) lineY = paceY + (lineY >= paceY ? 34 : -34);
         svg.appendChild(draw("text", { x: labelX, y: paceY + 4, class: "end" }, money(onPace)));
-        svg.appendChild(draw("text", { x: labelX, y: paceY + 19 }, "on pace"));
+        svg.appendChild(draw("text", { x: labelX, y: paceY + 19 }, paceWord));
         if (lineY !== null) {
           svg.appendChild(draw("text", { x: labelX, y: lineY + 4, class: "end forecast" }, money(line.ends_at_cents)));
           svg.appendChild(draw("text", { x: labelX, y: lineY + 19 }, "forecast"));
@@ -1245,12 +1339,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     window.addEventListener("resize", drawChart);
     if (window.ResizeObserver) new ResizeObserver(drawChart).observe(chart);
     // The same days as a table, for anyone who can't hover.
-    table(byId("daily-table"), [heading("Day"), heading("Usage that day"), heading("Spent so far"), heading("Note", "l")],
+    table(byId("daily-table"), [heading("Day"), heading("Usage that day"), heading(closed ? "Running total" : "Spent so far"), heading("Note", "l")],
       points.filter((point) => point.iso).map((point) => [dayName(point.iso), money(point.spent), money(point.total), spikeOn(point.day)]));
   }
+  });
 
+  panel("the actions", () => {
   const actions = part(data.actions);
-  const actionItems = list(actions.items);
+  const actionItems = rowsOf(actions.items);
   if (actionItems.length) {
     byId("actions-panel").hidden = false;
     actionItems.forEach((item) => byId("actions").appendChild(
@@ -1258,17 +1354,21 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     const more = Object.values(part(actions.more)).filter(isNumber).reduce((sum, each) => sum + each, 0);
     if (more > 0) byId("actions-note").textContent = "What to do about this month · " + count(more) + " more not listed";
   }
+  });
 
   // Every team against its forecast, in the engine's order: furthest from forecast first.
+  panel("the teams against their forecast", () => {
   const ovTeams = byId("ov-teams");
   const headRow = make("div", "trow head");
-  headRow.append(make("span", "", "Team"), make("span", "track", ""), make("span", "num", "On pace"), make("span", "num", "vs. forecast"));
+  headRow.append(make("span", "", "Team"), make("span", "track", ""), make("span", "num", paceLabel), make("span", "num", "vs. forecast"));
   ovTeams.appendChild(headRow);
   teamRows.forEach((row) => {
     const each = make("div", "trow");
-    const value = gapWords(row, false);
+    const noData = isWaitingTools(row);
+    const value = noData ? make("span", "flat", "no data yet") : gapWords(row, false);
     value.className = "dval " + value.className;
-    each.append(make("span", teamNameClass(row), words(row.team)), paceTrack(row, teamScale, "div", "track"), make("span", "num pace", money(row.on_pace_for_cents)), value);
+    each.append(make("span", teamNameClass(row), words(row.team)), noData ? make("div", "track") : paceTrack(row, teamScale, "div", "track"),
+      make("span", "num pace", noData ? DASH : money(row.on_pace_for_cents)), value);
     ovTeams.appendChild(each);
   });
   if (!teamRows.length) ovTeams.replaceChildren(make("p", "empty", "No spend is saved for " + thisMonth + " yet."));
@@ -1280,52 +1380,62 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     each.append(make("span", "name", "Total"), make("span", "track", ""), make("span", "num", money(total.on_pace_for_cents)), value);
     ovTeams.appendChild(each);
   }
-  byId("key-left-out").hidden = !teamRows.some((row) => leftOutOf(row) || row.standing === "not in forecast");
-  if (forecastMade) byId("tick-made").textContent = "Tick: the forecast made " + dayName(forecastMade) + (forecastFor ? "," + forecastFor : "");
+  byId("key-left-out").hidden = !teamRows.some((row) => leftOutOf(row) || standingOf(row) === "not in forecast");
+  if (forecastMade) byId("tick-made").textContent = "Tick: the forecast " + forecastMade + (forecastFor ? "," + forecastFor : "");
   else byId("ov-teams-key").hidden = true;
+  });
 
+  panel("the savings on the Overview", () => {
   const ovSavings = byId("ov-savings");
   savingItems(opportunities).forEach((item) => ovSavings.appendChild(item));
   if (!opportunities.length) ovSavings.appendChild(noSavings());
   byId("ov-savings-note").textContent = opportunities.length ? savingsTotal() : "";
   byId("ov-check-ins").textContent = checkIns.length ? plural(checkIns.length, "person", "people") + " to check in with" : "";
+  });
 
   // ---- Spend ----
+  panel("spend by team", () => {
   const drivers = verdict.filter((each) => each.id === "team" || each.id === "api-key").map((each) => words(each.text)).filter(Boolean);
   if (drivers.length) {
     byId("spend-lead").hidden = false;
     byId("spend-lead").textContent = drivers.join(" ");
   }
   const previous = shortMonth(teams.previous_month) ? monthName(teams.previous_month) : "Last month";
-  const barHeading = { cls: "l hide-sm bar-cell", node: make("span", "sr", "On pace against forecast") };
+  const barHeading = { cls: "l hide-sm bar-cell", node: make("span", "sr", ended ? "Against forecast" : "On pace against forecast") };
   const teamCells = (row, name) => {
+    if (isWaitingTools(row)) return [name, DASH, DASH, DASH, "", { value: "no data yet", cls: "flat" }, money(row.last_month_cents)];
     const value = gapWords(row, true);
-    return [name, money(row.so_far_cents), money(row.on_pace_for_cents), row.standing === "not in forecast" ? DASH : money(row.forecast_cents),
+    return [name, money(row.so_far_cents), money(row.on_pace_for_cents), standingOf(row) === "not in forecast" ? DASH : money(row.forecast_cents),
       row.kind === undefined ? "" : paceTrack(row, teamScale, "span", "track inline"), { value, cls: value.className }, money(row.last_month_cents)];
   };
   table(byId("teams-table"),
-    [heading("Team"), heading("So far", "hide-sm"), heading("On pace"), heading(forecastFor ? "Forecast," + forecastFor : "Forecast", "hide-sm"), barHeading, heading("vs. forecast"), heading(previous, "hide-sm")],
+    [heading("Team"), heading(closed ? "Spent" : "So far", "hide-sm"), heading(paceLabel), heading(forecastFor ? "Forecast," + forecastFor : "Forecast", "hide-sm"), barHeading, heading("vs. forecast"), heading(previous, "hide-sm")],
     teamRows.map((row) => teamCells(row, make("span", teamNameClass(row), words(row.team)))),
     teams.total ? teamCells(part(teams.total), "Total") : null);
-  byId("teams-note").textContent = "Furthest from forecast first" + (forecastMade ? " · forecast made " + dayName(forecastMade) + (forecastFor ? "," + forecastFor : "") : "");
-  byId("teams-key").textContent = !forecastMade ? "Bar: on pace for the month."
-    : "Bar: on pace for the month, orange where it is past the forecast" + (forecastFor ? ", hatched where the forecast doesn't cover it" : "")
-      + ". Tick: the forecast made " + dayName(forecastMade) + (forecastFor ? "," + forecastFor + "; each team's forecast and gap count that spend alone" : "") + ".";
-  const tools = teams.company_wide_tools ? part(teams.company_wide_tools) : null;
-  const toolVendors = tools ? list(tools.vendors) : [];
+  const barOf = ended ? "what the month came to" : "on pace for the month";
+  byId("teams-note").textContent = "Furthest from forecast first" + (forecastMade ? " · forecast " + forecastMade + (forecastFor ? "," + forecastFor : "") : "");
+  byId("teams-key").textContent = !forecastMade ? "Bar: " + barOf + "."
+    : "Bar: " + barOf + ", orange where it is past the forecast" + (forecastFor ? ", hatched where the forecast doesn't cover it" : "")
+      + ". Tick: the forecast " + forecastMade + (forecastFor ? "," + forecastFor + "; each team's forecast and gap count that spend alone" : "") + ".";
   if (toolVendors.length) {
     const el = byId("teams-tools");
     el.hidden = false;
     el.append(make("b", "", "Company-wide tools"), " are " + listOf(toolVendors.map((row) => words(row.vendor)))
-      + (tools.more > 0 ? " and " + count(tools.more) + " more" : "") + ", which aren't split by team.");
+      + (tools.more > 0 ? " and " + count(tools.more) + " more" : "") + ", which aren't split by team."
+      + (toolsWaiting ? " Their spend isn't saved yet, so they show no figure." : ""));
+    // A tool billed once a year counts at a twelfth a month, in the engine's own figures.
+    toolVendors.filter((row) => isNumber(row.yearly_charge_cents)).forEach((row) => el.append(" " + words(row.vendor) + " is billed yearly ("
+      + money(row.yearly_charge_cents) + "): " + (row.on_pace_for_cents > 0 ? money(row.on_pace_for_cents) + ", a twelfth, counts this month." : "nothing was due this month.")));
   }
-  const loose = teams.not_on_a_team ? part(teams.not_on_a_team) : null;
+  const loose = isPart(teams.not_on_a_team) ? teams.not_on_a_team : null;
   if (loose && words(loose.text)) {
     byId("teams-loose").hidden = false;
     byId("teams-loose").textContent = loose.text;
   }
+  });
 
-  const keys = list(spend.api_keys);
+  panel("the API keys", () => {
+  const keys = rowsOf(spend.api_keys);
   if (keys.length) {
     byId("keys-panel").hidden = false;
     const sameDays = words(part(keys.find((key) => key.last_month_same_days_through)).last_month_same_days_through);
@@ -1333,24 +1443,30 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     const versus = make("span", "", "vs. " + (sameDays ? shortMonth(sameDays) : "last month"));
     if (sameDays) versus.appendChild(make("span", "hide-sm", " 1–" + dayOfMonth(sameDays)));
     byId("keys-note").textContent = sameDays ? "Biggest rise since the same days of " + monthName(sameDays) + " first" : "Biggest first";
-    table(byId("keys-table"), [heading("Key"), heading("Owner", "l"), heading("Team", "l hide-sm"), heading(shortMonth(month) + " so far"), { cls: "", node: versus }],
+    table(byId("keys-table"), [heading("Key"), heading("Owner", "l hide-sm"), heading("Team", "l hide-sm"), heading(shortMonth(month) + soFarLabel), { cls: "", node: versus }],
       keys.map((key) => {
         const name = make("span", "", words(key.api_key));
         name.appendChild(make("span", "under-name", vendorName(key.vendor)));
-        const owner = key.owner_status === "needs an owner" ? make("span", "tag warn", "Needs an owner") : key.owner ? nameOf(key.owner) : { value: "no owner", cls: "flat" };
+        const needsOwner = key.owner_status === "needs an owner";
+        // On a phone the owner column is dropped, so a key that needs one says so under its name.
+        if (needsOwner) name.appendChild(make("span", "under-name show-sm", "Needs an owner"));
+        const owner = needsOwner ? make("span", "tag warn", "Needs an owner") : key.owner ? nameOf(key.owner) : { value: "no owner", cls: "flat" };
         const team = words(key.team) === UNASSIGNED ? NOT_ON_A_TEAM : words(key.team);
-        const up = isNumber(key.change_cents) && key.change_cents >= 10000;
+        // Whether a rise is worth pointing at is the engine's call, so two rises of one size never differ in colour.
+        const up = key.risen === true && isNumber(key.change_cents);
         const change = !isNumber(key.change_cents) ? DASH : key.new ? signed(key.change_cents) + " new"
           : up ? withMini(key.change_cents, rise, signed(key.change_cents), "over") : signed(key.change_cents);
         return [name, owner, team, { value: money(key.total_cents), cls: "strong" }, { value: change, cls: up && !key.new ? "over" : "" }];
       }));
   }
+  });
 
-  if (people && list(people.rows).length) {
+  panel("spend by person", () => {
+  if (people && rowsOf(people.rows).length) {
     byId("people-panel").hidden = false;
-    const rows = list(people.rows);
+    const rows = rowsOf(people.rows);
     const largest = Math.max(...rows.map((row) => isNumber(row.total_cents) ? row.total_cents : 0), 1);
-    const seatWords = (seats) => list(seats).length ? list(seats).map((seat) => words(seat.label)).join(" + ") : notDone("roster") || notDone("seat_prices") ? DASH : "No seat";
+    const seatWords = (seats) => rowsOf(seats).length ? rowsOf(seats).map((seat) => words(seat.label)).join(" + ") : notDone("roster") || notDone("seat_prices") ? DASH : "No seat";
     let showAll = false;
     const more = byId("people-more");
     function drawPeople() {
@@ -1364,74 +1480,104 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       more.setAttribute("aria-expanded", String(showAll));
       // A median over people whose seats or extra usage aren't counted yet would understate what a person costs.
       const wholeCost = !notDone("seat_prices") && !notDone("usage_export") && !notDone("roster");
-      byId("people-foot").textContent = (showAll || rows.length <= PEOPLE_SHOWN ? "" : "Top " + PEOPLE_SHOWN + " of ") + plural(people.count, "person", "people")
-        + (isNumber(people.employees) ? ": " + plural(people.employees, "employee", "employees") + (people.others > 0 ? " and " + count(people.others) + " not on Ramp's people list" : "") : "")
-        + "." + (wholeCost && isNumber(people.median_total_cents) ? " The median person costs " + money(people.median_total_cents) + " this month." : "");
+      // One headcount for the page: the people here set against the same employee count the Overview shows.
+      const ofEmployees = !isNumber(people.employees) ? ""
+        : ": " + (isNumber(counts.employees) ? count(people.employees) + " of " + plural(counts.employees, "employee", "employees") : plural(people.employees, "employee", "employees"))
+          + (people.others > 0 ? ", and " + count(people.others) + " not on Ramp's people list" : "");
+      byId("people-foot").textContent = (showAll || rows.length <= PEOPLE_SHOWN ? "" : "Top " + PEOPLE_SHOWN + " of ") + plural(people.count, "person", "people") + " with a seat or spend"
+        + ofEmployees + "." + (wholeCost && isNumber(people.median_total_cents) ? " The median person costs " + money(people.median_total_cents) + " this month." : "");
     }
     more.addEventListener("click", () => { showAll = !showAll; drawPeople(); });
-    byId("people-note").textContent = thisMonth + " so far, biggest first";
+    byId("people-note").textContent = thisMonth + soFarLabel + ", biggest first";
     drawPeople();
   }
+  });
 
-  const categories = list(spend.api_by_cost_category);
+  panel("API spend by purpose", () => {
+  const categories = rowsOf(spend.api_by_cost_category);
   if (categories.length) {
     byId("category-panel").hidden = false;
-    byId("category-note").textContent = money(typeOf("api").so_far_cents) + " so far";
+    byId("category-note").textContent = money(typeOf("api").so_far_cents) + soFarLabel;
     valueBars(byId("category-bars"), categories.map((row) => {
       const none = words(row.category) === "Uncategorized";
       return { name: none ? "No purpose" : words(row.category), muted: none, value: row.total_cents, label: money(row.total_cents) };
     }));
   }
+  });
 
-  const vendorRows = list(spend.by_vendor).map((row) => [vendorName(row.vendor), typeMoney("seats", row.seats_cents), typeMoney("extra usage", row.extra_usage_cents), money(row.api_cents),
-    { value: money(row.total_cents), cls: "strong" }]);
+  panel("spend by vendor", () => {
+  // Every column the total row adds across: a company-wide tool has its own, so the row sums to its total.
+  const withTools = toolVendors.length > 0;
+  const toolCell = (value) => withTools ? [value] : [];
+  const vendorRows = rowsOf(spend.by_vendor).map((row) => [vendorName(row.vendor), typeMoney("seats", row.seats_cents), typeMoney("extra usage", row.extra_usage_cents), typeMoney("api", row.api_cents),
+    ...toolCell(""), { value: money(row.total_cents), cls: "strong" }]);
   toolVendors.forEach((row) => {
     const name = make("span", "", words(row.vendor));
     name.appendChild(make("span", "under-name", "Company-wide tool"));
-    vendorRows.push([name, DASH, DASH, DASH, { value: money(row.so_far_cents), cls: "strong" }]);
+    const paid = toolsWaiting ? { value: "no data yet", cls: "flat" } : money(row.so_far_cents);
+    vendorRows.push([name, "", "", "", paid, toolsWaiting ? { value: "no data yet", cls: "flat" } : { value: money(row.so_far_cents), cls: "strong" }]);
   });
-  table(byId("vendors-table"), [heading("Vendor"), heading("Seats", "hide-sm"), heading("Extra usage", "hide-sm"), heading("API", "hide-sm"), heading("Total")], vendorRows,
-    ["Total", typeMoney("seats", typeOf("seats").so_far_cents), typeMoney("extra usage", typeOf("extra usage").so_far_cents), money(typeOf("api").so_far_cents), money(headline.so_far_cents)]);
-  byId("vendors-note").textContent = thisMonth + " so far";
+  table(byId("vendors-table"), [heading("Vendor"), heading("Seats", "hide-sm"), heading("Extra usage", "hide-sm"), heading("API", "hide-sm"),
+    ...toolCell(heading("Company-wide tools", "hide-sm")), heading("Total")], vendorRows,
+    ["Total", typeMoney("seats", typeOf("seats").so_far_cents), typeMoney("extra usage", typeOf("extra usage").so_far_cents), typeMoney("api", typeOf("api").so_far_cents),
+      ...toolCell(toolsWaiting ? DASH : money(typeOf("company-wide tools").so_far_cents)), money(headline.so_far_cents)]);
+  byId("vendors-note").textContent = thisMonth + soFarLabel;
+  });
 
   // ---- Forecast ----
-  const months = list(ahead.months);
-  const next = part(months[0]);
-  const nextName = monthName(next.month) || "Next month";
+  panel("the months ahead in numbers", () => {
+  if (!months.length) {
+    // With no forecast there is nothing to total, play with or split by team.
+    byId("forecast-unready").hidden = false;
+    ["forecast-kpis", "scenario-panel", "next-panel", "forecast-made"].forEach((id) => { byId(id).hidden = true; });
+  }
+  // The engine's sentence: next month against this month's pace, and against what was forecast for this month.
+  const aheadLead = words(ahead.lead_text);
+  byId("forecast-lead").hidden = !aheadLead;
+  byId("forecast-lead").textContent = aheadLead;
+  // While a setup stage isn't done, the months ahead hold only part of the spend, and every figure here says so.
+  const aheadLeavesOut = words(ahead.not_set_up_text);
+  byId("forecast-partial").hidden = !aheadLeavesOut;
+  byId("forecast-partial").textContent = aheadLeavesOut;
+  const onlyPart = aheadLeavesOut ? " · set-up spend only" : "";
   const forecastKpis = byId("forecast-kpis");
-  const versusNow = part(ahead.vs_this_month);
   kpi(forecastKpis, nextName + " forecast", money(next.total_cents),
-    isNumber(versusNow.cents) ? signed(versusNow.cents) + (isNumber(versusNow.percent) ? " (" + percent(versusNow.percent) + ")" : "") + " vs. " + thisMonth + " on pace" : "");
-  kpi(forecastKpis, "Next three months", money(ahead.three_month_total_cents), months.length ? shortMonth(next.month) + "–" + shortMonth(part(months[months.length - 1]).month) : "");
-  kpi(forecastKpis, "At " + (monthName(next.month) || "next month") + "'s rate", money(ahead.yearly_rate_cents), "a year");
-  const toDate = part(part(ahead.to_date).year);
+    isNumber(versusNow.cents) ? changeWords(versusNow.cents, versusNow.percent) + " vs. " + thisMonth + (ended ? "" : " on pace") : "");
+  kpi(forecastKpis, "Next three months", money(ahead.three_month_total_cents), (months.length ? shortMonth(next.month) + "–" + shortMonth(part(months[months.length - 1]).month) : "") + onlyPart);
+  kpi(forecastKpis, "At " + (monthName(next.month) || "next month") + "'s rate", aboutMoney(ahead.yearly_rate_cents), "a year" + onlyPart);
   const quarter = part(part(ahead.to_date).quarter);
-  kpi(forecastKpis, "Spent since " + (shortMonth(toDate.from) || "the start"), money(toDate.total_cents),
-    isNumber(quarter.total_cents) ? money(quarter.total_cents) + " this quarter · through " + dayName(toDate.through) : "");
+  kpi(forecastKpis, "This quarter so far", money(quarter.total_cents),
+    (shortMonth(quarter.from) ? "Since " + shortMonth(quarter.from) + " 1" : "") + (quarter.through ? " · through " + dayName(quarter.through) : ""));
+  });
+
+  panel("the monthly chart", () => {
 
   // Monthly spend. Past months are totals, which is what the engine keeps for them with
   // company-wide tools counted; this month and the months ahead are split by what the money buys.
   const hasTools = types.some((row) => row.type === "company-wide tools");
   const past = new Map();
-  if (!hasTools) list(data.history).forEach((row) => { if (row.whole) past.set(row.month, { month: row.month, total: row.total_cents }); });
-  const accuracy = list(ahead.accuracy);
+  if (!hasTools) rowsOf(data.history).forEach((row) => { if (row.whole) past.set(row.month, { month: row.month, total: row.total_cents }); });
+  const accuracy = rowsOf(ahead.accuracy);
   accuracy.forEach((row) => {
     if (hasTools && !row.with_company_wide_tools) return;
     // A forecast that covered only some of a month's spend is scored on that spend alone, which
     // isn't the month's total: the month keeps its bar and gets no mark, only a note.
     if (row.partial) { past.set(row.month, { ...part(past.get(row.month)), month: row.month, forecast: null, percent: null, covered: coverWords(row.covers) }); return; }
-    past.set(row.month, { month: row.month, total: row.actual_cents, forecast: row.forecast_cents, percent: row.percent, standing: row.difference_cents > 0 ? "over" : row.difference_cents < 0 ? "under" : "on" });
+    // Whether the month was over, under or on its forecast is the engine's standing, never worked out here.
+    past.set(row.month, { month: row.month, total: row.actual_cents, forecast: row.forecast_cents, percent: row.percent, standing: standingOf(row) });
   });
   if (lastMonth && lastMonth.whole) past.set(lastMonth.month, { ...part(past.get(lastMonth.month)), month: lastMonth.month, total: lastMonth.total_cents });
-  const pastMonths = [...past.values()].filter((row) => words(row.month) < month && isNumber(row.total)).sort((a, b) => a.month.localeCompare(b.month)).slice(-PAST_MONTHS_SHOWN);
+  const pastMonths = [...past.values()].filter((row) => words(row.month) && words(row.month) < month && isNumber(row.total)).sort((a, b) => a.month.localeCompare(b.month)).slice(-PAST_MONTHS_SHOWN);
   const segmentsOf = (source, suffix) => TYPE_FIELDS.map(([key, field, label]) => ({ key, label, value: source[suffix ? field : key] })).filter((each) => isNumber(each.value) && each.value > 0);
   const columns = pastMonths.map((row) => ({ kind: "past", month: row.month, total: row.total, forecast: row.forecast, covered: row.covered,
     subs: row.covered ? [{ text: "forecast was" + row.covered, wide: true }]
-      : isNumber(row.percent) && row.standing ? [{ text: row.standing === "on" ? "on forecast" : percent(Math.abs(row.percent) * (row.standing === "over" ? 1 : -1)), tail: row.standing === "on" ? "" : " vs. forecast" }] : [] }));
+      : row.standing === "on" ? [{ text: "on forecast" }]
+        : isNumber(row.percent) && (row.standing === "over" || row.standing === "under") ? [{ text: percent(row.percent), tail: " vs. forecast" }] : [] }));
   columns.push({ kind: "now", month, total: headline.on_pace_for_cents, forecast: forecastNow && !forecastPartial ? forecastNow.total_cents : null,
     segments: types.filter((row) => isNumber(row.so_far_cents) && row.so_far_cents > 0).map((row) => ({ key: row.type, label: words(row.label), value: row.so_far_cents })),
-    subs: [{ text: "so far " + money(headline.so_far_cents), wide: true }].concat(gap && gap.standing !== "on" && isNumber(gap.percent)
-      ? [{ text: percent(Math.abs(gap.percent) * (gap.standing === "over" ? 1 : -1)), tail: " vs. forecast" + forecastFor, tone: gap.standing }] : gap ? [{ text: "on forecast" + forecastFor }] : []) });
+    subs: (closed ? [] : [{ text: "so far " + money(headline.so_far_cents), wide: true }]).concat(
+      gap && (standingOf(gap) === "over" || standingOf(gap) === "under") && isNumber(gap.percent) ? [{ text: percent(gap.percent), tail: " vs. forecast" + forecastFor, tone: standingOf(gap) }]
+        : gap && standingOf(gap) === "on" ? [{ text: "on forecast" + forecastFor }] : []) });
   months.forEach((row) => columns.push({ kind: "ahead", month: row.month, total: row.total_cents, segments: segmentsOf(row, true), subs: [{ text: "forecast", wide: true }] }));
   const monthTop = Math.max(...columns.map((column) => Math.max(isNumber(column.total) ? column.total : 0, isNumber(column.forecast) ? column.forecast : 0)), 100);
   const monthStep = [2500, 5000, 10000, 25000, 50000, 100000, 300000, 500000, 1000000, 2500000, 5000000, 10000000, 25000000, 100000000].find((size) => monthTop / size <= 4.5) || 1000000000;
@@ -1442,7 +1588,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   for (let tick = 0; tick <= monthCeiling; tick += monthStep) {
     const lineEl = make("div", "mgrid");
     lineEl.style.bottom = plotShare(tick);
-    lineEl.appendChild(make("span", "", tick >= 100000 ? "$" + (tick / 100000) + "k" : "$" + (tick / 100)));
+    lineEl.appendChild(make("span", "", shortMoney(tick)));
     plot.appendChild(lineEl);
   }
   const cols = make("div", "mcols");
@@ -1461,7 +1607,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         el.style.height = share(segment.value, column.total);
         stack.appendChild(el);
       });
-      if (column.kind === "now") stack.appendChild(make("div", "mseg pending"));
+      if (column.kind === "now" && !closed) stack.appendChild(make("div", "mseg pending"));
     }
     if (isNumber(column.forecast) && isNumber(column.total) && column.total > 0) {
       const tick = make("div", "mtick");
@@ -1481,48 +1627,45 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   plot.appendChild(cols);
   monthChart.append(plot, labels);
   const describe = (column) => column.kind === "now"
-    ? thisMonth + " " + money(headline.so_far_cents) + " so far, on pace for " + money(column.total) + (isNumber(column.forecast) ? " against a forecast of " + money(column.forecast) : "")
+    ? thisMonth + " " + (closed ? money(column.total) : money(headline.so_far_cents) + " so far, on pace for " + money(column.total)) + (isNumber(column.forecast) ? " against a forecast of " + money(column.forecast) : "")
     : monthName(column.month) + " " + money(column.total) + (column.kind === "ahead" ? " forecast" : isNumber(column.forecast) ? " against a forecast of " + money(column.forecast) : "");
   monthChart.setAttribute("aria-label", "Monthly spend. " + columns.map(describe).join(". ") + ".");
   const legend = byId("months-legend");
   const key = (cls, label) => { const each = make("span"); each.append(make("i", cls), label); legend.appendChild(each); };
   if (pastMonths.length) key("sw past", "Past months, in total");
   types.filter((row) => isNumber(row.on_pace_for_cents)).forEach((row) => key("sw " + (Object.hasOwn(TYPE_CLASS, row.type) ? TYPE_CLASS[row.type] : "bg-tools"), words(row.label)));
-  key("k-pending", "Not yet spent");
-  if (columns.some((column) => column.kind === "ahead")) key("k-ahead", "Forecast");
+  if (!closed) key("k-pending", "Not yet spent");
+  if (columns.some((column) => column.kind === "ahead")) key("k-ahead", "Months ahead");
   if (columns.some((column) => isNumber(column.forecast))) key("k-line", "What was forecast");
   table(byId("months-table"), [heading("Month"), heading("Spend"), heading("What was forecast"), heading("", "l")],
     columns.map((column) => [monthName(column.month), money(column.total), column.kind === "ahead" ? "" : money(column.forecast),
       column.kind === "past" ? "spent" + (column.covered ? " · forecast was" + column.covered : "")
-        : column.kind === "now" ? "on pace · " + money(headline.so_far_cents) + " so far" + (forecastPartial ? " · forecast is" + forecastFor : "") : "forecast"]));
-  byId("months-note").textContent = isNumber(quarter.total_cents) ? "This quarter so far: " + money(quarter.total_cents) : "";
+        : column.kind === "now" ? (closed ? "spent" : "on pace · " + money(headline.so_far_cents) + " so far") + (forecastFor ? " · forecast is" + forecastFor : "") : "forecast"]));
+  byId("months-note").textContent = "";
   byId("months-foot").textContent = (columns.some((column) => column.kind !== "ahead" && isNumber(column.forecast))
-    ? "The dark marks show what was forecast for a month, the month before."
-    : "Marks for what was forecast appear once a month has a saved forecast for all of its spend, so a new company sees none at first.")
-    + (forecastPartial ? " " + thisMonth + "'s forecast is" + forecastFor + " (" + money(forecastNow.total_cents) + "), so it has no mark against the whole month." : "");
-  if (!months.length) {
-    // With no forecast there is nothing to total, play with or split by team.
-    byId("forecast-unready").hidden = false;
-    ["forecast-kpis", "scenario-panel", "next-panel", "forecast-made"].forEach((id) => { byId(id).hidden = true; });
-  }
+    ? "The lines across the bars show what was forecast for a month, the month before."
+    : "Lines for what was forecast appear once a month has a saved forecast for all of its spend, so a new company sees none at first.")
+    + (forecastPartial && forecastNow ? " " + thisMonth + "'s forecast " + (forecastFor ? "is" + forecastFor : "isn't all compared yet") + " (" + money(forecastNow.total_cents) + "), so it has no line against the whole month." : "");
+  });
 
-  const aheadTeams = list(ahead.by_team);
+  panel("next month by team", () => {
+  const aheadTeams = rowsOf(ahead.by_team);
   const swing = Math.max(...aheadTeams.map((row) => isNumber(row.change_cents) ? Math.abs(row.change_cents) : 0), 1);
   let allTeams = false;
   function drawAhead() {
     const shown = allTeams ? aheadTeams : aheadTeams.slice(0, TEAMS_AHEAD_SHOWN);
-    table(byId("next-table"), [heading("Team"), heading(thisMonth + " on pace", "hide-sm"), heading(nextName + " forecast"), heading("Change")],
+    table(byId("next-table"), [heading("Team"), heading(thisMonth + (ended ? "" : " on pace"), "hide-sm"), heading(nextName + " forecast"), heading("Change")],
       shown.map((row) => {
         const name = make("span", teamNameClass(row), words(row.team));
-        list(row.known_changes).forEach((change) => name.appendChild(make("span", "under-name",
+        rowsOf(row.known_changes).forEach((change) => name.appendChild(make("span", "under-name",
           "includes " + signed(change.amount_cents) + " for a known change" + (words(change.note) ? ": " + words(change.note) : ""))));
         if (row.known_changes_more > 0) name.appendChild(make("span", "under-name", "and " + count(row.known_changes_more) + " more known changes"));
-        const tone = !isNumber(row.change_cents) || Math.round(Math.abs(row.change_cents) / 100) === 0 ? "flat" : row.change_cents > 0 ? "over" : "under";
+        const tone = !isNumber(row.change_cents) || wholeDollars(row.change_cents) === 0 ? "flat" : row.change_cents > 0 ? "over" : "under";
         const change = tone === "flat" ? make("span", "", "no change") : withMini(Math.abs(row.change_cents), swing, signed(row.change_cents), tone);
         if (tone !== "flat" && isNumber(row.change_percent)) change.append(" ", make("span", "pct", "(" + percent(row.change_percent) + ")"));
         return [name, money(row.this_month_on_pace_cents), money(row.next_month_cents), { value: change, cls: tone === "flat" ? "flat" : "strong" }];
       }),
-      ["Total", money(headline.on_pace_for_cents), money(next.total_cents), isNumber(versusNow.cents) ? signed(versusNow.cents) + (isNumber(versusNow.percent) ? " (" + percent(versusNow.percent) + ")" : "") : DASH]);
+      ["Total", money(headline.on_pace_for_cents), money(next.total_cents), changeWords(versusNow.cents, versusNow.percent)]);
     byId("next-foot").hidden = aheadTeams.length <= TEAMS_AHEAD_SHOWN;
     byId("next-count").textContent = allTeams ? "" : "The " + TEAMS_AHEAD_SHOWN + " biggest changes of " + aheadTeams.length + " groups.";
     byId("next-more").textContent = allTeams ? "Show the top " + TEAMS_AHEAD_SHOWN : "Show all " + aheadTeams.length;
@@ -1531,18 +1674,19 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   byId("next-more").addEventListener("click", () => { allTeams = !allTeams; drawAhead(); });
   byId("next-heading").textContent = nextName + " by Team";
   drawAhead();
-  list(ahead.method).forEach((each) => byId("method").appendChild(make("li", "", words(each))));
+  wordsOf(ahead.method).forEach((each) => byId("method").appendChild(make("li", "", each)));
   byId("forecast-made").textContent = [nextName + "'s forecast made " + dayName(ahead.made_as_of),
-    forecastNow ? thisMonth + "'s forecast made " + dayName(forecastNow.made_as_of) : ""].filter(Boolean).join(" · ");
+    forecastNow && madeWords(forecastNow) ? thisMonth + "'s forecast " + madeWords(forecastNow) : ""].filter(Boolean).join(" · ");
+  });
 
   // ---- Savings ----
+  panel("the savings", () => {
   const savingsKpis = byId("savings-kpis");
-  const made = list(savings.already_made);
   if (savingsWaiting) {
     kpi(savingsKpis, "Savings opportunities", waitingValue, waitingWhy || needsWords(savingsNeeds), "unset");
   } else {
     kpi(savingsKpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
-      + " · " + money(savings.yearly_cents) + " a year", "save");
+      + " · " + (words(savings.yearly_text) || money(savings.yearly_cents) + " at a yearly rate"), "save");
     // A saving can be real before the rules can judge seats, such as seats nobody is assigned to.
     if (notReady || savingsNeeds.length) {
       byId("savings-needs").hidden = false;
@@ -1559,9 +1703,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     checkIns.forEach((item) => byId("check-ins-list").appendChild(
       actionItem(words(item.title), words(item.who), isNumber(item.seat_price_cents) ? money(item.seat_price_cents) + "/mo seat" : "", "plain", words(item.detail))));
   }
+  });
 
+  panel("seat use", () => {
   const seatSummary = byId("seat-summary");
-  const seatTypes = list(counts.seats);
+  const seatTypes = rowsOf(counts.seats);
   seatTypes.forEach((seat) => {
     const cell = make("div", "seat-count");
     cell.appendChild(make("p", "figure-label", words(seat.label) + " · " + money(seat.price_cents) + "/mo"));
@@ -1581,40 +1727,47 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       : count(seat.paid_for) + " paid for · " + count(seat.assigned) + " assigned · " + (used ? count(seat.used) + " used" : "use isn't reported")));
     seatSummary.appendChild(cell);
   });
-  if (!seatTypes.length) {
-    seatSummary.appendChild(make("p", "empty", NOT_SET_UP + ". " + needsWords(list(counts.needs).length ? counts.needs : ["seat_prices"])));
-    byId("seat-legend").hidden = true;
-  }
+  if (!seatTypes.length) seatSummary.appendChild(make("p", "empty", NOT_SET_UP + ". " + needsWords(wordsOf(counts.needs).length ? counts.needs : ["seat_prices"])));
+  // The key explains the bars, and there are none until someone is assigned a seat.
+  byId("seat-legend").hidden = !seatTypes.some((seat) => isNumber(seat.assigned));
+  });
 
+  panel("seat use by person", () => {
   const least = people ? part(people.least_used) : {};
-  const leastRows = list(least.rows);
+  const leastRows = rowsOf(least.rows);
   if (leastRows.length) {
     byId("least-panel").hidden = false;
     const most = Math.max(...leastRows.map((row) => isNumber(row.requests) ? row.requests : 0), 1);
     table(byId("least-table"), [heading("Person"), heading("Team", "l hide-sm"), heading("Seat", "l"), heading("Requests (" + shortMonth(month) + ")"), heading("Extra usage", "hide-sm")],
-      leastRows.map((row) => [words(row.name) || words(row.person), words(row.team), list(row.seats).map((seat) => words(seat.label)).join(" + "),
+      leastRows.map((row) => [words(row.name) || words(row.person), words(row.team), rowsOf(row.seats).map((seat) => words(seat.label)).join(" + "),
         isNumber(row.requests) ? withMini(row.requests, most, count(row.requests)) : { value: "not reported", cls: "flat" }, money(row.extra_usage_cents)]));
     const foot = byId("least-foot");
     foot.textContent = (least.more > 0 ? "The " + leastRows.length + " least-used of " : "") + plural(least.seat_holders, "seat holder", "seat holders") + ". Wrong seat shown? An editor can correct it in Settings.";
-  } else if (people && list(least.needs).length) {
+  } else if (people && wordsOf(least.needs).length) {
     byId("least-panel").hidden = false;
+    byId("least-note").hidden = true;
     byId("least-wrap").replaceChildren(make("p", "empty", NOT_SET_UP + ". " + needsWords(least.needs)));
   }
+  });
 
+  panel("savings already made", () => {
   if (made.length) {
     byId("done-panel").hidden = false;
     byId("done-note").textContent = money(savings.saved_cents) + " saved to date";
+    const biggestFirst = made.slice().sort((a, b) => (isNumber(b.saved_cents) ? b.saved_cents : 0) - (isNumber(a.saved_cents) ? a.saved_cents : 0));
     table(byId("done-table"), [heading("Change"), heading("Since", "l"), heading("Saved to date")],
-      made.map((row) => [words(row.title) + (words(row.name) ? " · " + words(row.name) : ""), shortMonth(row.since), (row.estimated ? "about " : "") + money(row.saved_cents)]),
+      biggestFirst.map((row) => [words(row.title) + (words(row.name) ? " · " + words(row.name) : ""), shortMonth(row.since), (row.estimated ? "about " : "") + money(row.saved_cents)]),
       ["Total", "", money(savings.saved_cents)]);
   }
-  const renewals = list(savings.renewals);
+  const renewals = rowsOf(savings.renewals);
   if (renewals.length) {
     byId("renewals").hidden = false;
     renewals.forEach((row) => byId("renewals").appendChild(make("p", "aside", words(row.text))));
   }
+  });
 
   // ---- Usage ----
+  panel("usage", () => {
   if (!usage) {
     byId("usage-empty").hidden = false;
     byId("usage-body").hidden = true;
@@ -1626,13 +1779,13 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     if (isNumber(seats.used) && isNumber(seats.paid_for)) {
       kpi(usageKpis, "Seats used", count(seats.used) + " of " + count(seats.paid_for), count(seats.paid_for) + " paid for · " + count(seats.assigned) + " assigned · " + count(seats.used) + " used");
     } else {
-      kpi(usageKpis, "Seats used", NOT_SET_UP, isNumber(seats.paid_for) ? count(seats.paid_for) + " paid for · who holds them isn't set up yet" : needsWords(list(counts.needs)), "unset");
+      kpi(usageKpis, "Seats used", NOT_SET_UP, isNumber(seats.paid_for) ? count(seats.paid_for) + " paid for · who holds them isn't set up yet" : needsWords(wordsOf(counts.needs)), "unset");
     }
     const mostly = part(usage.mostly);
-    const product = mostly.product ? part(mostly.product) : null;
-    kpi(usageKpis, "Extra usage", money(usage.extra_usage_cents), product && isNumber(product.percent) ? product.percent + "% from " + words(product.product) : "");
+    const product = isPart(mostly.product) ? mostly.product : null;
+    kpi(usageKpis, "Extra usage", money(usage.extra_usage_cents), product && isNumber(product.percent) ? wholePercent(product.percent) + "% from " + words(product.product) : "");
 
-    const usageTeams = list(usage.teams);
+    const usageTeams = rowsOf(usage.teams);
     const mostRequests = Math.max(...usageTeams.map((row) => isNumber(row.requests) ? row.requests : 0), 1);
     table(byId("usage-team-table"),
       [heading("Team"), heading("Seats used", "hide-sm"), heading("Requests"), heading("Per active person", "hide-sm"), heading("Extra usage"), heading("Cost per person")],
@@ -1641,72 +1794,97 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         withMini(row.requests, mostRequests, count(row.requests)), count(row.requests_per_active_person), money(row.extra_usage_cents), money(row.cost_per_active_person_cents)]),
       ["Total", isNumber(seats.used) && isNumber(seats.assigned) ? count(seats.used) + " of " + count(seats.assigned) : DASH, count(usage.requests), DASH, money(usage.extra_usage_cents), DASH]);
 
-    valueBars(byId("usage-product-bars"), list(usage.by_product).map((row) => ({ name: words(row.product), value: row.requests, label: count(row.requests) + " · " + plural(row.people, "person", "people") })));
+    valueBars(byId("usage-product-bars"), rowsOf(usage.by_product).map((row) => ({ name: words(row.product), value: row.requests, label: count(row.requests) + " · " + plural(row.people, "person", "people") })));
     if (product) {
       byId("usage-product-note").hidden = false;
-      byId("usage-product-note").textContent = "Most extra usage: " + words(product.product) + ", " + money(product.extra_usage_cents) + (isNumber(product.percent) ? " (" + product.percent + "%)" : "") + ".";
+      byId("usage-product-note").textContent = "Most extra usage: " + words(product.product) + ", " + money(product.extra_usage_cents) + (isNumber(product.percent) ? " (" + wholePercent(product.percent) + "%)" : "") + ".";
     }
-    valueBars(byId("usage-model-bars"), list(usage.models).map((row) => ({ name: words(row.label), value: row.requests, label: count(row.requests) + (isNumber(row.share_percent) ? " · " + row.share_percent + "%" : "") })));
-    const model = mostly.model ? part(mostly.model) : null;
+    valueBars(byId("usage-model-bars"), rowsOf(usage.models).map((row) => ({ name: words(row.label), value: row.requests,
+      label: count(row.requests) + (isNumber(row.share_percent) ? " · " + sharePercent(row.share_percent, row.requests > 0) : "") })));
+    const model = isPart(mostly.model) ? mostly.model : null;
     if (model) {
       byId("usage-model-note").hidden = false;
-      byId("usage-model-note").textContent = "Most extra usage: " + words(model.label) + ", " + money(model.extra_usage_cents) + (isNumber(model.percent) ? " (" + model.percent + "%)" : "") + ".";
+      byId("usage-model-note").textContent = "Most extra usage: " + words(model.label) + ", " + money(model.extra_usage_cents) + (isNumber(model.percent) ? " (" + wholePercent(model.percent) + "%)" : "") + ".";
     }
   }
+  });
 
   // ---- Settings: what the last refresh read. The live refresh status and Ramp's sign-in are in
   // the page's database, which this page doesn't read yet; these come from the data it was built with.
+  panel("what the last refresh read", () => {
   const settingsKpis = byId("settings-kpis");
   kpi(settingsKpis, "Last refresh", dayName(checks.made_on), checks.data_through ? "Data through " + dayName(checks.data_through) : "No data saved yet");
   Object.entries(part(checks.through_by_source)).slice(0, 3).forEach(([source, through]) => kpi(settingsKpis, words(source), through ? "Through " + dayName(through) : "Nothing saved yet", ""));
   settingsKpis.className = "kpis" + (settingsKpis.children.length === 3 ? " three" : settingsKpis.children.length === 2 ? " two-up" : "");
-  if (stages.length) setupList(byId("settings-setup-list"), byId("settings-setup-count"));
-  else byId("settings-setup").hidden = true;
+  if (!stages.length) {
+    byId("settings-setup").hidden = true;
+  } else if (stages.every((stage) => stage.done)) {
+    // Nothing left to do is one line, not a list of ticks.
+    byId("settings-setup-list").hidden = true;
+    byId("settings-setup-count").textContent = "All " + stages.length + " steps done";
+    byId("settings-setup-how").textContent = "To redo a step, ask Claude to continue setup.";
+  } else {
+    setupList(byId("settings-setup-list"), byId("settings-setup-count"));
+  }
+  });
 
   // ---- Data checks: one line, with the list for anyone who opens it ----
   // Before Ramp's people list is saved nothing can be on a team yet, so "no team" isn't a fix to make.
+  panel("the data checks", () => {
   const TEAM_FIXES = ["keys-with-no-team", "people-with-no-team"];
   const tooEarly = (item) => notDone("ramp") && TEAM_FIXES.includes(item.id);
-  const toFix = list(checks.to_fix).filter((item) => !tooEarly(item));
+  const toFix = rowsOf(checks.to_fix).filter((item) => !tooEarly(item));
   const bills = part(checks.bills);
-  const billMonths = list(bills.months);
+  const billMonths = rowsOf(bills.months);
+  // Two reasons a bill line has no verdict, each in the words the setup steps use.
   const billWords = (row) => monthName(row.month) + " bills: " + [row.off > 0 ? count(row.off) + " off" : "", count(row.match) + (row.match === 1 ? " matches" : " match"),
-    row.not_judged > 0 ? count(row.not_judged) + " not judged yet" : "", row.not_checked > 0 ? count(row.not_checked) + " not checked yet" : ""].filter(Boolean).join(", ");
+    row.not_judged > 0 ? count(row.not_judged) + " waiting on a credit or the month's end" : "", row.not_checked > 0 ? count(row.not_checked) + " not set up yet" : ""].filter(Boolean).join(", ");
   const summary = [checks.data_through ? "Data through " + dayName(checks.data_through) : "No data saved yet",
-    list(bills.needs).length ? "Bills not set up yet" : billMonths.length ? billWords(billMonths[0]) : "",
+    wordsOf(bills.needs).length ? "Bills not set up yet" : billMonths.length ? billWords(billMonths[0]) : "",
     toFix.length ? plural(toFix.length, "thing", "things") + " to fix" : "nothing to fix"].filter(Boolean);
   byId("data-line").hidden = false;
   byId("data-summary").textContent = summary.join(" · ");
   const notes = byId("data-notes");
   const note = (bold, rest) => { const li = make("li"); if (bold) li.append(make("b", "", bold), " "); li.append(rest); notes.appendChild(li); };
   toFix.forEach((item) => note("To fix:", words(item.text)));
-  if (list(checks.to_fix).some(tooEarly)) note("", "Spend isn't on teams yet, because Ramp's people list isn't saved yet.");
+  if (rowsOf(checks.to_fix).some(tooEarly)) note("", "Spend isn't on teams yet, because Ramp's people list isn't saved yet.");
   billMonths.forEach((row) => note("", billWords(row) + "."));
   Object.entries(part(checks.through_by_source)).forEach(([source, through]) => note("", words(source) + " is counted through " + dayName(through) + "."));
-  [...new Set(list(data.notes).map(words).filter(Boolean))].forEach((each) => note("", sentence(each) + "."));
+  [...new Set(wordsOf(data.notes).filter(Boolean))].forEach((each) => note("", plainNote(each)));
+  });
 
   // ---- The what-if: a calculator for next month, in this browser only. It starts from the
   // engine's forecast and adds only what the levers change, so at rest it shows that forecast.
+  panel("the what-if", () => {
   scenario(part(data.forecast), part(data.seat_types));
+  });
+
+  if (notDrawn.length) {
+    byId("not-drawn").hidden = false;
+    byId("not-drawn").textContent = "Part of this page couldn't be drawn from its data (" + listOf(notDrawn) + "). Ask Claude to refresh the dashboard.";
+  }
 
   function scenario(forecast, seatTypesByVendor) {
     byId("scenario-month").textContent = nextName;
-    const claudeSeats = list(seatTypesByVendor.anthropic);
+    const claudeSeats = rowsOf(seatTypesByVendor.anthropic);
     const seatOf = (type) => claudeSeats.find((seat) => seat.seat_type === type);
     const standard = seatOf("standard") || claudeSeats[0];
     const premium = seatOf("premium");
     // New hires fill seats nobody holds, which nothing can count before the roster is set up.
-    if (!standard || notDone("roster") || !list(forecast.by_team).length || !isNumber(next.total_cents)) {
+    if (!standard || notDone("roster") || !rowsOf(forecast.by_team).length || !isNumber(next.total_cents)) {
       byId("scenario-unset").hidden = false;
       byId("scenario-body").hidden = true;
       byId("scenario-reset").hidden = true;
       return;
     }
     byId("lever-premium-wrap").hidden = !premium || premium === standard;
-    const holders = part(forecast.seat_holders);
-    const groups = forecast.by_team.filter((row) => row.team !== UNASSIGNED);
-    const unassigned = forecast.by_team.find((row) => row.team === UNASSIGNED);
-    const totalHolders = groups.reduce((sum, row) => sum + (holders[row.team] || 0), 0);
+    const heldBy = part(forecast.seat_holders);
+    // A team's name is a key someone else chose, so only a count the data itself holds is read.
+    const holdersOf = (team) => Object.hasOwn(heldBy, team) && isNumber(heldBy[team]) ? heldBy[team] : 0;
+    const teamsAhead = rowsOf(forecast.by_team);
+    const groups = teamsAhead.filter((row) => row.team !== UNASSIGNED);
+    const unassigned = teamsAhead.find((row) => row.team === UNASSIGNED);
+    const totalHolders = groups.reduce((sum, row) => sum + holdersOf(row.team), 0);
     // Known changes are added as they are; the levers scale only what history forecast.
     const known = part(forecast.known_changes);
     const knownOf = (team, field) => (Object.hasOwn(known, team) && part(known[team])[field]) || 0;
@@ -1715,6 +1893,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     const hires = new Map(groups.map((row) => [row.team, 0]));
     const levers = ["premium", "extra", "api", "price"].map((name) => byId("lever-" + name));
     const apiAdd = byId("lever-api-add");
+    const anyHires = byId("lever-hires");
     const signedPercent = (value) => value === 0 ? "±0%" : (value > 0 ? "+" : "−") + Math.abs(value) + "%";
 
     // Dollars typed with up to two decimals, as whole cents; anything else counts as nothing.
@@ -1739,7 +1918,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       byId("lever-price-out").textContent = signedPercent(Number(byId("lever-price").value));
 
       // A new hire fills an unassigned seat of their type before the company pays for another.
-      const newHires = [...hires.values()].reduce((sum, each) => sum + each, 0);
+      // Hires typed at the top aren't on a team yet, so they cost what the average seat holder does.
+      const unplaced = wholeNumber(anyHires.value, 500);
+      const newHires = [...hires.values()].reduce((sum, each) => sum + each, 0) + unplaced;
+      // The Premium share is a share of new hires, so with none it has nothing to move.
+      byId("lever-premium").disabled = newHires === 0;
       const free = (seat) => seat ? Math.max(seat.bought - seat.held, 0) : 0;
       const filled = premium && premium !== standard
         ? Math.min(newHires * (1 - premiumShare), free(standard)) * standard.price_cents + Math.min(newHires * premiumShare, free(premium)) * premium.price_cents
@@ -1752,7 +1935,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         const hired = hires.get(row.team);
         const knownExtra = knownOf(row.team, "extra_usage_cents");
         const knownApi = knownOf(row.team, "api_cents");
-        const perSeat = holders[row.team] ? (row.extra_usage_cents - knownExtra) / holders[row.team] : companyPerSeat;
+        const perSeat = holdersOf(row.team) ? (row.extra_usage_cents - knownExtra) / holdersOf(row.team) : companyPerSeat;
         const played = (row.seats_cents + hired * hirePrice) * priceFactor
           + (row.extra_usage_cents - knownExtra + hired * perSeat) * extraFactor + knownExtra
           + (row.api_cents - knownApi) * apiFactor + knownApi;
@@ -1766,10 +1949,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
           + (unassigned.api_cents - knownApi) * apiFactor + knownApi;
         rows.push({ team: NOT_ON_A_TEAM, hires: null, forecast: unassigned.total_cents, scenario: Math.round(played) });
       }
+      if (unplaced) rows.push({ team: "New hires, no team yet", hires: null, forecast: 0, scenario: Math.round(unplaced * (hirePrice * priceFactor + companyPerSeat * extraFactor)) });
       if (addedApi) rows.push({ team: "New API spend", hires: null, forecast: 0, scenario: addedApi });
       const moved = rows.reduce((sum, row) => sum + row.scenario - row.forecast, 0);
       byId("scenario-total").textContent = money(next.total_cents + moved);
-      byId("scenario-change").textContent = Math.round(Math.abs(moved) / 100) === 0 ? "· no change from forecast" : "· " + signed(moved) + " against the " + money(next.total_cents) + " forecast";
+      byId("scenario-change").textContent = wholeDollars(moved) === 0 ? "· no change from forecast" : "· " + signed(moved) + " against the " + money(next.total_cents) + " forecast";
       drawRows(rows);
     }
 
@@ -1797,9 +1981,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
     levers.forEach((lever) => lever.addEventListener("input", update));
     apiAdd.addEventListener("input", update);
+    anyHires.addEventListener("input", update);
     byId("scenario-reset").addEventListener("click", () => {
       levers.forEach((lever) => { lever.value = "0"; });
       apiAdd.value = "0";
+      anyHires.value = "0";
       hires.forEach((_, team) => hires.set(team, 0));
       update();
     });
@@ -1964,7 +2150,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       }
     }
     saving = false;
-    if (refused) say("Not saved: you can see the roster but can't change it. Ask whoever shared this page for edit access.", true);
+    // The database gives one answer for a row that is gone and for edit access taken away, so the words cover both.
+    if (refused) say("Not saved: the row is gone, or you no longer have edit access. Reload the page; if it still fails, ask whoever shared it for edit access.", true);
     else if (failed) say("Not saved: " + failed + (failed === 1 ? " correction" : " corrections") + ". Try again.", true);
     else { say("Saved. The next refresh uses it."); editing = false; }
     render();
@@ -1992,8 +2179,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     const claude = window.claude;
     if (!claude || !claude.use) return;
     const viewer = await claude.use("user").catch(() => null);
-    // A viewer who can't edit sees no Settings, and the roster isn't read for them.
-    if (!viewer || !(await viewer.canEdit().catch(() => false))) return;
+    // A viewer who can't edit sees no Settings, and the roster isn't read for them. Only a plain
+    // yes counts: an answer that is anything else, or none, leaves Settings shut.
+    if (!viewer || typeof viewer.canEdit !== "function") return;
+    const canEdit = await Promise.resolve().then(() => viewer.canEdit()).catch(() => false);
+    if (canEdit !== true) return;
     byId("tab-page-settings").hidden = false;
     window.dispatchEvent(new Event("hashchange"));
     if (!vendors.length) {
@@ -2038,7 +2228,13 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   };
   // Everything read from the database is someone else's input: text only, and only so much of it.
   const plain = (value, most) => typeof value === "string" ? value.slice(0, most || 200) : "";
-  const isDay = (value) => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
+  // A day that is on the calendar: 2026-02-30 has the shape of one and isn't.
+  const isDay = (value) => {
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split("-").map(Number);
+    const at = new Date(Date.UTC(year, month - 1, day));
+    return at.getUTCFullYear() === year && at.getUTCMonth() === month - 1 && at.getUTCDate() === day;
+  };
   const dayName = (iso) => {
     const [year, month, day] = iso.split("-").map(Number);
     return new Date(Date.UTC(year, month - 1, day)).toLocaleString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
@@ -2173,6 +2369,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     if (kind === "export") {
       const days = DROP_DATES_IN_NAME.exec(file.name);
       if (!days) return [kind, "isn't named for the days it covers. Keep the name claude.ai gave it, like spend-report-…-2026-10-01-to-2026-10-28.csv."];
+      if (!isDay(days[1]) || !isDay(days[2]) || days[2] < days[1]) return [kind, "is named for days that aren't on the calendar. Export it again and keep the name claude.ai gives it."];
       if (!days[1].endsWith("-01") || days[1].slice(0, 7) !== days[2].slice(0, 7)) {
         return [kind, "has to start on a month's 1st and stay within that month. Export it again with the MTD or Last month preset."];
       }
@@ -2250,17 +2447,21 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     input.value = "";
   }
 
-  // A file dropped beside the box must not make the browser open it in place of the page.
-  ["dragover", "drop"].forEach((kind) => document.addEventListener(kind, (event) => event.preventDefault()));
-  choose.addEventListener("click", () => input.click());
-  input.addEventListener("change", () => storeFiles([...input.files]));
-  zone.addEventListener("dragover", (event) => { event.preventDefault(); zone.classList.add("over"); });
-  zone.addEventListener("dragleave", () => zone.classList.remove("over"));
-  zone.addEventListener("drop", (event) => {
-    event.preventDefault();
-    zone.classList.remove("over");
-    storeFiles([...(event.dataTransfer ? event.dataTransfer.files : [])]);
-  });
+  // Nothing listens for a file until the panel is open for an editor with the switch on, so a
+  // page that never opens it has no way to take one.
+  function takeFiles() {
+    // A file dropped beside the box must not make the browser open it in place of the page.
+    ["dragover", "drop"].forEach((kind) => document.addEventListener(kind, (event) => event.preventDefault()));
+    choose.addEventListener("click", () => input.click());
+    input.addEventListener("change", () => storeFiles([...input.files]));
+    zone.addEventListener("dragover", (event) => { event.preventDefault(); zone.classList.add("over"); });
+    zone.addEventListener("dragleave", () => zone.classList.remove("over"));
+    zone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      zone.classList.remove("over");
+      storeFiles([...(event.dataTransfer ? event.dataTransfer.files : [])]);
+    });
+  }
 
   function open() {
     // The page is built with this switch on only once Claude has proven that just editors can
@@ -2272,6 +2473,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     }
     zone.hidden = false;
     byId("drop-about").hidden = false;
+    takeFiles();
     listen();
   }
 
@@ -2280,7 +2482,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     if (!claude || !claude.use) return;
     viewer = await claude.use("user").catch(() => null);
     // A viewer who can't edit sees nothing of this, and nothing is read from the database for them.
-    if (!viewer || !(await viewer.canEdit().catch(() => false))) return;
+    // Only a plain yes counts: an answer that is anything else, or none, leaves the panel shut.
+    if (!viewer || typeof viewer.canEdit !== "function") return;
+    const canEdit = await Promise.resolve().then(() => viewer.canEdit()).catch(() => false);
+    if (canEdit !== true) return;
     store = await claude.use("db").catch(() => null);
     if (!store) return;
     // Settings holds this panel; its link joins the tab row for the same viewers.
