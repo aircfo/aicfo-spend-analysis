@@ -462,7 +462,7 @@ def _team_rows(context: Context) -> list[Json]:
     """
     pace = context.pace
     plan = pace.plan
-    covered_types = pace.compares
+    covered_types = _types_compared_by_team(context)
     forecast_by_team = _forecast_by_team(context)
     last_month: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
     for row in context.previous_rows:
@@ -528,13 +528,38 @@ def _forecast_by_team(context: Context) -> dict[str, Decimal]:
     """Each team's forecast for the spend types the month is compared on, teams named as the
     page shows them. The whole saved forecast, unless a type is waiting for its first download."""
     plan = context.pace.plan
-    if plan is None or not context.pace.waiting:
+    compared = _types_compared_by_team(context)
+    if plan is None or tuple(compared) == tuple(plan.covers):
         return context.forecast_by_team
     by_team: dict[str, Decimal] = defaultdict(lambda: ZERO)
-    for product in context.pace.compares:
+    for product in compared:
         for team, amount in plan.parts[product].by_team.items():
             by_team[context.team_name(team)] += amount
     return dict(by_team)
+
+
+def _seats_forecast_on_no_team(context: Context) -> bool:
+    """Whether the month's seats were forecast before anyone knew who held them.
+
+    Seat prices can be set up before the roster. The forecast saved then holds every seat on
+    no team, and it's frozen, so once the roster names holders each team's seats would read
+    as over a forecast of nothing and "not on a team" as far under. The company's seats still
+    compare; they just can't be compared team by team that month.
+    """
+    plan = context.pace.plan
+    if plan is None or PRODUCT_SEATS not in context.pace.compares:
+        return False
+    forecast_on = {team for team, amount in plan.parts[PRODUCT_SEATS].by_team.items() if amount}
+    held_on = {team for team, cells in context.pace.projected_cells.items() if cells.get(PRODUCT_SEATS)}
+    return forecast_on == {UNASSIGNED} and bool(held_on - {UNASSIGNED})
+
+
+def _types_compared_by_team(context: Context) -> tuple[str, ...]:
+    """The spend types a team's pace is held against its forecast on: the month's, less seats forecast on no team."""
+    compared = tuple(context.pace.compares)
+    if _seats_forecast_on_no_team(context):
+        return tuple(product for product in compared if product != PRODUCT_SEATS)
+    return compared
 
 
 def _team_words(team: str, otherwise: str) -> tuple[str, bool]:
@@ -565,6 +590,11 @@ def _teams_section(context: Context, teams: list[Json]) -> Json:
         "forecast_made_as_of": context.pace.plan.made_as_of.isoformat() if context.pace.plan else None,
         "previous_month": context.previous.month.label,
         "not_on_a_team": _not_on_a_team(context),
+        # Said under the team table when seats can't be compared team by team this month.
+        "seats_text": (
+            f"Seats were forecast before the roster said who holds them, so for {month_name(context.month)} each team is "
+            "compared on its other spend. Seats are compared for the company as a whole, above."
+        ) if _seats_forecast_on_no_team(context) else None,
     }
     if context.pace.tools is not None:
         tools = context.pace.tools

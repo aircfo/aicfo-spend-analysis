@@ -1860,3 +1860,34 @@ def test_a_saving_says_the_months_and_requests_it_rests_on() -> None:
     assert _saving_detail("reclaim", months).startswith("No requests in Oct or Nov. ")
     assert _saving_detail("upgrade", months) == SAVING_DETAILS["upgrade"]
     assert _saving_detail("check in", []) == SAVING_DETAILS["check in"]
+
+
+# ---- Seats forecast before the roster ----
+
+
+def test_seats_forecast_before_the_roster_are_compared_for_the_company_and_never_team_by_team(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, save_ramp, price_seats, save_the_forecast, fill_roster)
+    teams = rows(dashboard, "teams", "rows")
+    sales, engineering = named(teams, "team", "Sales"), named(teams, "team", "Engineering")
+    no_team = named(teams, "team", "Not on a team")
+
+    # Sales holds one $25 seat and nothing else: nothing of its spend can be compared this month.
+    assert (sales["standing"], sales["compared_cents"], sales["not_in_forecast_cents"]) == ("not in forecast", 0, 2500)
+    # Engineering is held against its API forecast alone; its seat isn't called $25 over.
+    assert engineering["not_in_forecast_cents"] == 2500
+    assert number(engineering, "compared_cents") == number(engineering, "on_pace_for_cents") - 2500
+    # The seats forecast on no team isn't a team far under its forecast.
+    assert no_team["standing"] != "under" and number(no_team, "forecast_cents") == 0
+    assert not [action for action in rows(dashboard, "actions", "items") if action["rule"] == "team-over-forecast"]
+    assert "under" not in " ".join(verdict(dashboard)) or "Not on a team" not in " ".join(verdict(dashboard))
+    assert str(part(dashboard, "teams", "seats_text")).startswith("Seats were forecast before the roster said who holds them, so for October")
+    # The company's seats still compare: $75 forecast, $75 on pace.
+    seats = named(rows(dashboard, "headline", "by_type"), "type", "seats")
+    assert (seats["forecast_cents"], seats["vs_forecast_cents"]) == (7500, 0)
+
+
+def test_seats_forecast_with_the_roster_in_place_are_compared_team_by_team_and_no_note_is_shown(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, save_ramp, price_seats, fill_roster, save_the_forecast)
+
+    assert part(dashboard, "teams", "seats_text") is None
+    assert named(rows(dashboard, "teams", "rows"), "team", "Sales")["standing"] == "on"
