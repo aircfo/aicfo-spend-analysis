@@ -40,7 +40,9 @@ Throughout:
   directory or, when that is a git repo, under your home directory
   (`mktemp -d "$HOME/aicfo-spend-run.XXXXXX"`): **Cowork refuses to publish a file from
   under `/tmp`**, so never make it there. Never inside a git repo, and never a folder that
-  already holds anything.
+  already holds anything. **Stages done in one sitting with a person may share one `$RUN`**:
+  it is cleaned up when the sitting ends or the person stops, not after every reply. A
+  run nobody is watching always cleans up at its end.
 - `$FOLDER` is this run's working copy of the company's folder: the settings, the people
   file, every saved download (`raw/`) and every output (`out/`). It is a new, empty folder
   inside `$RUN`.
@@ -202,8 +204,11 @@ are in your tool list.
 - **They aren't, and someone is in the conversation:** say so in your first line, and give the
   fix for where they're running you:
   - **Claude Code:** quit, and start again with `claude --chrome`.
-  - **The Claude desktop app or Cowork:** connect Claude in Chrome in the app, then start a new
-    conversation.
+  - **The Claude desktop app or Cowork:** first ask the operator to open Chrome, signed in
+    to claude.ai, with the Claude in Chrome extension connected, and **check again in this
+    same conversation**: the tools can appear once Chrome is open. Only if they still
+    aren't there after that, say that Claude in Chrome has to be connected in the app and
+    that a new conversation is needed.
   - **Either way:** the Claude in Chrome extension must be installed in Chrome, signed in to the
     same Claude account, and Chrome must be open, signed in to claude.ai as an Owner.
 
@@ -243,6 +248,8 @@ Talk to the operator one step at a time; they mostly confirm. After each stage, 
 and offer the next stage with what it adds, in the engine's words. If they'd rather stop, stop:
 the dashboard works as it is, and they can say "continue setup" any time. Several stages in
 one sitting share one working folder: rebuild once at the start, and store after each stage.
+The scratch folder stays until the sitting ends or the operator stops, and is cleaned up
+then (Daily refresh step 10), not between stages.
 
 ### Stage 1: Ramp, and the first dashboard
 
@@ -319,7 +326,8 @@ Ask the operator only for the company's name. Everything else comes from Ramp.
     the table shows a dash, not $0, for seats and extra usage, and says under it that they
     aren't set up yet. Say what the page covers so far, API spend by key, person and team.
     Then run `setup` and offer stage 2, and say that stage 6 is what keeps the page fresh
-    each morning. Clean up when the session ends (Daily refresh step 10).
+    each morning. Mention once that stage 2 will need Chrome open and signed in to
+    claude.ai, so it's ready when they get there. Clean up when the session ends (Daily refresh step 10).
 
 ### Stage 2: The Claude usage export
 
@@ -336,7 +344,9 @@ Enterprise plan.
      the whole month before, so nobody picks dates. It downloads to Chrome's usual folder,
      normally `~/Downloads`, named for the days it covers, like
      `spend-report-…-2026-10-01-to-2026-10-28.csv`. Refresh step 5 finds it there. This is
-     how the morning run gets it too.
+     how the morning run gets it too. **Ask once for access to that folder, to read and
+     to delete together**: the export is read there and its copy deleted once it's saved.
+     Say that the morning task (stage 6) uses the same folder, so it isn't asked for again.
    - **By hand:** the same steps, by the operator.
    - **Daily on a Mac, with no Claude session:** the fixed script
      `scripts/fetch_spend_export.py`. A claude.ai Owner signs it in once with `--login`. It
@@ -490,23 +500,33 @@ because only a run on a computer can fetch the claude.ai export.
    `status`/`latest`, and ask the operator whether any task already refreshes this page.
    Look at the scheduled tasks you can see, too. Never leave two tasks refreshing one page:
    - **A morning task already exists:** don't make another. Check its instruction is the one
-     in step 2, fix it if not, and go to step 3.
+     in step 2, fix it if not, and go to step 3. Its folders can't be seen from here, so
+     ask the operator to open the task in the desktop app and check the Downloads folder
+     is listed before relying on it (step 2 says why).
    - **A cloud task refreshes this page** (the record says "cloud"): it has to be turned off
      first. See Cloud refresh, "Turning it off", then come back.
-2. **Offer a Cowork scheduled task:** daily, in the morning, with the instruction "Run the
+2. **Offer a Cowork scheduled task:** daily, with the instruction "Run the
    ai-spend-analysis morning refresh for the page at `$PAGE`." If the Mac script fetches the
    export (stage 2), add: "The Mac script's exports are in `<its folder>`." The task can
    work in any folder; it keeps nothing there.
+
+   **The time is the operator's.** If they name one, schedule exactly that time: never
+   move it by a minute, whatever a scheduling tool's advice says about spreading runs
+   out. Only when they name none, suggest a morning time and ask.
 
    **Create the task with access to the folder Chrome downloads to** (usually
    `~/Downloads`; ask the operator if Chrome saves elsewhere), whenever the run will export
    with Claude in Chrome: that is where the claude.ai export lands, and the run has to read
    it there and delete it. **The folder has to be attached when the task is created; it
    can't be added to a task afterwards.** In Cowork that is `create_trigger` with
-   `requires_local_device` true: the task gets the folders connected to this conversation,
-   so have the operator connect the Downloads folder here first, or else give its absolute
-   path in `folders`, built only from names the device tools showed you, never guessed.
-   The approval card shows the folders: check Downloads is among them. `update_trigger`
+   `requires_local_device` true and **the Downloads folder's absolute path in `folders`,
+   always**: a folder connected to this conversation does not carry over to the task.
+   Build the path only from names the device tools showed you, never guessed. There may
+   be no approval card to check it on, so **read `create_trigger`'s result for the task's
+   folders.** `list_triggers` doesn't report folders, so if the result doesn't show them,
+   say plainly that you couldn't confirm the folder is attached, and ask the operator to
+   open the task in the desktop app and check Downloads is listed before relying on it.
+   `update_trigger`
    changes a task's name, schedule and prompt and has nothing for its folders, so a
    morning task that exists without Downloads can't be mended from here: have the operator
    add the folder to the task in the desktop app, or, only if they'd rather and with their
@@ -872,7 +892,12 @@ watching never starts a stage. With someone there, finish by offering the next s
    `<yesterday>` yourself (the **MTD** preset) and save it with those dates:
    `save claude-spend-export --start <first> --end <yesterday> --file <it> --remove-original`.
    Find it by the days in its name, `spend-report-*-<first>-to-<yesterday>.csv`, in
-   `~/Downloads`. `save` refuses a file named for other days, and
+   `~/Downloads`. **If an older copy for the same days was still there, Chrome adds a
+   suffix to the new one**, such as ` (1)` before `.csv`: take the newest file for those
+   days and pass it to `save` as it was downloaded, never renamed. With a person there,
+   offer to delete the older spend-report copies left in that folder, and delete them only
+   on their yes; a run nobody is watching leaves them, and says in its summary how many
+   are there. `save` refuses a file named for other days, and
    `--remove-original` deletes the downloaded copy once it's saved, so company data doesn't
    sit in Downloads. An export must start on a month's 1st and stay within one month. On
    the 1st, the month being refreshed is the one that just ended, whole, so use the **Last
@@ -949,12 +974,17 @@ watching never starts a stage. With someone there, finish by offering the next s
    `month,vendor,product,amount_usd,months,kind,credit_usd,charge_id,note`:
    - `month` is the month it pays for; `vendor` is `anthropic` or `openai`, as the tool names
      them; `product` is `seats`, `extra usage` or `api`.
+   - `amount_usd` is the charge **before tax**, because the check compares it with seats
+     bought times a before-tax price. Put the tax in `note`.
    - `months` is `12` for a year paid up front (the engine counts a twelfth each month), else blank.
    - `kind` is `credits` for prepaid credits, which is how Claude Team sells extra usage and
      how the API consoles usually charge, else blank for an invoice. For credits, `credit_usd`
      is the credit bought when a bundle sells it for less ($250 of credit for $200), else blank.
    - `charge_id` is the charge's id in Ramp. Add only charges whose id isn't in the file yet;
      the engine refuses a charge entered twice.
+   - **A charge that is real AI spend but outside what the check compares**, such as one
+     person's own subscription or a charge nothing explains, gets no row, and no `kind` of
+     its own. Name it to the operator in the summary as something to look at.
    Ask the operator about anything paid outside Ramp and any charge whose receipt doesn't say
    what it was for; never guess a line. Then run `report` for that month again, which says which
    lines tie, within $1 or 0.5%, and which don't, and run `dashboard <month>` again for the month
@@ -1228,7 +1258,10 @@ watching never starts a stage. With someone there, finish by offering the next s
     With someone there, and a stage `setup` shows isn't done, finish with one line offering
     the next one and what it adds. Offer; don't start it unasked.
 
-    **Last, in every run, however it ended, leave nothing on the computer.** Delete:
+    **Last, in every run, however it ended, leave nothing on the computer.** A sitting
+    with a person that goes on to another stage does this once, when the sitting ends or
+    the person stops, not after every reply; a run nobody is watching does it at its end,
+    always. Delete:
     - `$RUN`, with everything in it: `$FOLDER`, the folders the database was read into, and
       `$STORE-new` with the packed file under `$STORE-new/files`;
     - **every file a fetch or a read of the page saved**, at the path that call reported,
@@ -1458,7 +1491,9 @@ unless someone exports it by hand and drops it on the page. Recommend the mornin
 - **The data file is never read into the conversation.** It is fetched to disk and
   published from disk; in Cowork that means `read_file` with `paths`, never with `path`,
   and never a database write holding the folder.
-- **Leave nothing on the computer.** At the end of every run, whether it worked or not,
+- **Leave nothing on the computer.** At the end of every run, whether it worked or not
+  (for several stages in one sitting with a person, when the sitting ends or the person
+  stops; for a run nobody is watching, always at its end),
   delete `$RUN`, the packed file under `$STORE-new/files`, and every file a fetch or a read
   of the page saved outside `$RUN`, at the path that call reported. Say in the summary
   that nothing was left on the computer, or name the folder that couldn't be deleted.

@@ -365,3 +365,39 @@ def test_the_security_overview_says_who_may_read_the_stored_folder() -> None:
     assert "making the page private again is what closes it" in overview
     for claim in ("unguessable", "protected by", "Not yet verified", "being settled"):
         assert claim not in overview, claim
+
+
+def test_the_morning_task_is_always_created_with_the_downloads_folder_named() -> None:
+    assert "**the Downloads folder's absolute path in `folders`, always**: a folder connected to this conversation does not carry over to the task" in FLAT
+    assert "the task gets the folders connected to this conversation" not in FLAT
+    assert "**read `create_trigger`'s result for the task's folders.**" in FLAT
+    assert "say plainly that you couldn't confirm the folder is attached" in FLAT
+    assert "Its folders can't be seen from here, so ask the operator to open the task in the desktop app" in FLAT
+
+
+def test_a_time_the_operator_names_is_scheduled_exactly() -> None:
+    assert "If they name one, schedule exactly that time: never move it by a minute" in FLAT
+    assert "Only when they name none, suggest a morning time and ask." in FLAT
+
+
+def test_chrome_is_checked_again_in_the_same_conversation_before_a_new_one_is_asked_for() -> None:
+    assert "**check again in this same conversation**" in FLAT
+    assert "Only if they still aren't there after that, say that Claude in Chrome has to be connected in the app and that a new conversation is needed." in FLAT
+    assert "Mention once that stage 2 will need Chrome open and signed in to claude.ai" in FLAT
+
+
+def test_downloads_access_is_asked_for_once_and_a_suffixed_export_is_saved_as_downloaded() -> None:
+    assert "**Ask once for access to that folder, to read and to delete together**" in FLAT
+    assert "the morning task (stage 6) uses the same folder" in FLAT
+    assert "pass it to `save` as it was downloaded, never renamed" in FLAT
+    assert "delete them only on their yes; a run nobody is watching leaves them" in FLAT
+
+
+def test_a_bills_amount_is_before_tax_and_a_charge_the_check_doesnt_compare_gets_no_row() -> None:
+    assert "`amount_usd` is the charge **before tax**, because the check compares it with seats bought times a before-tax price. Put the tax in `note`." in FLAT
+    assert "gets no row, and no `kind` of its own. Name it to the operator in the summary as something to look at." in FLAT
+
+
+def test_stages_in_one_sitting_share_a_scratch_folder_and_an_unattended_run_always_cleans_up() -> None:
+    assert "**Stages done in one sitting with a person may share one `$RUN`**: it is cleaned up when the sitting ends or the person stops, not after every reply. A run nobody is watching always cleans up at its end." in FLAT
+    assert "for a run nobody is watching, always at its end" in hard_rules()
