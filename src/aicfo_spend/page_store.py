@@ -200,6 +200,10 @@ def unpack(documents: Path, folder: Path, file: Path | None) -> int:
     fingerprints = (index.get("sha256"), index.get("file_sha256"))
     if not all(isinstance(fingerprint, str) and SHA256.fullmatch(fingerprint) for fingerprint in fingerprints):
         raise InputError(f"{index_path} doesn't carry the two fingerprints pack writes. {NOTHING_REBUILT} Read the index from the database again")
+    counts = (index.get("characters"), index.get("files"))
+    # True == 1 in Python, so a bool would pass for a count of one.
+    if any(isinstance(count, bool) or not isinstance(count, int) or count < 1 for count in counts):
+        raise InputError(f"{index_path} doesn't carry the two counts pack writes. {NOTHING_REBUILT} Read the index from the database again")
     if file is None:
         raise InputError(
             f"The folder is in a published file, which {index_path} names. {NOTHING_REBUILT} Fetch that file "
@@ -210,6 +214,10 @@ def unpack(documents: Path, folder: Path, file: Path | None) -> int:
         raise InputError(
             f"The file given with --file isn't the one {index_path} names: its fingerprint is different, so it was "
             f"cut short, changed, or fetched from another store. {NOTHING_REBUILT} Read the index and fetch the file again"
+        )
+    if len(text) != index.get("characters"):
+        raise InputError(
+            f"The file given with --file isn't as long as {index_path} says. {NOTHING_REBUILT} Read the index and fetch the file again"
         )
     try:
         archive = base64.b64decode(text, validate=True)
@@ -262,7 +270,7 @@ def _fetched_file(path: Path) -> bytes:
 def _checked_files(archive: bytes) -> dict[str, bytes]:
     """The files in a packed copy, refusing anything pack wouldn't have written.
 
-    The copy comes from a shared database, so it's read as something a stranger may have made.
+    The copy comes from a published file other people can reach, so it's read as something a stranger may have made.
     """
     not_a_copy = InputError(f"the packed workspace isn't a copy pack made. {NOTHING_REBUILT} Read the index and fetch the file again")
     try:

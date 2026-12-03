@@ -455,7 +455,7 @@ def test_refuses_a_file_that_is_not_base64_even_when_its_fingerprint_matches(acm
     pack(acme, tmp_path / "documents", TODAY)
     file = fetched(tmp_path / "documents")
     file.write_bytes(b"<html>not a copy</html>")
-    change_index(tmp_path / "documents", file_sha256=hashlib.sha256(file.read_bytes()).hexdigest())
+    change_index(tmp_path / "documents", file_sha256=hashlib.sha256(file.read_bytes()).hexdigest(), characters=len(file.read_bytes()))
 
     with pytest.raises(InputError, match="isn't what pack wrote. Nothing was rebuilt") as refusal:
         unpack(tmp_path / "documents", tmp_path / "rebuilt", file)
@@ -531,6 +531,37 @@ def test_refuses_an_index_without_both_fingerprints(acme: Path, tmp_path: Path, 
     change_index(tmp_path / "documents", **{field: value})
 
     with pytest.raises(InputError, match="doesn't carry the two fingerprints pack writes. Nothing was rebuilt"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
+
+
+@pytest.mark.parametrize("field", ["files", "characters"])
+@pytest.mark.parametrize("value", [True, False, "1", 1.0, 0, -3, None, [1]])
+def test_refuses_an_index_whose_counts_are_not_whole_numbers_even_true_which_python_reads_as_one(
+    acme: Path, tmp_path: Path, field: str, value: object
+) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    change_index(tmp_path / "documents", **{field: value})
+
+    with pytest.raises(InputError, match="doesn't carry the two counts pack writes. Nothing was rebuilt"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
+
+    assert not (tmp_path / "rebuilt").exists()
+
+
+def test_refuses_a_one_file_copy_whose_index_says_true_for_its_file_count(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    repack(tmp_path / "documents", archive_holding("aicfo-spend.json"))
+    change_index(tmp_path / "documents", files=True)
+
+    with pytest.raises(InputError, match="doesn't carry the two counts"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
+
+
+def test_refuses_a_file_whose_length_is_not_the_one_in_the_index(acme: Path, tmp_path: Path) -> None:
+    packed = pack(acme, tmp_path / "documents", TODAY)
+    change_index(tmp_path / "documents", characters=packed.characters + 1)
+
+    with pytest.raises(InputError, match="isn't as long as .* says. Nothing was rebuilt"):
         unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
 
