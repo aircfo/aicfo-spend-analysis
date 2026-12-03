@@ -1329,7 +1329,7 @@ def _method(context: Context) -> list[str]:
     if context.settings.other_ai_vendors:
         lines.append("Company-wide tools are what each was paid in the last whole month, or this month so far if that's more.")
         lines.append("A tool charged once and not again in the whole month after is taken as billed yearly and counted at a "
-                     "twelfth a month. One month can't show that, so a first charge is expected again until the month after it has ended.")
+                     "twelfth a month. One month can't show that, so each such charge is expected again until the month after it has ended.")
     if forecast.known_changes:
         lines.append("Known changes are added on top.")
     lines.append("The two months after are held level, with known changes added from their month on.")

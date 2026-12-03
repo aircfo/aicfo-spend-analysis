@@ -13,7 +13,7 @@ Some are charged once a year. A charge is taken as a yearly one when the whole m
 it is saved and the vendor was paid nothing in it. From then on, for the rest of that year,
 a month with nothing paid to the vendor is on pace for a twelfth of the charge, and so is a
 forecast, so one yearly bill isn't expected again every month. One month can't show this:
-until the month after a first charge has ended, the charge is expected again in full. What
+until the month after a charge has ended, a renewal included, it is expected again in full. What
 was paid is always shown as paid, and a month that has ended counts only that: the twelfth
 its forecast held is dropped with it, so the month isn't called under forecast for a bill
 that was never due in it.
