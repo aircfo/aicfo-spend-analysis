@@ -27,9 +27,10 @@ from aicfo_spend.inbox import (
     take,
 )
 from aicfo_spend.months import Month
-from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, saved_files
+from aicfo_spend.page_store import pack, unpack
+from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, save_raw, saved_files
 from aicfo_spend.settings import SETTINGS_FILE_NAME
-from tests.factories import spend_export
+from tests.factories import spend_export, usage_export
 from tests.workspaces import new_workspace
 
 TODAY = date(2026, 12, 2)
@@ -803,3 +804,35 @@ def test_says_an_ordinary_take_is_written_once_the_folder_is_stored(tmp_path: Pa
     taken = describe(take(workspace, tmp_path / "documents", TODAY, exports_only=True))
 
     assert "Once the folder is stored, write these to the page" in taken
+
+
+def test_does_not_save_an_export_twice_when_the_stored_copy_kept_only_each_persons_spend(tmp_path: Path) -> None:
+    """The page's copy cuts an earlier day's export down, so the same file dropped again no longer matches byte for byte."""
+    workspace = new_workspace(tmp_path)
+    earlier = usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "40.00"), ("pat.lee@example.com", "Claude Code", 2, 10, 10, 10, "2.50"))
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 10), earlier)
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 30), usage_export(("pat.lee@example.com", "Chat", 9, 10, 10, 10, "100.50")))
+    pack(workspace, tmp_path / "stored", TODAY)
+    unpack(tmp_path / "stored", tmp_path / "rebuilt")
+    rebuilt = tmp_path / "rebuilt"
+    assert len(saved_files(rebuilt, CLAUDE_SPEND_EXPORT, NOVEMBER)) == 2
+    drop(tmp_path / "documents", FIRST, earlier, "export", "spend-report-acme-2026-11-01-to-2026-11-10.csv")
+
+    again = take(rebuilt, tmp_path / "documents", TODAY)
+
+    assert len(saved_files(rebuilt, CLAUDE_SPEND_EXPORT, NOVEMBER)) == 2
+    assert "already saved" in only(again).said
+
+
+def test_still_saves_an_export_for_the_same_days_whose_spend_differs_from_the_cut_down_copy(tmp_path: Path) -> None:
+    workspace = new_workspace(tmp_path)
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 10), usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "40.00")))
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 30), usage_export(("pat.lee@example.com", "Chat", 9, 10, 10, 10, "100.50")))
+    pack(workspace, tmp_path / "stored", TODAY)
+    unpack(tmp_path / "stored", tmp_path / "rebuilt")
+    changed = usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "41.00"))
+    drop(tmp_path / "documents", FIRST, changed, "export", "spend-report-acme-2026-11-01-to-2026-11-10.csv")
+
+    take(tmp_path / "rebuilt", tmp_path / "documents", TODAY)
+
+    assert len(saved_files(tmp_path / "rebuilt", CLAUDE_SPEND_EXPORT, NOVEMBER)) == 3

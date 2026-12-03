@@ -508,3 +508,72 @@ def test_says_a_first_store_didnt_finish_when_only_its_placeholder_index_is_ther
 
     with pytest.raises(InputError, match="that store didn't finish, so the page holds no folder yet"):
         unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+
+def test_the_rebuilt_dashboard_holds_every_section_the_page_reads_and_they_match(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    original = build_dashboard(acme, load_settings(acme), NOVEMBER, TODAY)
+    rebuilt = build_dashboard(tmp_path / "rebuilt", load_settings(tmp_path / "rebuilt"), NOVEMBER, TODAY)
+
+    # Named one by one, so a section that came back empty on both sides can't pass for a match.
+    for section in ("headline", "actions", "savings", "teams", "people", "counts", "forecast_ahead", "daily", "checks", "usage", "tools_settings", "spend", "forecast", "history"):
+        assert original[section], section
+        assert json.dumps(rebuilt[section], sort_keys=True, default=str) == json.dumps(original[section], sort_keys=True, default=str), section
+
+
+def test_a_tool_billed_yearly_reads_the_same_from_the_rebuilt_workspace_a_year_of_months_later(tmp_path: Path) -> None:
+    workspace = build_acme_demo(tmp_path / "acme").parents[2]
+    assert engine(["tool", str(workspace), "Cursor", "--billing", "yearly"]) == 0
+    settings_file = workspace / "aicfo-spend.json"
+    # The choice starts in the month the command ran; move it back so November reads it.
+    settings_file.write_text(settings_file.read_text(encoding="utf-8").replace(f'"from": "{Month.of(date.today()).label}"', '"from": "2026-11"'), encoding="utf-8")
+    before = build_dashboard(workspace, load_settings(workspace), NOVEMBER, TODAY)
+    tools = before["tools_settings"]
+    assert isinstance(tools, dict)
+    cursor = next(row for row in tools["rows"] if row["vendor"] == "Cursor")
+    assert cursor["billing"] == "yearly" and cursor["yearly_charge_cents"] > 0
+
+    pack(workspace, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    # The yearly spread reads every charge in the last twelve months, so each older month's spend by vendor has to come back.
+    assert dashboard_of(tmp_path / "rebuilt") == dashboard_of(workspace)
+    saved_months = {path.parent.name for path in (workspace / "raw").glob("*/ramp-vendor-spend_*.json")}
+    rebuilt_months = {path.parent.name for path in (tmp_path / "rebuilt" / "raw").glob("*/ramp-vendor-spend_*.json")}
+    assert rebuilt_months == saved_months and len(saved_months) >= 6
+
+
+def test_keeps_an_earlier_save_of_the_same_days_that_totals_more_so_the_report_still_says_the_newest_shrank(tmp_path: Path) -> None:
+    workspace = build_acme_demo(tmp_path / "acme").parents[2]
+    newest = max((workspace / "raw/2026-11").glob("ramp-api-keys_*.json"), key=lambda path: path.name)
+    start, end = (date.fromisoformat(text) for text in newest.name.split("_")[1:3])
+    # Saved again later the same day with less in it: a download cut short.
+    save_raw(workspace, RAMP_API_KEYS, start, end, ramp_keys_answer(ramp_key("prod-support-bot", 100)), saved_at=datetime(2026, 12, 1, 23, 0, tzinfo=timezone.utc))
+    assert "less than an earlier download's" in month_report(workspace, NOVEMBER)
+
+    pack(workspace, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert month_report(tmp_path / "rebuilt", NOVEMBER) == month_report(workspace, NOVEMBER)
+
+
+def test_keeps_an_earlier_days_export_that_totals_more_than_any_kept_one(tmp_path: Path) -> None:
+    workspace = tmp_path / "acme"
+    create_workspace(workspace, "Acme")
+    first = date(2026, 11, 1)
+
+    def at(day: int, hour: int) -> datetime:
+        return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
+
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, first, date(2026, 11, 10), usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "500.00")), saved_at=at(11, 9))
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, first, date(2026, 11, 10), usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "90.00")), saved_at=at(11, 15))
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, first, date(2026, 11, 20), usage_export(("pat.lee@example.com", "Chat", 9, 10, 10, 10, "120.00")), saved_at=at(21, 9))
+    save_raw(workspace, RAMP_API_KEYS, first, date(2026, 11, 20), ramp_keys_answer(ramp_key("service-key", 100)), saved_at=at(21, 9))
+    assert "less than an earlier download's $500.00" in month_report(workspace, NOVEMBER)
+
+    pack(workspace, tmp_path / "documents", date(2026, 11, 21))
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert month_report(tmp_path / "rebuilt", NOVEMBER) == month_report(workspace, NOVEMBER)

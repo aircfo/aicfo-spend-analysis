@@ -11,7 +11,9 @@ downloads. The copy has to be small enough to replace in one database write, so 
 of each download only what something reads:
 
 - old months keep only the downloads a whole-month report reads;
-- a download saved again for the same days keeps only its last save, the one every reader picks;
+- a download saved again for the same days keeps only its last save, the one every reader picks,
+  and an earlier one only when it totals more than every save kept, so the report can still say
+  the newest download shrank;
 - a spend export from an earlier day of the two newest months keeps each person's extra
   usage and nothing else, which is all the day-by-day view takes from it. Each month's
   fullest export, the one usage and the report read, stays whole.
@@ -28,8 +30,10 @@ import json
 import re
 import tarfile
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
+from decimal import Decimal
 from pathlib import Path
 
 from aicfo_spend.bills import BILLS_FILE_NAME
@@ -51,7 +55,8 @@ from aicfo_spend.raw_store import (
 )
 from aicfo_spend.recommendations import LEDGER_FILE_NAME
 from aicfo_spend.settings import SETTINGS_FILE_NAME
-from aicfo_spend.vendors.anthropic.spend_export import spend_per_person
+from aicfo_spend.sources.ramp import read_key_spend
+from aicfo_spend.vendors.anthropic.spend_export import read_spend_export, spend_per_person
 from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME, PEOPLE_FILE_NAME, git_repo_containing
 
 COLLECTION = "workspace"
@@ -273,6 +278,7 @@ def _downloads_to_keep(downloads: dict[str, list[SavedFile]], today: date) -> se
             if saved.start >= recent_from and (current is None or saved.saved_at > current.saved_at):
                 last_save[(saved.start, saved.end)] = saved
         keep |= {saved.path for saved in last_save.values()}
+        keep |= _largest_left_out(source, [saved for saved in downloads[source] if saved.start >= recent_from], keep)
 
     older = sorted({Month.of(saved.start) for files in downloads.values() for saved in files if saved.start < recent_from})
     for month in older:
@@ -290,6 +296,45 @@ def _downloads_to_keep(downloads: dict[str, list[SavedFile]], today: date) -> se
         if people is not None:
             keep.add(people.path)
     return keep
+
+
+def _largest_left_out(source: str, recent: list[SavedFile], keep: set[Path]) -> set[Path]:
+    """A save about to be left out that totals more than every save kept for its month.
+
+    The report warns when the newest download totals less than an earlier one, which usually
+    means it was cut short. Leaving the larger save out would silence that, so the largest
+    one stays. Only the two sources the report checks this way are read.
+    """
+    total_of = _TOTAL_OF.get(source)
+    if total_of is None:
+        return set()
+    extra: set[Path] = set()
+    for month in {Month.of(saved.start) for saved in recent}:
+        in_month = [saved for saved in recent if Month.of(saved.start) == month]
+        totals: dict[Path, Decimal] = {}
+        for saved in in_month:
+            try:
+                totals[saved.path] = total_of(saved.path)
+            except (InputError, UnicodeDecodeError, csv.Error, ValueError):
+                # A file put there by hand, unchecked: whoever reads it next says what is wrong with it.
+                continue
+        most_kept = max((total for path, total in totals.items() if path in keep), default=None)
+        left_out = [saved for saved in in_month if saved.path not in keep and saved.path in totals]
+        largest = max(left_out, key=lambda saved: (totals[saved.path], saved.saved_at), default=None)
+        if largest is not None and (most_kept is None or totals[largest.path] > most_kept):
+            extra.add(largest.path)
+    return extra
+
+
+def _export_total(path: Path) -> Decimal:
+    return sum((usage.amount_usd for usage in read_spend_export(path)), Decimal(0))
+
+
+def _keys_total(path: Path) -> Decimal:
+    return sum((key.amount_usd for key in read_key_spend(path)), Decimal(0))
+
+
+_TOTAL_OF: dict[str, Callable[[Path], Decimal]] = {CLAUDE_SPEND_EXPORT: _export_total, RAMP_API_KEYS: _keys_total}
 
 
 def _archive(workspace: Path, names: list[str], cut_down: set[str]) -> bytes:

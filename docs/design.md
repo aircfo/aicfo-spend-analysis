@@ -380,21 +380,23 @@ The tool uses only what comes with Python 3.10 or later, with no add-on packages
 
 To keep the copy small, `pack` keeps of each download only what something reads:
 
-- **From the month being refreshed and the month before**, which is as far back as the day-by-day view and the four-week spike check look: each source's last save for each day. A download saved again for the same days is left out, since every reader takes the later save.
+- **From the month being refreshed and the month before**, which is as far back as the day-by-day view and the four-week spike check look: each source's last save for each day. A download saved again for the same days is left out, since every reader takes the later save. One exception: of the spend exports and of Ramp's key downloads, a save about to be left out that totals more than every save kept for its month stays, because the report warns when the newest download totals less than an earlier one, and that warning is how a download cut short gets noticed.
 - **A spend export from an earlier day of those two months is cut down to each person's extra usage** (`user_email`, an empty `model`, `total_net_spend_usd`): the day-by-day view takes one day's export from the next, person by person, and reads nothing else from them. Each person's total is the same as in the export, and cutting a file down twice changes nothing. Each month's fullest export, the one usage, the report and the recommendations read, stays whole, byte for byte. So does every Ramp download.
-- **From older months**, only what a whole-month report reads: each source's fullest download, Ramp's totals for the same days as the keys, and the people list each month uses. So an old month's report, the history and the forecast come out the same, but its day-by-day view is gone, and so is the note that says a later download shrank.
+- **From older months**, only what a whole-month report reads: each source's fullest download, Ramp's totals for the same days as the keys, and the people list each month uses. So an old month's report, the history and the forecast come out the same, but its day-by-day view is gone, and so is the note that says a later download shrank. Ramp's spend by vendor is one of those sources, and every old month keeps its fullest one however far back it is, which is what a tool billed yearly needs: its charges are read from the last twelve months.
 
-A rebuilt folder therefore isn't the downloads as they came for those earlier days, and an engine change that reads more from an earlier day's export has to change `pack` with it. Acme's six months, 246 files, pack to an index and one part, about 60 KB (220 KB before this). With made-up companies whose every person runs up extra usage on three to five products and models every day (far more than a real company's people do), saved daily for two whole months and packed on the day the second month ends:
+A rebuilt folder therefore isn't the downloads as they came for those earlier days, and an engine change that reads more from an earlier day's export has to change `pack` with it. A test builds the dashboard from Acme's folder and from its rebuilt copy and compares every section the page reads, and again with a tool billed yearly. An export dropped on the page a second time is still recognised when the saved copy was cut down: `inbox` compares it cut down the same way. Acme's six months, 246 files, pack to an index and one part, about 60 KB (220 KB before this). With made-up companies whose every person runs up extra usage on three to five products and models every day (far more than a real company's people do), saved daily for two whole months and packed on the day the second month ends:
 
 | People using Claude | API keys | Parts (of 5) | Size |
 | --- | --- | --- | --- |
-| 100 | 25 | 1 | 113 KB |
-| 200 | 25 | 2 | 204 KB |
-| 400 | 25 | 3 | 390 KB |
-| 400 | 150 | 3 | 464 KB |
-| 800 | 25 | refused (more than 5) | — |
+| 100 | 25 | 1 | 110 KB |
+| 200 | 25 | 2 | 178 KB |
+| 400 | 25 | 2 | 317 KB |
+| 400 | 150 | 3 | 509 KB |
+| 800 | 25 | 5 | 731 KB |
 
-Before this, the same 400-person folder was refused by the 16th of its first month, and a 120-person one in its second. Around 800 such people the copy stops fitting late in the second month. Past five parts `pack` writes nothing and says so: the stored copy stays, the dashboard stays at its last refresh, and it fits again when a month ends and its daily downloads fall away.
+(Measured again on 2026-12-02 with the rebuilt page's engine, each company also saving Ramp's spend by vendor for 40 payees every day.)
+
+Before this, the same 400-person folder was refused by the 16th of its first month, and a 120-person one in its second. At 800 such people the copy takes all five parts at the end of the second month, so that is about where it stops fitting. Past five parts `pack` writes nothing and says so: the stored copy stays, the dashboard stays at its last refresh, and it fits again when a month ends and its daily downloads fall away.
 
 The index and every part are written in one database write. The database commits such a write whole or not at all (seen on 2026-12-02 for writes of 220 KB and 900 KB), and the skill checks that each result says so, with a step for mending the copy from the run's own folder if one ever doesn't. One write holds 1 MiB, so `pack` refuses a workspace that needs more than five parts and writes nothing; the first store, which has no version to pin, pins a placeholder index it writes first. Each write is pinned to the version read at the start of the run, so two refreshes at once can't overwrite each other.
 
