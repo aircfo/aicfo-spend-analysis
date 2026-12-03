@@ -13,6 +13,7 @@ from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
 from aicfo_spend.settings import load_settings
 from aicfo_spend.workspace import PEOPLE_FILE_NAME
 from demo.acme import THIS_MONTH, TODAY, build_acme_demo, main
+from demo.site import build_site
 
 EMAIL = re.compile(r"[\w.+-]+@[\w.-]+")
 
@@ -303,3 +304,15 @@ def test_report_and_recommend_never_say_plan(tmp_path: Path, capsys: pytest.Capt
     printed = capsys.readouterr().out
     assert "All AI spend, the teams above and company-wide tools: $" in printed
     assert "plan" not in printed.lower()
+
+
+def test_the_demo_site_is_one_whole_page_that_says_it_is_made_up(tmp_path: Path) -> None:
+    page = build_site(tmp_path / "site")
+
+    text = page.read_text(encoding="utf-8")
+    assert page.name == "index.html" and (page.parent / "aircfo-logo.png").is_file()
+    assert text.startswith("<!doctype html>") and text.rstrip().endswith("</html>")
+    assert "Acme is a made-up company and every number here is invented" in text
+    assert "<title>Acme AI spend</title>" in text and "__DASHBOARD_JSON__" not in text
+    # Every address is on a made-up .example domain; "wght@400" is the font link, not an address.
+    assert all(address.endswith(".example") or address.startswith("wght@") for address in EMAIL.findall(text))

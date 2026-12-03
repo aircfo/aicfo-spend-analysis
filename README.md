@@ -65,6 +65,8 @@ uv run pytest && uv run mypy
 
 See [CLAUDE.md](CLAUDE.md) for the rules every change follows, and [docs/adding-a-vendor.md](docs/adding-a-vendor.md) to add a vendor (usually no code).
 
+**See it first:** [the demo dashboard](https://aircfo.github.io/aicfo-spend-analysis/) is the real page on made-up data, for a company called Acme. It's rebuilt from this repo whenever `main` changes, by `python -m demo.site <folder>`.
+
 To see the tool on made-up data, build Acme, the company behind the demo dashboard. The folder has to be outside this repo:
 
 ```
