@@ -20,9 +20,10 @@ from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
 from aicfo_spend.raw_store import DATES_IN_NAME, REPLACED_NOTE, SOURCES, save_raw
 from aicfo_spend import inbox, page_store, recommendations
 from aicfo_spend.report import build_month, describe_change, summarize
-from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings, load_settings
+from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Settings, load_settings
 from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_setup, record_schedule, setup_problems, setup_stages
 from aicfo_spend.spend_table import write_spend_csv
+from aicfo_spend.tool_settings import set_tool
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
 from aicfo_spend.workspace import create_workspace
 
@@ -34,6 +35,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "settings": _run_settings,
         "setup": _run_setup,
         "schedule": _run_schedule,
+        "tool": _run_tool,
         "save": _run_save,
         "report": _run_report,
         "forecast": _run_forecast,
@@ -103,6 +105,19 @@ def _parser() -> argparse.ArgumentParser:
     schedule.add_argument(
         "where", choices=(ON_THIS_COMPUTER, IN_THE_CLOUD, NOT_SCHEDULED),
         help="computer: a scheduled task on this computer; cloud: a cloud scheduled task; none: no task, or it was removed",
+    )
+
+    tool = commands.add_parser(
+        "tool", help="leave one of the other AI tools out of the analysis, count it again, or say how it's billed"
+    )
+    tool.add_argument("folder", help="the workspace folder")
+    tool.add_argument("vendor", help="the tool, as settings name it, like Cursor")
+    counting = tool.add_mutually_exclusive_group()
+    counting.add_argument("--exclude", action="store_true", help="leave its spend out of every total and forecast from this month on")
+    counting.add_argument("--include", action="store_true", help="count its spend again from this month on")
+    tool.add_argument(
+        "--billing", choices=BILLINGS,
+        help="monthly: each month counts what was paid; yearly: each charge counts a twelfth a month for twelve months",
     )
 
     save = commands.add_parser("save", help="save a download into the workspace, once and read-only")
@@ -213,6 +228,12 @@ def _run_schedule(args: argparse.Namespace) -> int:
     workspace = Path(args.folder).expanduser()
     load_settings(workspace)
     print(record_schedule(workspace, args.where, date.today()))
+    return 0
+
+
+def _run_tool(args: argparse.Namespace) -> int:
+    included = False if args.exclude else True if args.include else None
+    print(set_tool(Path(args.folder).expanduser(), args.vendor, Month.of(date.today()), included, args.billing))
     return 0
 
 

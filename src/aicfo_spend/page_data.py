@@ -50,7 +50,8 @@ from aicfo_spend.names import (
     short_name,
     vendor_label,
 )
-from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, other_ai_spend
+from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, YEARLY, other_ai_spend
+from aicfo_spend.tool_settings import tools_section
 from aicfo_spend.outlook import TOOLS, MonthBuilder, forecast_accuracy, months_ahead, spent_to_date
 from aicfo_spend.pace import SCORED_IF_SAVED_BY_DAY, Pace
 from aicfo_spend.raw_store import RAMP_API_KEYS, RAMP_PEOPLE, saved_files, snapshot_for
@@ -236,6 +237,7 @@ def page_sections(context: Context) -> Json:
         "forecast_ahead": _forecast_ahead(context, headline, teams),
         "daily": _daily(context, headline, types),
         "checks": _checks(context),
+        "tools_settings": tools_section(context.workspace, context.settings, context.month),
     }
 
 
@@ -569,8 +571,10 @@ def _teams_section(context: Context, teams: list[Json]) -> Json:
             "vendors": [
                 {"vendor": bounded(tool.vendor), "so_far_cents": cents(tool.so_far), "on_pace_for_cents": cents(tool.on_pace),
                  "forecast_cents": None if tool.forecast is None or context.pace.plan is None else cents(tool.forecast),
-                 # Set when nothing was paid this month and on pace is a twelfth of a charge made once a year.
-                 "yearly_charge_cents": None if tool.yearly_charge is None else cents(tool.yearly_charge)}
+                 # Set for a tool the operator marked as billed yearly: the charge counted at a twelfth a month.
+                 "yearly_charge_cents": None if tool.yearly_charge is None else cents(tool.yearly_charge),
+                 # What Ramp paid the vendor this month so far, which for a yearly tool isn't what's counted.
+                 "paid_cents": cents(tool.paid)}
                 for tool in tools.vendors[:MOST_LISTED]
             ],
             "more": max(0, len(tools.vendors) - MOST_LISTED),
@@ -1406,8 +1410,13 @@ def _method(context: Context) -> list[str]:
         lines.append(line + ".")
     if context.settings.other_ai_vendors:
         lines.append("Company-wide tools are what each was paid in the last whole month, or this month so far if that's more.")
-        lines.append("A tool charged once and not again in the whole month after is taken as billed yearly and counted at a "
-                     "twelfth a month. One month can't show that, so each such charge is expected again until the month after it has ended.")
+        lines.append("A tool with nothing paid in a whole month is taken as cancelled and forecast at $0.")
+        if any(context.settings.tool_choice(name, forecast.month).billing == YEARLY for name in context.settings.tools_counted(forecast.month)):
+            lines.append("A tool marked as billed yearly in Settings counts a twelfth of its charge each month for twelve months, "
+                         "so a year holds the charge once.")
+        left_out = [name for name in context.settings.other_ai_vendors if name not in context.settings.tools_counted(forecast.month)]
+        if left_out:
+            lines.append(f"{counted(len(left_out), 'tool is', 'tools are')} left out by choice in Settings and counted nowhere.")
     if forecast.known_changes:
         lines.append("Known changes are added on top.")
     lines.append("The two months after are held level, with known changes added from their month on.")
@@ -1461,6 +1470,8 @@ def _checks(context: Context) -> Json:
     pace, month = context.pace, context.month
     through = min(pace.through.values()) if pace.through else None
     to_fix: list[Json] = []
+    # Choices the operator made that change what's counted: nothing to fix, but worth seeing.
+    to_note: list[Json] = []
 
     def fix(identifier: str, text: str, count: int, amount: int | None = None) -> None:
         to_fix.append({"id": identifier, "text": text, "count": count, "cents": amount})
@@ -1500,6 +1511,16 @@ def _checks(context: Context) -> Json:
     if context.closed and reached and not context.whole:
         fix("month-not-saved-to-its-end",
             f"{month_name(month)} is over, and its data stops at {short_day(min(reached))}: save the month to its last day so its totals are final.", 1)
+    left_out = [name for name in context.settings.other_ai_vendors if name not in context.settings.tools_counted(month)]
+    for name in left_out[:MOST_LISTED]:
+        to_note.append({"id": "tool-left-out", "text": f"{short_name(name, 'One tool')} is left out by choice."})
+    if pace.tools is not None:
+        nothing_to_spread = [tool.vendor for tool in pace.tools.vendors
+                             if context.settings.tool_choice(tool.vendor, month).billing == YEARLY and tool.yearly_charge is None]
+        for name in nothing_to_spread[:MOST_LISTED]:
+            fix("yearly-tool-with-no-charge-saved",
+                f"{short_name(name, 'One tool')} is billed yearly and no charge to it is saved in the last twelve months, so it "
+                "counts $0: save Ramp's spend by vendor for the month it was charged in.", 1)
     bills = _bill_counts(context)
     off = sum(_amount(row, "off") for row in _rows(bills["months"]))
     if off:
@@ -1515,6 +1536,7 @@ def _checks(context: Context) -> Json:
         "days_behind": behind,
         "bills": bills,
         "to_fix": to_fix,
+        "to_note": to_note,
     }
 
 

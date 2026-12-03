@@ -340,10 +340,27 @@ would help, and run the numbers and publish after any of them.
   spend settings can connect it, as `ramp_get_ai_token_spend_connections` shows for the
   providers already there; if so, the Ramp admin adds its key the same way. Until the
   tool reads a vendor's own usage, its spend counts in the totals, the pace and the forecast
-  as one group on no team, "Company-wide tools". A tool billed once a year is counted at
-  a twelfth a month once the whole month after its charge is saved with nothing paid;
-  until then the engine expects the charge again, so say that if a yearly bill makes the
-  first forecast look high.
+  as one group on no team, "Company-wide tools". See "Tools" just below for leaving one out
+  or marking one as billed yearly.
+- **Tools: which count, and how each is billed.** The operator decides both; the engine
+  guesses neither. A tool counts and is billed monthly until they say otherwise:
+  - `aicfo-spend tool <folder> <vendor> --exclude` leaves its spend out of every total and
+    forecast from this month on; `--include` counts it again.
+  - `aicfo-spend tool <folder> <vendor> --billing yearly` spreads each of its charges over
+    twelve months, a twelfth a month, so one yearly bill isn't expected again next month;
+    `--billing monthly` puts it back.
+  The command prints one sentence saying what it recorded. If it adds that no charge to
+  the tool is saved in the last twelve months, the yearly bill was paid before the saved
+  history begins and the tool counts $0 until it's saved: ask which month it was charged
+  in, call `ramp_reporting_query` for that whole month as the daily refresh does for spend
+  by vendor, and `save` it as `ramp-vendor-spend`. A choice starts this month:
+  months that have ended keep their numbers, and a billing change made after the month's
+  forecast was saved shows as "not in forecast" for that tool until next month's forecast.
+  Ask about a tool once, and only while the operator is there, when either is true: it was
+  paid in a whole month and nothing in the whole month after ("Did you cancel it, or is it
+  billed once a year?"), or one charge is several times what its usual month is. Until they
+  answer, a tool that stopped being paid counts as cancelled, at $0. An unattended run never
+  asks and never runs `tool`.
 - **What each API key is for.** The report splits API spend by cost category, such as R&D,
   go-to-market or cost of revenue, which is how a finance team books it. A key with a
   `Cost category` tag in Ramp uses that tag. For the rest, call `ramp_api_key_spend` for

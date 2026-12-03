@@ -32,6 +32,11 @@ KNOWN_CHANGE_PRODUCTS = ("extra usage", "api")
 SEAT_PLAN_KEYS = ("price_usd", "bought")
 ALERT_KEYS = ("spike_multiple", "spike_min_usd", "over_pace_percent")
 
+Billing = Literal["monthly", "yearly"]
+BILLINGS: tuple[Billing, ...] = ("monthly", "yearly")
+TOOL_CHOICE_KEYS = ("included", "billing", "from")
+TOOL_KEYS = ("name", *TOOL_CHOICE_KEYS, "earlier")
+
 
 class SettingsError(UserError):
     """A problem with the settings file."""
@@ -63,6 +68,18 @@ class KnownChange:
 
 
 @dataclass(frozen=True)
+class ToolChoice:
+    """What the operator chose for one company-wide tool: whether it counts, and how it's billed."""
+
+    included: bool = True
+    # "yearly" spreads each charge over the twelve months from the one it was paid in.
+    billing: Billing = "monthly"
+    # The first month the choice applies to; None for every month. A choice never reaches
+    # back before the month it was made in, so a month that has ended reads as it did.
+    start: Month | None = None
+
+
+@dataclass(frozen=True)
 class Settings:
     company_name: str = ""
     visibility: Visibility = "person"
@@ -74,9 +91,24 @@ class Settings:
     api_cost_categories: Mapping[str, str] = field(default_factory=dict)
     # Other AI vendors paid through Ramp, named as Ramp names the payee, such as "Cursor".
     other_ai_vendors: tuple[str, ...] = ()
+    # Vendor name -> the choices made for it, for the vendors that have any. A vendor with
+    # none counts in every month and is billed monthly.
+    tool_choices: Mapping[str, tuple[ToolChoice, ...]] = field(default_factory=dict)
     # vendor -> the day its seats next renew, when the operator knows it; a seat cut on yearly
     # billing saves money only from then.
     seat_renewals: Mapping[str, date] = field(default_factory=dict)
+
+    def tool_choice(self, vendor: str, month: Month) -> ToolChoice:
+        """The choice in force for a vendor in a month: the newest one that had begun by then."""
+        begun = [choice for choice in self.tool_choices.get(vendor, ()) if choice.start is None or choice.start <= month]
+        if not begun:
+            return ToolChoice()
+        # A choice for every month is the oldest there can be.
+        return max(begun, key=lambda choice: (choice.start is not None, choice.start or month))
+
+    def tools_counted(self, month: Month) -> tuple[str, ...]:
+        """The vendors whose spend counts in a month, in the order settings name them."""
+        return tuple(name for name in self.other_ai_vendors if self.tool_choice(name, month).included)
 
 
 def load_settings(workspace: Path) -> Settings:
@@ -100,6 +132,7 @@ def load_settings(workspace: Path) -> Settings:
 def parse_settings(raw: object) -> Settings:
     top = _object(raw, "the settings file")
     _reject_unknown_keys(top, TOP_LEVEL_KEYS, "the settings file")
+    tools = _other_ai_vendors(top.get("other_ai_vendors", []))
     return Settings(
         company_name=_text(top.get("company_name", ""), "company_name"),
         visibility=_visibility(top.get("visibility", "person")),
@@ -110,7 +143,8 @@ def parse_settings(raw: object) -> Settings:
             key.strip().lower(): _text(category, f"api_cost_categories.{key}").strip()
             for key, category in _object(top.get("api_cost_categories", {}), "api_cost_categories").items()
         },
-        other_ai_vendors=_other_ai_vendors(top.get("other_ai_vendors", [])),
+        other_ai_vendors=tuple(name for name, _ in tools),
+        tool_choices={name: choices for name, choices in tools if choices},
         seat_renewals=_seat_renewals(top.get("seat_renewals", {})),
     )
 
@@ -126,10 +160,34 @@ def _seat_renewals(value: object) -> dict[str, date]:
     return renewals
 
 
-def _other_ai_vendors(value: object) -> tuple[str, ...]:
+def _other_ai_vendors(value: object) -> list[tuple[str, tuple[ToolChoice, ...]]]:
+    """Each vendor named, with the choices made for it. An item is a name, or an object with
+    the name and what was chosen: {"name": "Cursor", "billing": "yearly", "from": "2026-11"}."""
     if not isinstance(value, list):
         raise SettingsError('other_ai_vendors must be a list of vendor names, like ["Cursor", "Perplexity"]')
-    names = tuple(_text(name, f"other_ai_vendors item {number}").strip() for number, name in enumerate(value, start=1))
+    tools: list[tuple[str, tuple[ToolChoice, ...]]] = []
+    for number, item in enumerate(value, start=1):
+        where = f"other_ai_vendors item {number}"
+        if isinstance(item, dict):
+            fields = _object(item, where)
+            _reject_unknown_keys(fields, TOOL_KEYS, where)
+            name = _text(fields.get("name"), f"{where}.name").strip()
+            earlier = fields.get("earlier", [])
+            if not isinstance(earlier, list):
+                raise SettingsError(f"{where}.earlier must be a list of the choices made before, like [ {{ ... }} ]")
+            choices = [_tool_choice(fields, where)]
+            for position, before in enumerate(earlier, start=1):
+                before_where = f"{where}.earlier item {position}"
+                before_fields = _object(before, before_where)
+                _reject_unknown_keys(before_fields, TOOL_CHOICE_KEYS, before_where)
+                choices.append(_tool_choice(before_fields, before_where))
+            starts = [choice.start for choice in choices]
+            if len(set(starts)) != len(starts):
+                raise SettingsError(f"{where} has two choices that start in the same month; keep one for each month")
+            tools.append((name, tuple(choices)))
+        else:
+            tools.append((_text(item, where).strip(), ()))
+    names = [name for name, _ in tools]
     if any(name.lower() in ("anthropic", "openai") for name in names):
         raise SettingsError("other_ai_vendors is for vendors besides Anthropic and OpenAI, which the tool already reads")
     seen: set[str] = set()
@@ -138,7 +196,25 @@ def _other_ai_vendors(value: object) -> tuple[str, ...]:
         if name.casefold() in seen:
             raise SettingsError(f"other_ai_vendors lists {name!r} twice; list each vendor once")
         seen.add(name.casefold())
-    return names
+    return tools
+
+
+def _tool_choice(fields: Mapping[str, object], where: str) -> ToolChoice:
+    included = fields.get("included", True)
+    if not isinstance(included, bool):
+        raise SettingsError(f"{where}.included must be true or false, without quotes")
+    billing = fields.get("billing", "monthly")
+    start: Month | None = None
+    if "from" in fields:
+        month_text = _text(fields["from"], f"{where}.from")
+        try:
+            start = Month.parse(month_text)
+        except UserError:
+            raise SettingsError(f"{where}.from must be a month like 2026-11, not {month_text!r}") from None
+    for known in BILLINGS:
+        if billing == known:
+            return ToolChoice(included, known, start)
+    raise SettingsError(f'{where}.billing must be "monthly" or "yearly", not {billing!r}')
 
 
 def _object(value: object, where: str) -> dict[str, object]:
