@@ -241,9 +241,6 @@ th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--li
 th { white-space: normal; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 /* A name wraps between words and only breaks inside one that is longer than the column, which is never narrower than a short word. */
 th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; font-variant-numeric: normal; overflow-wrap: anywhere; min-width: 96px; max-width: 320px; }
-/* The "Show as table" list opens under the monthly chart: a short first column, and a note that wraps, so it never scrolls sideways on a phone. */
-#months-table th:first-child, #months-table td:first-child { min-width: 0; }
-#months-table td:last-child, #months-table th { white-space: normal; overflow-wrap: anywhere; }
 th.l, td.l { text-align: left; }
 td.l { color: var(--ink-2); white-space: normal; }
 tbody tr:last-child td { border-bottom: none; }
@@ -568,10 +565,6 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         </div>
         <div class="legend" id="months-legend" aria-hidden="true"></div>
         <div class="mchart" id="months" role="img"></div>
-        <details class="as-table">
-          <summary>Show as table</summary>
-          <div class="table-wrap"><table id="months-table"></table></div>
-        </details>
         <p class="aside" id="months-foot"></p>
       </section>
 
@@ -594,7 +587,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       <p class="empty" id="savings-needs" hidden></p>
 
       <section class="panel" aria-labelledby="savings-heading">
-        <div class="panel-head"><h2 id="savings-heading">Savings Opportunities</h2><span class="aside">Biggest first · Mark done: tell Claude</span></div>
+        <div class="panel-head"><h2 id="savings-heading">Savings Opportunities</h2></div>
         <ul class="actions" id="savings-list"></ul>
         <h3 id="check-ins-heading" hidden>Worth a check-in</h3>
         <ul class="actions" id="check-ins-list" hidden></ul>
@@ -1647,7 +1640,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         : isNumber(row.percent) && (row.standing === "over" || row.standing === "under") ? [{ text: percent(row.percent), tail: " vs. forecast" }] : [] }));
   columns.push({ kind: "now", month, total: headline.on_pace_for_cents, forecast: forecastNow && !forecastPartial ? forecastNow.total_cents : null,
     segments: types.filter((row) => isNumber(row.so_far_cents) && row.so_far_cents > 0).map((row) => ({ key: row.type, label: words(row.label), value: row.so_far_cents })),
-    subs: (closed ? [] : [{ text: "so far " + money(headline.so_far_cents), wide: true }]).concat(
+    subs: [].concat(
       gap && (standingOf(gap) === "over" || standingOf(gap) === "under") && isNumber(gap.percent) ? [{ text: percent(gap.percent), tail: " vs. forecast" + forecastFor, tone: standingOf(gap) }]
         : gap && standingOf(gap) === "on" ? [{ text: "on forecast" + forecastFor }] : []) });
   months.forEach((row) => columns.push({ kind: "ahead", month: row.month, total: row.total_cents, segments: segmentsOf(row, true), subs: [{ text: "forecast", wide: true }] }));
@@ -1708,11 +1701,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   types.filter((row) => isNumber(row.on_pace_for_cents)).forEach((row) => key("sw " + (Object.hasOwn(TYPE_CLASS, row.type) ? TYPE_CLASS[row.type] : "bg-tools"), words(row.label)));
   if (!closed) key("k-pending", "Not yet spent");
   if (columns.some((column) => column.kind === "ahead")) key("k-ahead", "Months ahead");
-  if (columns.some((column) => isNumber(column.forecast))) key("k-line", "What was forecast");
-  table(byId("months-table"), [heading("Month"), heading("Spend"), heading("What was forecast"), heading("", "l")],
-    columns.map((column) => [monthName(column.month), money(column.total), column.kind === "ahead" ? "" : money(column.forecast),
-      column.kind === "past" ? "spent" + (column.covered ? " · forecast was" + column.covered : "")
-        : column.kind === "now" ? (closed ? "spent" : "on pace · " + money(headline.so_far_cents) + " so far") + (forecastFor ? " · forecast is" + forecastFor : "") : "forecast"]));
+  if (columns.some((column) => isNumber(column.forecast))) key("k-line", "Forecast");
   byId("months-note").textContent = "";
   byId("months-foot").textContent = (columns.some((column) => column.kind !== "ahead" && isNumber(column.forecast))
     ? "The lines across the bars show what was forecast for a month, the month before."

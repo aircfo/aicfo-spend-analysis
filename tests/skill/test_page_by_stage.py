@@ -209,7 +209,6 @@ def test_part_way_compares_only_what_the_forecast_covers_and_says_what_it_leaves
     assert shown["daily-heading"] == "Spend, Day by Day"
     assert shown["daily-note"] == "No forecast line: the forecast is for API only"
     assert shown["daily-why"] == part(data, "headline", "forecast", "not_covered_text")
-    assert "October | $399 | — | on pace · $270 so far · forecast is for API only" in shown["months-table"]
     assert "October's forecast is for API only ($300), so it has no line against the whole month." in shown["months-foot"]
     assert shown["tick-made"] == "Tick: forecast, for API only"
     assert "Sales\n$89\nnot in forecast" in shown["ov-teams"]
@@ -274,7 +273,7 @@ def test_acme_shows_money_everywhere_and_nothing_as_not_set_up(acme_page: tuple[
     assert isinstance(opportunities, list) and isinstance(check_ins, list)
     assert len(shown["savings-list"].splitlines()) == len(opportunities) and len(shown["check-ins-list"].splitlines()) == len(check_ins)
     # The headings carry no counts or running commentary: the tables and lists say it.
-    for words in ("median person", "check-ins", "saved so far", "biggest first", "Biggest change first", "least-used of", "Most extra usage", "(made "):
+    for words in ("median person", "check-ins", "saved so far", "biggest first", "Biggest change first", "least-used of", "Most extra usage", "(made ", "Show as table", "What was forecast", "Mark done", "so far $"):
         assert words not in everything
     assert shown["data-summary"].startswith("Data through Nov 23 · ")
 
@@ -399,7 +398,7 @@ def test_the_team_view_page_fills_every_tab_and_names_no_one(tmp_path: Path) -> 
 
     assert data["people"] is None
     everything = "\n".join(shown.values())
-    for filled in ("on-pace", "ov-teams", "teams-table", "vendors-table", "months-table", "next-table", "savings-list", "usage-team-table", "data-summary"):
+    for filled in ("on-pace", "ov-teams", "teams-table", "vendors-table", "months", "next-table", "savings-list", "usage-team-table", "data-summary"):
         assert shown[filled], f"{filled} is empty in the team view"
     assert "people-table" not in shown and "least-table" not in shown
     assert len(people) > 10 and not [person for person in people if person in everything]
@@ -452,7 +451,6 @@ def test_a_month_that_has_ended_drops_on_pace_and_so_far_for_what_it_came_to(tmp
     assert shown["fresh"] == "Data through Oct 31 · month closed"
     assert shown["kpis"].startswith("Spent\n$860\nOct 1–31") and "vs. September\n+$560" in shown["kpis"]
     assert shown["teams-table"].splitlines()[0].startswith("Team | Spent | Ended at | Forecast | Against forecast")
-    assert "October | $860 | $300 | spent" in shown["months-table"]
     assert "Not yet spent" not in shown["months-legend"]
     assert shown["forecast-lead"].startswith("November is forecast at $860, level with what October ended at")
     # The quarter and the savings are still running; nothing about October is.
@@ -593,7 +591,7 @@ def test_a_section_the_page_cant_read_leaves_the_other_panels_drawn_and_says_so(
     shown = shown_by(page_of(tmp_path / "page", broken), damaged=True)
 
     assert shown["on-pace"] == shown_by(acme_page[1])["on-pace"]
-    for filled in ("ov-teams", "teams-table", "vendors-table", "months-table", "next-table", "savings-list", "data-summary"):
+    for filled in ("ov-teams", "teams-table", "vendors-table", "months", "next-table", "savings-list", "data-summary"):
         assert shown[filled], f"{filled} is empty"
     assert shown["daily-panel"] == ""
 
