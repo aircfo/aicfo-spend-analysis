@@ -323,6 +323,11 @@ def _headline(context: Context, types: list[Json], teams: list[Json]) -> Json:
         total = sum(_amount(row, "forecast_cents") for row in teams)
         # Like against like: on pace for just what the forecast covers.
         compared = sum(_amount(row, "compared_cents") for row in teams)
+        if _seats_forecast_on_no_team(context):
+            # The team rows leave seats out that month; the company's forecast and gap still hold them.
+            seats = [row for row in types if row["type"] == PRODUCT_SEATS]
+            total += sum(_amount(row, "forecast_cents") for row in seats)
+            compared += sum(_amount(row, "compared_cents") for row in seats)
         difference = compared - total
         left_out = [row for row in types if _amount(row, "not_in_forecast_cents")]
         waiting = [row for row in types if row["standing"] == NO_DATA_YET]

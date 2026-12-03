@@ -1873,6 +1873,22 @@ def test_a_saving_says_the_months_and_requests_it_rests_on() -> None:
 # ---- Seats forecast before the roster ----
 
 
+def test_seats_forecast_before_the_roster_stay_in_the_companys_headline_forecast_and_gap(tmp_path: Path) -> None:
+    before = built(tmp_path / "before", save_ramp, price_seats, save_the_forecast)
+    after = built(tmp_path / "after", save_ramp, price_seats, save_the_forecast, fill_roster)
+    types = rows(after, "headline", "by_type")
+
+    def added(key: str) -> int:
+        return sum(amount for amount in (row[key] for row in types) if isinstance(amount, int))
+
+    # Naming who holds the seats changes no company number: the forecast and what's compared still hold seats.
+    assert part(after, "headline", "forecast", "total_cents") == part(before, "headline", "forecast", "total_cents")
+    assert part(after, "headline", "vs_forecast") == part(before, "headline", "vs_forecast")
+    assert part(after, "headline", "forecast", "total_cents") == added("forecast_cents")
+    assert part(after, "headline", "vs_forecast", "compared_cents") == added("compared_cents")
+    assert part(after, "headline", "vs_forecast", "not_in_forecast_cents") == 0
+
+
 def test_seats_forecast_before_the_roster_are_compared_for_the_company_and_never_team_by_team(tmp_path: Path) -> None:
     dashboard = built(tmp_path, save_ramp, price_seats, save_the_forecast, fill_roster)
     teams = rows(dashboard, "teams", "rows")
