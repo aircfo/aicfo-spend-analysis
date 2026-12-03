@@ -26,6 +26,29 @@ DROP_OFFS_SLOT = "__DROP_OFFS__"
 ROSTER_FILE_NAME = "roster.json"
 RUN_AGAIN = "Run the engine's `dashboard` again, then this."
 
+# The parts the page's script reads and what each one is, as this version's engine writes them.
+# The same table is in dashboard_page.html (SECTION_KINDS), and a test keeps the two alike.
+PART, PART_OR_NOTHING, LIST = "part", "part or nothing", "list"
+SECTION_KINDS: dict[str, str] = {
+    "about": PART, "headline": PART, "teams": PART, "spend": PART, "savings": PART, "counts": PART, "checks": PART,
+    "forecast_ahead": PART, "forecast": PART, "seat_types": PART, "daily": PART, "actions": PART, "setup": PART,
+    "people_names": PART, "usage": PART_OR_NOTHING, "people": PART_OR_NOTHING, "tools_settings": PART_OR_NOTHING,
+    "history": LIST, "notes": LIST,
+}
+
+
+def wrong_sections(dashboard: dict[str, object]) -> list[str]:
+    """The parts that are missing or aren't the kind this version's page reads."""
+    def fits(name: str, kind: str) -> bool:
+        if name not in dashboard:
+            return False
+        value = dashboard[name]
+        if kind == LIST:
+            return isinstance(value, list)
+        return isinstance(value, dict) or (kind == PART_OR_NOTHING and value is None)
+
+    return [name for name, kind in SECTION_KINDS.items() if not fits(name, kind)]
+
 
 def drop_offs_on(folder: Path) -> bool:
     """Whether the skill has proven the page's inbox rule, which it records in roster.json.
@@ -68,6 +91,16 @@ def read_dashboard(source: Path) -> object:
         loaded: object = json.loads(source.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         raise SystemExit(f"build_dashboard_page: couldn't read {source}. {RUN_AGAIN}") from None
+    if not isinstance(loaded, dict):
+        raise SystemExit(f"build_dashboard_page: {source} isn't what the engine writes. {RUN_AGAIN}")
+    wrong = wrong_sections(loaded)
+    if wrong:
+        # Data from another version of the engine, or a file something else wrote: the page
+        # would draw it with holes, so no page is written from it.
+        raise SystemExit(
+            f"build_dashboard_page: {source} isn't the dashboard data this version of the page reads "
+            f"(missing or not as expected: {', '.join(wrong)}). {RUN_AGAIN}"
+        )
     return loaded
 
 

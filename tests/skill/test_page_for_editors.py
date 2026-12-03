@@ -120,6 +120,14 @@ def test_an_editor_gets_settings_with_the_roster_and_the_drop_panel(page: Path) 
     assert writes(did) == []
 
 
+@needs_node
+def test_a_seat_row_that_holds_nothing_is_left_out_and_the_rest_of_the_roster_still_loads(page: Path) -> None:
+    shown = shown_in(run_page(page, editor(seats={"empty-row": None, "text-row": "seat", "list-row": [1], **SEATS})))
+
+    assert "Pat Lee" in shown["roster-body"] and "Sam Cho" in shown["roster-body"]
+    assert "Loading the roster" not in shown["roster-body"]
+
+
 # ---- Nothing from the database is ever markup ----
 
 

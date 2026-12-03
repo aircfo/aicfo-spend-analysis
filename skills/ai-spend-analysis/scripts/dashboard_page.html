@@ -480,6 +480,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         <div class="table-wrap"><table id="teams-table"></table></div>
         <p class="aside hide-sm" id="teams-key"></p>
         <p class="aside" id="teams-tools" hidden></p>
+        <p class="aside" id="teams-seats" hidden></p>
         <p class="aside" id="teams-loose" hidden></p>
       </section>
 
@@ -907,6 +908,62 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     TAB_IDS.filter((id) => id !== "page-settings").forEach((id) => byId(id).replaceChildren());
     return;
   }
+
+  // ---- The data's shape, checked once. A part that isn't what the engine writes is named at the
+  // foot of the page, and the panels that read it say it couldn't be read: never "not set up" or
+  // "none", which would be a statement about the company. SECTION_KINDS is the same table as in
+  // build_dashboard_page.py, which refuses such data before a page is built from it. ----
+  const SECTION_KINDS = {
+    about: "part", headline: "part", teams: "part", spend: "part", savings: "part", counts: "part", checks: "part",
+    forecast_ahead: "part", forecast: "part", seat_types: "part", daily: "part", actions: "part", setup: "part",
+    people_names: "part", usage: "part or nothing", people: "part or nothing", tools_settings: "part or nothing",
+    history: "list", notes: "list",
+  };
+  // Inside each part: which fields are lists of rows, plain lists, or parts. "if there" marks the
+  // few the engine leaves out until their setup stage is done or in the team view.
+  const FIELD_KINDS = {
+    headline: { by_type: "rows", forecast: "part or nothing", last_month: "part or nothing", per_employee: "part or nothing", verdict: "part",
+      vs_forecast: "part or nothing", vs_last_month: "part or nothing" },
+    teams: { rows: "rows", company_wide_tools: "part if there", not_on_a_team: "part or nothing", total: "part" },
+    spend: { api_by_cost_category: "rows", api_keys: "rows if there", api_keys_summary: "part", by_person: "rows if there", by_team: "rows", by_vendor: "rows",
+      through: "part", unassigned_by_reason: "rows" },
+    savings: { already_made: "rows", check_ins: "rows", done: "rows", needs: "list", notes: "list", open: "rows", opportunities: "rows",
+      renewals: "rows", unassigned_seats: "part or nothing" },
+    counts: { by_vendor: "rows", needs: "list", seats: "rows" },
+    checks: { bills: "part", through_by_source: "part", to_fix: "rows", to_note: "rows" },
+    forecast_ahead: { accuracy: "rows", by_team: "rows", method: "list", months: "rows", to_date: "part", vs_this_month: "part or nothing" },
+    forecast: { averaged_over: "part", by_team: "rows", known_changes: "part", run_rate: "part", seat_holders: "part" },
+    seat_types: { anthropic: "rows if there", openai: "rows if there" },
+    daily: { days: "rows", forecast_line: "part or nothing", spikes: "rows" },
+    actions: { items: "rows", more: "part", rules: "rows" },
+    setup: { stages: "rows" },
+    usage: { by_model: "rows", by_person: "rows if there", by_product: "rows", by_team: "rows", covers: "part", left_out: "part", models: "rows",
+      mostly: "part", seats: "part", teams: "rows" },
+    people: { least_used: "part", rows: "rows" },
+    tools_settings: { billings: "list", rows: "rows" },
+  };
+  const SECTION_WORDS = {
+    about: "what the page is about", headline: "the month's headline", teams: "the teams", spend: "the spend tables", savings: "the savings",
+    counts: "the seat counts", checks: "the data checks", forecast_ahead: "the months ahead", forecast: "next month's forecast",
+    seat_types: "the seat prices", daily: "the month day by day", actions: "the actions", setup: "the setup steps", people_names: "people's names",
+    usage: "usage", people: "the people", tools_settings: "the tools", history: "the earlier months", notes: "the notes",
+  };
+  const fitsKind = (value, kind) => kind === "list" ? Array.isArray(value)
+    : kind === "rows" ? Array.isArray(value) && value.every(isPart)
+    : isPart(value) || (kind === "part or nothing" && value === null);
+  const unreadable = new Set(Object.keys(SECTION_KINDS).filter((name) => {
+    const value = data[name];
+    if (!fitsKind(value, SECTION_KINDS[name])) return true;
+    return isPart(value) && Object.entries(FIELD_KINDS[name] || {}).some(([field, kind]) => Object.hasOwn(value, field)
+      ? !fitsKind(value[field], kind.replace(" if there", "")) : !kind.endsWith(" if there"));
+  }));
+  // An unreadable part is read as absent from here on, so no panel draws half of it.
+  unreadable.forEach((name) => { if (name !== "headline" && name !== "about") data[name] = null; });
+  const couldntRead = (name) => SECTION_WORDS[name][0].toUpperCase() + SECTION_WORDS[name].slice(1) + " couldn't be read from this page's data.";
+  // Where an absent part would otherwise read as a fact about the company ("None right now",
+  // "Not set up yet", "No spend is saved"), the page says it couldn't be read instead.
+  const SAYS_UNREADABLE = { teams: ["ov-teams"], savings: ["ov-savings", "savings-list"], counts: ["seat-summary"], checks: ["data-summary"],
+    usage: ["usage-empty"], forecast: ["scenario-unset"], seat_types: ["scenario-unset"], forecast_ahead: ["scenario-unset"] };
 
   const teams = part(data.teams);
   const spend = part(data.spend);
@@ -1444,6 +1501,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   byId("teams-key").textContent = !forecastMade ? "Bar: " + barOf + "."
     : "Bar: " + barOf + ", orange where it is past the forecast" + (forecastFor ? ", hatched where the forecast doesn't cover it" : "")
       + ". Tick: the forecast " + forecastMade + (forecastFor ? "," + forecastFor + "; each team's forecast and gap count that spend alone" : "") + ".";
+  // The engine's sentence for a month whose seats were forecast before the roster placed them.
+  byId("teams-seats").hidden = !words(teams.seats_text);
+  byId("teams-seats").textContent = words(teams.seats_text);
   if (toolVendors.length) {
     const el = byId("teams-tools");
     el.hidden = false;
@@ -1845,7 +1905,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // the page's database, which this page doesn't read yet; these come from the data it was built with.
   panel("what the last refresh read", () => {
   const settingsKpis = byId("settings-kpis");
-  kpi(settingsKpis, "Last refresh", dayName(checks.made_on), checks.data_through ? "Data through " + dayName(checks.data_through) : "No data saved yet");
+  kpi(settingsKpis, "Last refresh", dayName(checks.made_on), checks.data_through ? "Data through " + dayName(checks.data_through) : unreadable.has("checks") ? "Couldn't be read" : "No data saved yet");
   Object.entries(part(checks.through_by_source)).slice(0, 3).forEach(([source, through]) => kpi(settingsKpis, words(source), through ? "Through " + dayName(through) : "Nothing saved yet", ""));
   settingsKpis.className = "kpis" + (settingsKpis.children.length === 3 ? " three" : settingsKpis.children.length === 2 ? " two-up" : "");
   if (!stages.length) {
@@ -1883,7 +1943,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // Choices the operator made, such as a tool left out: said, and never counted as something to fix.
   rowsOf(checks.to_note).forEach((item) => { if (words(item.text)) note("", words(item.text)); });
   billMonths.forEach((row) => note("", billWords(row) + "."));
-  Object.entries(part(checks.through_by_source)).forEach(([source, through]) => note("", words(source) + " is counted through " + dayName(through) + "."));
+  Object.entries(part(checks.through_by_source)).forEach(([source, through]) => note("", words(source) + (/s$/.test(words(source)) ? " are" : " is") + " counted through " + dayName(through) + "."));
   [...new Set(wordsOf(data.notes).filter(Boolean))].forEach((each) => note("", plainNote(each)));
   });
 
@@ -1893,9 +1953,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   scenario(part(data.forecast), part(data.seat_types));
   });
 
-  if (notDrawn.length) {
+  unreadable.forEach((name) => (SAYS_UNREADABLE[name] || []).forEach((id) => {
+    const place = byId(id);
+    if (place && !place.hidden) place.textContent = couldntRead(name);
+  }));
+  const notRead = [...new Set([...[...unreadable].map((name) => SECTION_WORDS[name]), ...notDrawn])];
+  if (notRead.length) {
     byId("not-drawn").hidden = false;
-    byId("not-drawn").textContent = "Part of this page couldn't be drawn from its data (" + listOf(notDrawn) + "). Ask Claude to refresh the dashboard.";
+    byId("not-drawn").textContent = "Part of this page couldn't be drawn from its data (" + listOf(notRead) + "). Ask Claude to refresh the dashboard.";
   }
 
   function scenario(forecast, seatTypesByVendor) {
@@ -2196,8 +2261,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     body.replaceChildren(make("p", "empty", "Loading the roster…"));
     stopListening = store.collection("seats").onSnapshot((snapshot) => {
       // A row with no email isn't a person: the daily rule proof writes one for a moment.
-      people = snapshot.docs.filter((doc) => doc.exists && typeof doc.data().email === "string" && doc.data().email)
-        .map((doc) => ({ ...doc.data(), id: doc.id }));
+      // Nor is a row that holds nothing or isn't a row at all: it is left out, and the rest still load.
+      people = snapshot.docs.map((doc) => ({ id: doc.id, row: doc.exists ? doc.data() : null }))
+        .filter(({ row }) => Boolean(row) && typeof row === "object" && !Array.isArray(row) && typeof row.email === "string" && row.email)
+        .map(({ id, row }) => ({ ...row, id }));
       render();
     }, () => {
       stopListening = null;

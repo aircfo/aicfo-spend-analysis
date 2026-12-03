@@ -200,8 +200,9 @@ function database() {
   const of = (name) => collections[name] || (collections[name] = new Map());
   const listening = [];
   const snapshot = (name, where) => ({
-    docs: [...of(name)].filter(([, data]) => !where || data[where[0]] === where[1])
-      .map(([id, data]) => ({ id, exists: true, data: () => ({ ...data }) })),
+    docs: [...of(name)].filter(([, data]) => !where || (data && data[where[0]] === where[1]))
+      // A stored row that isn't an object comes back as it is, as the real database gives it.
+      .map(([id, data]) => ({ id, exists: true, data: () => (data && typeof data === "object" && !Array.isArray(data) ? { ...data } : data) })),
   });
   const tell = (name) => listening.filter((each) => each.name === name).forEach((each) => each.heard(snapshot(name, each.where)));
   const collection = (name, where) => ({

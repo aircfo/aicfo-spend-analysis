@@ -574,11 +574,56 @@ def test_any_one_section_holding_junk_never_stops_the_page_or_blanks_the_tabs(
     broken[section] = junk
 
     shown = shown_by(page_of(tmp_path / "page", broken))
+    whole = shown_by(acme_page[1])
 
     assert shown["title"] == "Acme"
     if section != "headline":
         assert shown["on-pace"].startswith("$")
-        assert shown.get("not-drawn", "") == "", shown.get("not-drawn")
+        # The part is named at the foot, and nowhere does its absence read as a fact about the company.
+        if (junk is None and section in ("usage", "people")) or (isinstance(junk, dict) and section == "seat_types"):
+            # Nothing there is what the engine writes for these two until their stage is set up,
+            # and seat prices are a part with a list for each vendor that has any.
+            assert shown.get("not-drawn", "") == ""
+            return
+        assert shown["not-drawn"].startswith("Part of this page couldn't be drawn from its data (") and shown["not-drawn"].endswith(
+            "). Ask Claude to refresh the dashboard.")
+        said = "\n".join(text for name, text in shown.items() if text != whole.get(name))
+        for false_fact in ("None right now", "Not set up yet", "No data saved yet", "No spend is saved"):
+            assert false_fact not in said, (false_fact, section)
+
+
+@pytest.mark.parametrize("section, words, place", [
+    ("savings", "the savings", "savings-list"), ("teams", "the teams", "ov-teams"), ("counts", "the seat counts", "seat-summary"),
+    ("usage", "usage", "usage-empty"), ("checks", "the data checks", "data-summary"),
+])
+@needs_node
+def test_a_part_of_the_wrong_kind_is_named_at_the_foot_and_its_panel_says_it_couldnt_be_read(
+    acme_page: tuple[dict[str, object], Path], tmp_path: Path, section: str, words: str, place: str
+) -> None:
+    broken: dict[str, object] = json.loads(json.dumps(acme_page[0]))
+    broken[section] = {"rows": "seven", "opportunities": 3}
+
+    shown = shown_by(page_of(tmp_path / "page", broken))
+
+    assert shown["not-drawn"] == f"Part of this page couldn't be drawn from its data ({words}). Ask Claude to refresh the dashboard."
+    assert shown[place] == f"{words[0].upper()}{words[1:]} couldn't be read from this page's data."
+
+
+@needs_node
+def test_the_engines_data_at_every_setup_stage_is_all_of_the_kind_the_page_reads(tmp_path: Path) -> None:
+    for stage, steps in workspaces.LADDER.items():
+        for view in ("person", "team"):
+            dashboard = workspaces.built(tmp_path / f"{stage}-{view}", *steps, view=view)
+            assert builder.wrong_sections(dashboard) == [], (stage, view)
+            assert shown_by(page_of(tmp_path / f"page-{stage}-{view}", dashboard)).get("not-drawn", "") == "", (stage, view)
+
+
+def test_the_page_and_its_builder_hold_the_same_table_of_parts() -> None:
+    template = builder.TEMPLATE.read_text(encoding="utf-8")
+    table = template[template.index("const SECTION_KINDS = {"):]
+    in_page = dict(re.findall(r'(\w+): "(part or nothing|part|list)"', table[:table.index("};")]))
+
+    assert in_page == builder.SECTION_KINDS
 
 
 @needs_node
@@ -590,3 +635,31 @@ def test_with_no_export_saved_yet_extra_usage_is_a_dash_for_each_person_and_last
     assert people[1].split(" | ")[4] == "—", people
     assert "November is forecast at" in shown["forecast-lead"] and "isn't compared with October's pace" in shown["forecast-lead"]
     assert shown["next-table"].splitlines()[-1].endswith(" | —")
+
+
+@needs_node
+def test_seats_forecast_before_the_roster_are_explained_under_the_team_table_and_no_team_reads_over_for_them(tmp_path: Path) -> None:
+    steps = (workspaces.save_ramp, workspaces.price_seats, workspaces.save_the_forecast, workspaces.fill_roster)
+    shown = shown_by(page_of(tmp_path / "page", workspaces.built(tmp_path, *steps)))
+
+    assert shown["teams-seats"] == (
+        "Seats were forecast before the roster said who holds them, so for October each team is compared on its other spend. "
+        "Seats are compared for the company as a whole, above."
+    )
+    sales = next(line for line in shown["teams-table"].splitlines() if line.startswith("Sales"))
+    assert "not in forecast" in sales and "over" not in sales
+
+
+@needs_node
+def test_with_the_roster_in_place_before_the_forecast_there_is_no_note_about_seats(tmp_path: Path) -> None:
+    steps = (workspaces.save_ramp, workspaces.price_seats, workspaces.fill_roster, workspaces.save_the_forecast)
+
+    assert shown_by(page_of(tmp_path / "page", workspaces.built(tmp_path, *steps)))["teams-seats"] == ""
+
+
+@needs_node
+def test_the_data_checks_say_tools_are_counted_and_api_is_counted(acme_page: tuple[dict[str, object], Path]) -> None:
+    notes = shown_by(acme_page[1])["data-notes"].splitlines()
+
+    assert "Company-wide tools are counted through Nov 23." in notes
+    assert "API is counted through Nov 23." in notes and "Extra usage is counted through Nov 23." in notes

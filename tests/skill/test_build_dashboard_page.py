@@ -16,6 +16,15 @@ def dashboard(company: str = "Acme", month: str = "2026-10") -> dict[str, object
     return {"about": {"company": company, "month": month}, "spend": {"total_cents": 53000}, "notes": []}
 
 
+def whole_dashboard(month: str = "2026-10") -> dict[str, object]:
+    """Every part the page reads, each of the right kind and otherwise empty."""
+    parts: dict[str, object] = {
+        name: [] if kind == builder.LIST else None if kind == builder.PART_OR_NOTHING else {}
+        for name, kind in builder.SECTION_KINDS.items()
+    }
+    return {**parts, **dashboard(month=month)}
+
+
 def embedded(page: str) -> object:
     start = page.index('id="spend-data">') + len('id="spend-data">')
     return json.loads(page[start:page.index("</script>", start)])
@@ -104,7 +113,7 @@ class FolderTest(unittest.TestCase):
     def save(self, month: str) -> None:
         path = self.folder / "out" / month / "dashboard.json"
         path.parent.mkdir(parents=True)
-        path.write_text(json.dumps(dashboard(month=month)), encoding="utf-8")
+        path.write_text(json.dumps(whole_dashboard(month=month)), encoding="utf-8")
 
     def test_writes_the_page_beside_the_newest_months_data(self) -> None:
         self.save("2026-09")
@@ -113,7 +122,7 @@ class FolderTest(unittest.TestCase):
         builder.main([str(self.folder)])
 
         page = (self.folder / "out/2026-10/dashboard.html").read_text(encoding="utf-8")
-        self.assertEqual(embedded(page), dashboard(month="2026-10"))
+        self.assertEqual(embedded(page), whole_dashboard(month="2026-10"))
         self.assertFalse((self.folder / "out/2026-09/dashboard.html").exists())
 
     def test_puts_the_logo_beside_the_page_so_it_publishes_with_it(self) -> None:
@@ -164,6 +173,39 @@ class FolderTest(unittest.TestCase):
                 builder.main([str(self.folder), "2026-10"])
             self.assertIn("Run the engine's `dashboard` again, then this.", str(refused.exception))
             self.assertFalse(path.with_name("dashboard.html").exists())
+
+    def test_refuses_data_missing_a_part_this_versions_page_reads_and_names_it(self) -> None:
+        older = whole_dashboard()
+        del older["tools_settings"], older["setup"]
+        path = self.folder / "out" / "2026-10" / "dashboard.json"
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps(older), encoding="utf-8")
+
+        with self.assertRaises(SystemExit) as refused:
+            builder.main([str(self.folder), "2026-10"])
+
+        self.assertIn("isn't the dashboard data this version of the page reads (missing or not as expected: setup, tools_settings).",
+                      str(refused.exception))
+        self.assertIn("Run the engine's `dashboard` again, then this.", str(refused.exception))
+        self.assertFalse(path.with_name("dashboard.html").exists())
+
+    def test_refuses_data_whose_part_is_the_wrong_kind(self) -> None:
+        for name, wrong in (("teams", []), ("history", {}), ("headline", None), ("usage", "none"), ("people", 7)):
+            broken = whole_dashboard()
+            broken[name] = wrong
+            path = self.folder / "out" / "2026-10" / "dashboard.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(broken), encoding="utf-8")
+            with self.subTest(name=name), self.assertRaises(SystemExit) as refused:
+                builder.main([str(self.folder), "2026-10"])
+            self.assertIn(f"(missing or not as expected: {name}).", str(refused.exception))
+
+    def test_takes_a_part_the_engine_leaves_empty_until_its_stage_is_set_up(self) -> None:
+        self.save("2026-10")
+
+        builder.main([str(self.folder), "2026-10"])
+
+        self.assertTrue((self.folder / "out/2026-10/dashboard.html").is_file())
 
 
 if __name__ == "__main__":
