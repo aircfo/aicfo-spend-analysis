@@ -462,7 +462,7 @@ def test_a_parse_that_runs_out_of_stack_reads_as_no_choice(tmp_path: Path, monke
     def too_deep(text: str) -> object:
         raise RecursionError("maximum recursion depth exceeded")
 
-    monkeypatch.setattr(tool_settings.json, "loads", too_deep)
+    monkeypatch.setattr("json.loads", too_deep)
 
     assert tool_settings._stored_row(documents / "tool-cursor.json") is None
 

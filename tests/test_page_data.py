@@ -1569,8 +1569,8 @@ def test_two_charges_to_a_yearly_tool_in_one_year_are_each_spread(tmp_path: Path
     assert (vendor["so_far_cents"], vendor["on_pace_for_cents"], vendor["yearly_charge_cents"], vendor["paid_cents"]) == (
         41667, 41667, 500000, 20000)
     assert named(rows(dashboard, "tools_settings", "rows"), "vendor", "Cursor") == {
-        "vendor": "Cursor", "included": True, "billing": "yearly", "paid_this_month_cents": 20000,
-        "last_paid_cents": 20000, "last_paid_month": "2026-10", "yearly_charge_cents": 500000,
+        "vendor": "Cursor", "id": "tool-cursor", "included": True, "billing": "yearly", "paid_this_month_cents": 20000,
+        "last_paid_cents": 20000, "last_paid_month": "2026-10", "yearly_charge_cents": 500000, "later": None,
     }
     assert tools_forecast(folder, load_settings(folder), THROUGH) == {"Cursor": Decimal("416.67")}
 
@@ -1729,8 +1729,8 @@ def test_a_tool_left_out_is_in_no_total_forecast_or_comparison_and_is_still_list
     assert (tools["so_far_cents"], tools["on_pace_for_cents"], tools["forecast_cents"]) == (0, 0, 0)
     assert [number(month, "company_wide_tools_cents") for month in rows(without, "forecast_ahead", "months")] == [0, 0, 0]
     assert named(rows(without, "tools_settings", "rows"), "vendor", "Cursor") == {
-        "vendor": "Cursor", "included": False, "billing": "monthly", "paid_this_month_cents": 50000,
-        "last_paid_cents": 50000, "last_paid_month": "2026-10", "yearly_charge_cents": None,
+        "vendor": "Cursor", "id": "tool-cursor", "included": False, "billing": "monthly", "paid_this_month_cents": 50000,
+        "last_paid_cents": 50000, "last_paid_month": "2026-10", "yearly_charge_cents": None, "later": None,
     }
     assert rows(without, "checks", "to_note") == [{"id": "tool-left-out", "text": "Cursor is left out by choice."}]
     assert rows(with_it, "checks", "to_note") == []
@@ -1751,14 +1751,15 @@ def test_the_settings_section_lists_every_named_tool_with_its_choices_and_says_w
     section = part(built(tmp_path, save_ramp, save_tools), "tools_settings")
 
     assert rows(section, "rows") == [
-        {"vendor": "Cursor", "included": True, "billing": "monthly", "paid_this_month_cents": 50000,
-         "last_paid_cents": 50000, "last_paid_month": "2026-10", "yearly_charge_cents": None},
-        {"vendor": "Granola", "included": True, "billing": "monthly", "paid_this_month_cents": 0,
-         "last_paid_cents": None, "last_paid_month": None, "yearly_charge_cents": None},
+        {"vendor": "Cursor", "id": "tool-cursor", "included": True, "billing": "monthly", "paid_this_month_cents": 50000,
+         "last_paid_cents": 50000, "last_paid_month": "2026-10", "yearly_charge_cents": None, "later": None},
+        {"vendor": "Granola", "id": "tool-granola", "included": True, "billing": "monthly", "paid_this_month_cents": 0,
+         "last_paid_cents": None, "last_paid_month": None, "yearly_charge_cents": None, "later": None},
     ]
     assert part(section, "billings") == ["monthly", "yearly"]
     assert part(section, "text") == (
-        "A change here takes effect at the next refresh. It applies from this month on; months that have ended stay as they were."
+        "A change here takes effect at the next refresh. It applies from the month that refresh runs in; "
+        "months that have ended stay as they were."
     )
     assert part(built(tmp_path / "none", save_ramp), "tools_settings") is None
 
