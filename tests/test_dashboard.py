@@ -88,7 +88,7 @@ def test_the_team_view_folds_teams_fewer_than_three_people_spent_in(workspace: P
     assert list(teams) == ["Engineering", OTHER_SMALL_TEAMS, UNASSIGNED]
     assert teams[OTHER_SMALL_TEAMS]["total_cents"] == 17550
     assert list(by_name(section(dashboard, "forecast")["by_team"], "team")) == ["Engineering", OTHER_SMALL_TEAMS, UNASSIGNED]
-    assert list(by_name(section(dashboard, "pace")["by_team"], "team")) == ["Engineering", OTHER_SMALL_TEAMS, UNASSIGNED]
+    assert list(by_name(section(dashboard, "teams")["rows"], "team")) == ["Engineering", OTHER_SMALL_TEAMS, "Not on a team"]
 
 
 def test_other_always_holds_at_least_three_people(tmp_path: Path) -> None:
@@ -169,10 +169,9 @@ def test_a_spike_in_a_small_team_is_reported_under_other(workspace: Path) -> Non
 
     dashboard = build_dashboard(workspace, load_settings(workspace), OCTOBER, date(2026, 10, 22))
 
-    assert (
-        f"Spike: {OTHER_SMALL_TEAMS} spent up to $40.00 a day from 2026-10-15 to 2026-10-21, "
-        "against a usual day of $10.00."
-    ) in strings(dashboard["alerts"])
+    assert section(dashboard, "daily")["spikes"] == [
+        {"team": OTHER_SMALL_TEAMS, "from": "2026-10-15", "to": "2026-10-21", "peak_cents": 4000, "usual_cents": 1000},
+    ]
     assert "Sales" not in json.dumps(dashboard)
 
 
@@ -194,11 +193,9 @@ def test_change_from_last_month_folds_both_months_the_same_way(workspace: Path) 
 
     dashboard = build_dashboard(workspace, load_settings(workspace), OCTOBER, EARLY_OCTOBER)
 
-    change = section(dashboard, "change_from_last_month")
-    teams = by_name(change["by_team"], "team")
-    assert teams[OTHER_SMALL_TEAMS] == {"team": OTHER_SMALL_TEAMS, "previous_cents": 17550, "current_cents": 7500}
-    assert teams["Engineering"] == {"team": "Engineering", "previous_cents": 37500, "current_cents": 12500}
-    assert "2026-10's api only runs through 2026-10-04, so it's compared with more of 2026-09" in strings(change["notes"])
+    teams = by_name(section(dashboard, "teams")["rows"], "team")
+    assert (teams[OTHER_SMALL_TEAMS]["last_month_cents"], teams[OTHER_SMALL_TEAMS]["so_far_cents"]) == (17550, 7500)
+    assert (teams["Engineering"]["last_month_cents"], teams["Engineering"]["so_far_cents"]) == (37500, 12500)
 
 
 def test_a_team_spelled_differently_last_month_is_one_team(workspace: Path) -> None:
@@ -210,8 +207,8 @@ def test_a_team_spelled_differently_last_month_is_one_team(workspace: Path) -> N
 
     dashboard = build_dashboard(workspace, load_settings(workspace), OCTOBER, EARLY_OCTOBER)
 
-    teams = by_name(section(dashboard, "change_from_last_month")["by_team"], "team")
-    assert teams["Engineering"] == {"team": "Engineering", "previous_cents": 37500, "current_cents": 7500}
+    teams = by_name(section(dashboard, "teams")["rows"], "team")
+    assert (teams["Engineering"]["last_month_cents"], teams["Engineering"]["so_far_cents"]) == (37500, 7500)
     assert "engineering" not in teams
 
 
@@ -266,10 +263,10 @@ def test_the_pace_and_plan_are_split_by_product_so_the_page_can_say_what_moved(t
 
     dashboard = build_dashboard(folder, load_settings(folder), SEPTEMBER, EARLY_OCTOBER)
 
-    by_product = {row["product"]: row for row in as_list(section(dashboard, "pace")["by_product"])}
-    # The plan, made Aug 31, carried August's $150 of API; September spent $303 on it.
-    assert (by_product["api"]["plan_cents"], by_product["api"]["on_pace_for_cents"]) == (15000, 30300)
-    assert by_product["seats"]["plan_cents"] == by_product["seats"]["on_pace_for_cents"] == 7500
+    by_type = {row["type"]: row for row in as_list(section(dashboard, "headline")["by_type"])}
+    # The forecast, made Aug 31, carried August's $150 of API; September spent $303 on it.
+    assert (by_type["api"]["forecast_cents"], by_type["api"]["on_pace_for_cents"]) == (15000, 30300)
+    assert by_type["seats"]["forecast_cents"] == by_type["seats"]["on_pace_for_cents"] == 7500
     assert [row["month"] for row in as_list(dashboard["history"])] == ["2026-08"]
 
 

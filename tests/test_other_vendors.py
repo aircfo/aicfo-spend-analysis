@@ -96,7 +96,11 @@ def test_the_dashboard_shows_other_ai_vendors_in_the_team_view(tmp_path: Path) -
 
     dashboard = build_dashboard(folder, load_settings(folder), SEPTEMBER, date(2026, 10, 5))
 
-    assert dashboard["other_ai_vendors"] == {"through": "2026-09-28", "vendors": [{"vendor": "Cursor", "total_cents": 48000}]}
+    teams = dashboard["teams"]
+    assert isinstance(teams, dict)
+    tools = teams["company_wide_tools"]
+    assert (tools["through"], tools["more"]) == ("2026-09-28", 0)
+    assert [(row["vendor"], row["so_far_cents"]) for row in tools["vendors"]] == [("Cursor", 48000)]
 
 
 def test_refuses_one_page_of_an_answer_that_has_more() -> None:

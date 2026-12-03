@@ -91,29 +91,27 @@ def test_is_a_company_that_has_finished_every_setup_stage(dashboard: dict[str, o
 
 
 def test_shows_what_changed_from_last_month(dashboard: dict[str, object]) -> None:
-    change = part(dashboard, "change_from_last_month")
-
-    assert part(change, "previous_month") == "2026-10"
-    for table in ("by_team", "by_model", "by_person"):
-        assert any(row["previous_cents"] != row["current_cents"] for row in rows(change, table))
+    assert part(dashboard, "teams", "previous_month") == "2026-10"
+    assert number(dashboard, "headline", "last_month", "total_cents") > 0
+    assert any(row["last_month_cents"] != row["on_pace_for_cents"] for row in rows(dashboard, "teams", "rows"))
 
 
-def test_is_a_month_running_over_its_plan(dashboard: dict[str, object]) -> None:
-    pace = part(dashboard, "pace")
+def test_is_a_month_running_over_its_forecast(dashboard: dict[str, object]) -> None:
+    headline = part(dashboard, "headline")
 
-    assert part(pace, "through") == "2026-11-23"
-    assert number(pace, "on_pace_for_cents") > number(pace, "plan", "total_cents") * 125 // 100
-    assert all(row["plan_cents"] is not None for row in rows(pace, "by_product"))
-    assert all(row["plan_cents"] is not None for row in rows(pace, "by_team"))
+    assert part(headline, "through") == "2026-11-23"
+    assert number(headline, "on_pace_for_cents") > number(headline, "forecast", "total_cents") * 125 // 100
+    assert all(row["forecast_cents"] is not None for row in rows(headline, "by_type"))
+    assert all(row["forecast_cents"] is not None for row in rows(dashboard, "teams", "rows"))
 
 
-def test_raises_both_kinds_of_alert(dashboard: dict[str, object]) -> None:
-    alerts = part(dashboard, "alerts")
-    assert isinstance(alerts, list)
+def test_raises_both_kinds_of_alert(dashboard_path: Path) -> None:
+    workspace = dashboard_path.parents[2]
+    alerts = pace_of(workspace, load_settings(workspace), THIS_MONTH, TODAY).alerts
 
-    assert any(str(alert).startswith("Spike: Engineering") for alert in alerts)
-    assert any(str(alert).startswith("Spike: Support") for alert in alerts)
-    assert any(str(alert).startswith("Over pace: 2026-11") for alert in alerts)
+    assert any(alert.startswith("Spike: Engineering") for alert in alerts)
+    assert any(alert.startswith("Spike: Support") for alert in alerts)
+    assert any(alert.startswith("Over pace: 2026-11") for alert in alerts)
 
 
 def test_forecasts_december_from_november_so_far_with_a_known_change(dashboard: dict[str, object]) -> None:
@@ -164,17 +162,14 @@ def test_shows_usage_by_team_product_model_and_person(dashboard: dict[str, objec
 
 
 def test_lists_other_ai_vendors_and_checks_two_months_of_bills(dashboard: dict[str, object]) -> None:
-    vendors = rows(dashboard, "other_ai_vendors", "vendors")
+    vendors = rows(dashboard, "teams", "company_wide_tools", "vendors")
     assert [row["vendor"] for row in vendors] == ["Cursor", "Perplexity", "Granola"]
-    assert all(number(row, "total_cents") > 0 for row in vendors)
+    assert all(number(row, "so_far_cents") > 0 for row in vendors)
 
-    bills = rows(dashboard, "bills")
-    assert [row["month"] for row in bills] == ["2026-10", "2026-11"]
-    october = rows(bills[0], "lines")
-    assert {(row["product"], row["kind"]) for row in october} == {
-        ("api", "invoice"), ("extra usage", "credits"), ("seats", "invoice"),
-    }
-    assert all(row["ties"] for row in october if row["kind"] == "invoice")
+    months = rows(dashboard, "checks", "bills", "months")
+    assert sorted(str(row["month"]) for row in months) == ["2026-10", "2026-11"]
+    october = next(row for row in months if row["month"] == "2026-10")
+    assert (october["off"], october["not_checked"]) == (0, 0) and number(october, "match") >= 2
 
 
 def test_names_only_made_up_people(dashboard_path: Path) -> None:
@@ -229,10 +224,10 @@ def test_has_something_in_every_section_the_redesigned_page_reads(dashboard: dic
 def test_the_headline_counts_company_wide_tools_and_is_over_its_forecast(dashboard: dict[str, object]) -> None:
     headline = part(dashboard, "headline")
     types = {str(row["type"]): row for row in rows(headline, "by_type")}
-    tools = sum(number(row, "total_cents") for row in rows(dashboard, "other_ai_vendors", "vendors"))
+    tools = sum(number(row, "so_far_cents") for row in rows(dashboard, "teams", "company_wide_tools", "vendors"))
 
     assert list(types) == ["seats", "extra usage", "api", "company-wide tools"]
-    assert number(headline, "so_far_cents") == number(dashboard, "pace", "so_far_cents") + tools
+    assert number(headline, "so_far_cents") == sum(number(types[name], "so_far_cents") for name in ("seats", "extra usage", "api")) + tools
     assert part(headline, "vs_forecast", "standing") == "over"
     assert number(headline, "vs_forecast", "percent") >= 25
     assert (types["seats"]["standing"], types["api"]["standing"]) == ("on", "over")

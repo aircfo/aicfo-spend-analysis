@@ -250,9 +250,8 @@ def test_a_seat_bill_isnt_called_off_before_seats_are_priced(tmp_path: Path) -> 
     said = summarize_bills(SEPTEMBER, checks)
     assert "anthropic seats: billed $75.00; not checked, because seat prices aren't set up yet" in said
     assert "$0.00" not in said and "DOESN'T TIE" not in said
-    lines = rows(rows(dashboard, "bills")[0], "lines")
-    assert [(line["seats_not_priced"], line["ties"], line["not_checked"]) for line in lines] == [
-        (True, None, "seat prices aren't set up yet")
+    assert rows(dashboard, "checks", "bills", "months") == [
+        {"month": "2026-09", "checked": 1, "match": 0, "off": 0, "not_checked": 1, "not_judged": 0},
     ]
 
 
@@ -392,9 +391,10 @@ def test_a_usage_bill_before_the_usage_export_is_not_checked_rather_than_off(tmp
         "because the Claude usage export isn't set up yet"
     ) in said
     assert "$0.00" not in said and "DOESN'T TIE" not in said and "counted" not in said
-    lines = rows(rows(dashboard, "bills")[0], "lines")
-    assert {line["not_checked"] for line in lines} == {"the Claude usage export isn't set up yet", "seat prices aren't set up yet"}
-    assert all(line["ties"] is None for line in lines)
+    assert {check.not_checked for check in checks} == {"the Claude usage export isn't set up yet", "seat prices aren't set up yet"}
+    assert rows(dashboard, "checks", "bills", "months") == [
+        {"month": "2026-09", "checked": 3, "match": 0, "off": 0, "not_checked": 3, "not_judged": 0},
+    ]
 
 
 def test_a_usage_bill_is_checked_as_before_once_any_export_is_saved(tmp_path: Path) -> None:
@@ -439,10 +439,10 @@ def test_a_true_over_pace_alert_stays_when_a_stage_is_completed_mid_month(tmp_pa
         "the forecast for 2026-10 doesn't cover extra usage: no complete month of it is saved from before 2026-10. "
         "Over pace is checked on API, which it does cover"
     ) in after.notes
-    assert any(str(alert).startswith("Over pace") for alert in rows(dashboard, "alerts"))
-    assert part(dashboard, "pace", "plan") == {
-        "total_cents": 30000, "made_as_of": "2026-09-30", "saved_on": "2026-10-22", "covers": ["api"], "compared_cents": 142714,
-    }
+    assert part(dashboard, "headline", "vs_forecast", "standing") == "over"
+    assert part(dashboard, "headline", "vs_forecast", "compared_cents") == 142714
+    assert (part(dashboard, "headline", "forecast", "total_cents"), part(dashboard, "headline", "forecast", "covers")) == (30000, ["api"])
+    assert (part(dashboard, "headline", "forecast", "made_as_of"), part(dashboard, "headline", "forecast", "saved_on")) == ("2026-09-30", "2026-10-22")
 
 
 def test_finishing_stages_mid_month_adds_their_parts_to_the_plan_and_leaves_the_rest_as_saved(tmp_path: Path) -> None:
@@ -624,8 +624,8 @@ def test_an_empty_last_month_means_no_plan_yet_rather_than_a_plan_of_nothing(tmp
     assert pace.alerts == []
     assert "no forecast saved yet: 2026-09 was saved with no spend in it, so there's nothing to compare 2026-10 with and over pace isn't checked" in pace.notes
     assert not (folder / "out/2026-10/plan.json").exists()
-    assert part(dashboard, "pace", "plan") is None
-    assert not any("0%" in str(alert) for alert in rows(dashboard, "alerts"))
+    assert part(dashboard, "headline", "forecast") is None
+    assert part(dashboard, "headline", "vs_forecast") is None
 
 
 def test_an_empty_last_month_means_no_forecast_yet_rather_than_a_forecast_of_nothing(

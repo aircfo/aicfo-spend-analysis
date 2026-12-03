@@ -88,12 +88,12 @@ def test_ramp_alone_goes_from_an_empty_folder_to_a_built_page(
         ("ramp", True), ("usage_export", False), ("seat_prices", False), ("roster", False), ("bills", False), ("schedule", False),
     ]
     assert part(data, "about", "made_on") == "2026-10-22"
-    assert part(data, "pace", "plan") == {
-        "total_cents": 62400, "made_as_of": "2026-09-30", "saved_on": "2026-10-22", "covers": ["api"],
-        "compared_cents": part(data, "pace", "on_pace_for_cents"),
-    }
-    assert part(data, "alerts") == []
+    forecast = part(data, "headline", "forecast")
+    assert isinstance(forecast, dict)
+    assert (forecast["total_cents"], forecast["made_as_of"], forecast["saved_on"], forecast["covers"]) == (62400, "2026-09-30", "2026-10-22", ["api"])
+    assert part(data, "headline", "vs_forecast", "compared_cents") == part(data, "headline", "on_pace_for_cents")
+    assert (folder / "out" / month.label / "alerts.txt").read_text(encoding="utf-8") == "No alerts.\n"
     assert part(data, "savings", "not_ready") == "Not set up yet: seat recommendations need the Claude usage export."
     assert part(data, "forecast", "by_team")
-    assert part(data, "bills") == []
+    assert part(data, "checks", "bills") == {"needs": ["bills"], "months": []}
     assert part(data, "savings", "open") == []
