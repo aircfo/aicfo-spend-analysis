@@ -864,7 +864,15 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     // A chart measures its box, which has no width while its tab is hidden.
     redraws.forEach((redraw) => redraw());
   }
-  tabs.forEach((tab) => tab.addEventListener("click", () => { location.hash = tab.getAttribute("aria-controls"); showTab(tab.getAttribute("aria-controls")); }));
+  // Putting the name in the address with location.hash makes the browser scroll to the panel of
+  // that name, which sits below the page's header and so hides it. pushState names the tab in
+  // the address without scrolling; where the page's frame doesn't allow it, the hash still does.
+  function openTab(id) {
+    try { history.pushState(null, "", "#" + id); } catch (error) { location.hash = id; }
+    showTab(id);
+    window.scrollTo(0, 0);
+  }
+  tabs.forEach((tab) => tab.addEventListener("click", () => openTab(tab.getAttribute("aria-controls"))));
   byId("tabs").addEventListener("keydown", (event) => {
     const open = openTabs();
     const index = open.indexOf(document.activeElement);
@@ -876,12 +884,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     if (event.key === "End") next = open[open.length - 1];
     if (!next) return;
     event.preventDefault();
-    location.hash = next.getAttribute("aria-controls");
-    showTab(next.getAttribute("aria-controls"));
+    openTab(next.getAttribute("aria-controls"));
     next.focus();
   });
   document.querySelectorAll("[data-go]").forEach((button) => {
-    button.addEventListener("click", () => { location.hash = button.dataset.go; showTab(button.dataset.go); window.scrollTo(0, 0); });
+    button.addEventListener("click", () => openTab(button.dataset.go));
   });
   window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
   showTab(location.hash.slice(1));
