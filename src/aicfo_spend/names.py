@@ -53,10 +53,10 @@ def _model_table() -> dict[str, str]:
             label = f"{family.title()} {major}"
             table[f"claude-{family}-{major}"] = label
             table[f"claude-{major}-{family}"] = label
-            for minor in range(0, 10):
-                label = f"{family.title()} {major}.{minor}"
-                table[f"claude-{family}-{major}-{minor}"] = label
-                table[f"claude-{major}-{minor}-{family}"] = label
+            for point in range(0, 10):
+                label = f"{family.title()} {major}.{point}"
+                table[f"claude-{family}-{major}-{point}"] = label
+                table[f"claude-{major}-{point}-{family}"] = label
     return table
 
 

@@ -1026,10 +1026,10 @@ def test_a_month_under_its_forecast_says_under_with_no_minus_sign_on_the_percent
 
 
 def test_a_credit_keeps_its_minus_sign_and_nothing_rounds_to_minus_zero(tmp_path: Path) -> None:
-    def a_refund(folder: Path) -> None:
+    def money_back(folder: Path) -> None:
         save_october_again(folder, ramp_key("backend", 21000, "sam.cho@example.com"), ramp_key("orphan", -20000))
 
-    dashboard = built(tmp_path, save_ramp, a_refund)
+    dashboard = built(tmp_path, save_ramp, money_back)
 
     assert (whole_dollars(Decimal("-609.68")), whole_dollars(Decimal("-0.40")), whole_dollars(Decimal("0.40"))) == ("-$610", "$0", "$0")
     assert part(dashboard, "teams", "not_on_a_team", "text") == "Not on a team: -$200. -$200 keys with no team."
@@ -1102,16 +1102,16 @@ def cents_of(amount: Decimal) -> int:
 
 def test_a_team_the_forecast_held_nothing_for_reads_not_in_forecast_and_never_over(tmp_path: Path) -> None:
     def a_new_teams_key(folder: Path) -> None:
-        save_october_again(folder, ramp_key("backend", 21000, "sam.cho@example.com"), ramp_key("labs-bot", 35000, None, "Labs"))
+        save_october_again(folder, ramp_key("backend", 21000, "sam.cho@example.com"), ramp_key("studio-bot", 35000, None, "Studio"))
 
     dashboard = built(tmp_path, save_ramp, save_the_forecast, a_new_teams_key)
-    labs = named(rows(dashboard, "teams", "rows"), "team", "Labs")
+    studio = named(rows(dashboard, "teams", "rows"), "team", "Studio")
     action = named(rows(dashboard, "actions", "items"), "rule", "team-over-forecast")
 
-    assert (labs["standing"], labs["forecast_cents"], labs["vs_forecast_percent"]) == ("not in forecast", 0, None)
+    assert (studio["standing"], studio["forecast_cents"], studio["vs_forecast_percent"]) == ("not in forecast", 0, None)
     # Its spend is API, which the forecast covers, so the company's gap still counts it.
-    assert labs["vs_forecast_cents"] == labs["compared_cents"] == 51667
-    assert "Labs wasn't in the forecast and is on pace for $517." in verdict(dashboard)
+    assert studio["vs_forecast_cents"] == studio["compared_cents"] == 51667
+    assert "Studio wasn't in the forecast and is on pace for $517." in verdict(dashboard)
     assert not [text for text in verdict(dashboard) if "furthest over" in text]
     assert (action["detail"], action["amount_label"]) == ("It's on pace for $517 and wasn't in the forecast.", "not in the forecast")
 
