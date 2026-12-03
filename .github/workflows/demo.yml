@@ -1,0 +1,46 @@
+name: demo
+
+# Builds the public demo, Acme's dashboard on made-up data, and publishes it to GitHub
+# Pages whenever the default branch changes. The build uses only what is in this
+# repository and never reaches a company's data, so the job needs no secrets.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Read the repository to build; the two write permissions are what GitHub Pages
+# needs to accept a deployment, and nothing else is granted.
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# One deployment at a time, and a newer one replaces one still waiting.
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+      - run: uv run --locked python -m demo.site "$RUNNER_TEMP/site"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
