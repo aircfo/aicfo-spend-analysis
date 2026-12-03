@@ -84,7 +84,7 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
 .empty { color: var(--ink-2); font-size: 14px; overflow-wrap: anywhere; }
 /* The padding with its negative margin makes the touch target 44px tall without moving the text. */
-.link-button { appearance: none; background: none; border: none; padding: 12px 0; margin: -12px 0; font: inherit; font-size: 14px; color: var(--under); font-weight: 500; cursor: pointer; text-decoration: none; }
+.link-button { appearance: none; background: none; border: none; padding: 12px 0; margin: -12px 0; min-width: 44px; min-height: 44px; font: inherit; font-size: 14px; color: var(--under); font-weight: 500; cursor: pointer; text-decoration: none; }
 .link-button:hover { text-decoration: underline; }
 .button { appearance: none; background: none; border: 1px solid var(--line-2); border-radius: 8px; padding: 0 14px; min-height: 44px; font: inherit; font-size: 14px; color: var(--under); font-weight: 500; cursor: pointer; }
 .button.small { font-size: 13px; padding: 0 10px; }
@@ -239,7 +239,7 @@ table { border-collapse: collapse; width: 100%; font-size: 14px; }
 th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; font-variant-numeric: tabular-nums; }
 th { white-space: normal; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 /* A name wraps between words and only breaks inside one that is longer than the column, which is never narrower than a short word. */
-th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; font-variant-numeric: normal; overflow-wrap: break-word; min-width: 96px; max-width: 320px; }
+th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; font-variant-numeric: normal; overflow-wrap: anywhere; min-width: 96px; max-width: 320px; }
 th.l, td.l { text-align: left; }
 td.l { color: var(--ink-2); white-space: normal; }
 tbody tr:last-child td { border-bottom: none; }
