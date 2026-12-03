@@ -143,3 +143,11 @@ def test_marking_the_drops_and_deleting_tool_choices_follow_every_store_not_only
     assert first_store < after
     # It is its own paragraph of step 7, not part of the first-store bullet.
     assert SKILL[after - 5:after] == "\n\n   "
+
+
+def test_opening_a_tab_never_scrolls_the_header_out_of_view() -> None:
+    # Setting location.hash makes a browser scroll to the tab's panel, below the header. Only
+    # the one fallback inside openTab may set it, and openTab scrolls back to the top after.
+    open_tab = PAGE.split("function openTab(id) {")[1].split("\n  }")[0]
+    assert "history.pushState" in open_tab and "window.scrollTo(0, 0)" in open_tab
+    assert PAGE.count("location.hash =") == 1 and "location.hash = id" in open_tab
