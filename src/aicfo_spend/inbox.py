@@ -30,7 +30,7 @@ from pathlib import Path
 from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
 from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, DATES_IN_NAME, REPLACED_NOTE, cleaned, save_raw, saved_files
-from aicfo_spend.vendors.anthropic.spend_export import spend_per_person
+from aicfo_spend.vendors.anthropic.spend_export import columns_read, spend_per_person
 from aicfo_spend.settings import SETTINGS_FILE_NAME, load_settings
 
 COLLECTION = "inbox"
@@ -381,15 +381,17 @@ def _save_export(workspace: Path, index: dict[str, object], content: bytes, toda
 
 
 def _same_export(saved: bytes, dropped: bytes) -> bool:
-    """Whether a saved export is the dropped one: byte for byte, or as the page's copy keeps an earlier day's.
+    """Whether a saved export is the dropped one: byte for byte, or as the page's copy keeps it.
 
-    The copy stored with the page cuts an earlier day's export down to each person's extra
-    usage, so the same file dropped again matches only once it's cut down the same way.
+    The copy stored with the page keeps a month's fullest export with only the columns the
+    engine reads, and cuts an earlier day's down to each person's extra usage, so the same
+    file dropped again matches only once it's cut down the same way.
     """
     if saved == dropped:
         return True
     try:
-        return saved == spend_per_person(dropped.decode("utf-8-sig"), "the dropped export").encode()
+        text = dropped.decode("utf-8-sig")
+        return saved in (columns_read(text).encode(), spend_per_person(text, "the dropped export").encode())
     except (InputError, UnicodeDecodeError, csv.Error):
         return False
 

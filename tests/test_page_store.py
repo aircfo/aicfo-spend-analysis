@@ -15,13 +15,15 @@ import pytest
 from aicfo_spend.cli import main as engine
 from aicfo_spend.dashboard import build_dashboard
 from aicfo_spend.errors import InputError
-from aicfo_spend.forecast import forecast_after
+from aicfo_spend.forecast import describe_forecast, forecast_after
 from aicfo_spend.months import Month
+from aicfo_spend.pace import describe_pace, pace_of
 from aicfo_spend.page_store import COLLECTION, MOST_PARTS, PART_CHARACTERS, pack, unpack
-from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PROVIDER_TOTALS, save_raw
+from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PROVIDER_TOTALS, save_raw, saved_files
+from aicfo_spend.recommendations import find_recommendations
 from aicfo_spend.report import build_month, summarize
 from aicfo_spend.settings import load_settings
-from aicfo_spend.vendors.anthropic.spend_export import read_spend_export
+from aicfo_spend.vendors.anthropic.spend_export import READ_COLUMNS, read_export_usage, read_spend_export
 from aicfo_spend.workspace import create_workspace
 from demo.acme import TODAY, build_acme_demo
 from tests.factories import ramp_key, ramp_keys_answer, ramp_totals_answer, usage_export
@@ -82,7 +84,11 @@ def is_an_earlier_days_export(name: str) -> bool:
     return recent and not any(f"_{end}_saved" in name for end in ("2026-10-31", "2026-11-23"))
 
 
-def test_rebuilds_every_setting_and_every_download_but_the_earlier_days_exports_byte_for_byte(acme: Path, tmp_path: Path) -> None:
+def is_a_spend_export(name: str) -> bool:
+    return "/claude-spend-export_" in name
+
+
+def test_rebuilds_every_setting_and_every_download_but_the_spend_exports_byte_for_byte(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
 
     unpack(tmp_path / "documents", tmp_path / "rebuilt")
@@ -93,9 +99,10 @@ def test_rebuilds_every_setting_and_every_download_but_the_earlier_days_exports_
     del original["raw/2026-06/ramp-people_2026-06-01_2026-06-01_saved-20260601T130500Z.json"]
     copy = files_in(rebuilt, "raw")
     assert sorted(copy) == sorted(original)
-    assert {name: content for name, content in copy.items() if not is_an_earlier_days_export(name)} == {
-        name: content for name, content in original.items() if not is_an_earlier_days_export(name)
+    assert {name: content for name, content in copy.items() if not is_a_spend_export(name)} == {
+        name: content for name, content in original.items() if not is_a_spend_export(name)
     }
+    assert len(copy) - sum(is_a_spend_export(name) for name in copy) > 100
     assert sum(is_an_earlier_days_export(name) for name in copy) == 52
     for name in ("aicfo-spend.json", "people.csv", "bills.csv", "recommendations.csv", "out/2026-11/plan.json", "out/2026-10/plan.json"):
         assert (rebuilt / name).read_bytes() == (acme / name).read_bytes()
@@ -126,13 +133,110 @@ def test_keeps_only_each_persons_extra_usage_from_an_earlier_days_export(acme: P
         )
 
 
-def test_keeps_each_months_fullest_export_whole(acme: Path, tmp_path: Path) -> None:
-    pack(acme, tmp_path / "documents", TODAY)
+def test_keeps_every_row_of_each_months_fullest_export_and_only_the_columns_the_engine_reads(acme: Path, tmp_path: Path) -> None:
+    packed = pack(acme, tmp_path / "documents", TODAY)
     unpack(tmp_path / "documents", tmp_path / "rebuilt")
 
-    for month, end in (("2026-10", "2026-10-31"), ("2026-11", "2026-11-23")):
+    # June to November: one fullest export a month.
+    assert packed.columns_only == 6
+    for month, end in (("2026-06", "2026-06-30"), ("2026-10", "2026-10-31"), ("2026-11", "2026-11-23")):
         (fullest,) = (acme / "raw" / month).glob(f"claude-spend-export_*_{end}_saved-*.csv")
-        assert (tmp_path / "rebuilt/raw" / month / fullest.name).read_bytes() == fullest.read_bytes()
+        kept = tmp_path / "rebuilt/raw" / month / fullest.name
+        was = fullest.read_bytes().split(b"\n")[0].decode().split(",")
+        header = kept.read_bytes().split(b"\n")[0].decode().split(",")
+        assert header == [column for column in was if column in READ_COLUMNS] and set(header) == set(READ_COLUMNS)
+        assert {"account_uuid", "user_id", "total_gross_spend_usd"} <= set(was) - set(header)
+        assert read_export_usage(kept) == read_export_usage(fullest)
+        assert read_spend_export(kept) == read_spend_export(fullest)
+        assert kept.read_bytes().count(b"\n") == fullest.read_bytes().count(b"\n")
+        assert len(kept.read_bytes()) < len(fullest.read_bytes()) * 0.85
+
+
+def test_the_stored_copy_is_smaller_for_dropping_the_columns_nothing_reads(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    slim = sum(len(path.read_bytes()) for path in pack(acme, tmp_path / "slim", TODAY).documents)
+
+    monkeypatch.setattr("aicfo_spend.page_store.columns_read", lambda text: text)
+    whole = sum(len(path.read_bytes()) for path in pack(acme, tmp_path / "whole", TODAY).documents)
+
+    assert slim < whole * 0.95
+
+
+def test_pace_forecast_and_recommendations_come_out_the_same_from_the_rebuilt_workspace(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    rebuilt = tmp_path / "rebuilt"
+
+    def said(workspace: Path) -> list[object]:
+        settings = load_settings(workspace)
+        return [
+            describe_pace(pace_of(workspace, settings, NOVEMBER, TODAY)),
+            describe_forecast(forecast_after(workspace, settings, TODAY)),
+            find_recommendations(workspace, settings, NOVEMBER, TODAY),
+            [month_report(workspace, month) for month in (Month(2026, 6), Month(2026, 9), OCTOBER, NOVEMBER)],
+        ]
+
+    assert said(rebuilt) == said(acme)
+
+
+def spend_export_in(workspace: Path) -> Path:
+    (saved,) = saved_files(workspace, CLAUDE_SPEND_EXPORT, NOVEMBER)
+    return saved.path
+
+
+def test_an_export_with_only_the_older_spend_columns_is_stored_without_gaining_any(tmp_path: Path) -> None:
+    workspace = tmp_path / "acme"
+    create_workspace(workspace, "Acme")
+    older = b"user_email,account_uuid,model,total_net_spend_usd\npat.lee@example.com,abc,claude-sonnet,12.50\n"
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 23), older)
+
+    pack(workspace, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    kept = spend_export_in(tmp_path / "rebuilt")
+    assert kept.read_bytes() == b"user_email,model,total_net_spend_usd\npat.lee@example.com,claude-sonnet,12.50\n"
+    assert read_export_usage(kept) == read_export_usage(spend_export_in(workspace))
+
+
+def test_an_export_that_already_holds_only_those_columns_is_stored_as_its_own_bytes(tmp_path: Path) -> None:
+    workspace = tmp_path / "acme"
+    create_workspace(workspace, "Acme")
+    # Windows line ends and a quoted name: nothing to drop, so nothing is rewritten.
+    cut = b'user_email,product,model,total_requests,total_net_spend_usd\r\npat.lee@example.com,"Claude Code",claude-sonnet,4,1.25\r\n'
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 23), cut)
+
+    packed = pack(workspace, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert packed.columns_only == 1
+    assert spend_export_in(tmp_path / "rebuilt").read_bytes() == cut
+
+
+def test_a_file_that_is_no_export_at_all_is_stored_as_it_is(tmp_path: Path) -> None:
+    workspace = tmp_path / "acme"
+    create_workspace(workspace, "Acme")
+    month = workspace / "raw/2026-11"
+    month.mkdir(parents=True)
+    by_hand = month / "claude-spend-export_2026-11-01_2026-11-23_saved-20261124T130500Z.csv"
+    by_hand.write_bytes(b"\xff\xfe not text at all")
+
+    pack(workspace, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    assert (tmp_path / "rebuilt" / by_hand.relative_to(workspace)).read_bytes() == by_hand.read_bytes()
+
+
+def test_a_row_with_fewer_cells_than_the_header_keeps_the_cells_it_has(tmp_path: Path) -> None:
+    workspace = tmp_path / "acme"
+    create_workspace(workspace, "Acme")
+    short = b"user_email,account_uuid,product,model,total_net_spend_usd,user_id\npat.lee@example.com,abc,Chat,claude-sonnet,3.00,u1\nsam.roe@example.com,def,Chat\n"
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 23), short)
+
+    pack(workspace, tmp_path / "documents", TODAY)
+    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+
+    kept = spend_export_in(tmp_path / "rebuilt")
+    assert kept.read_bytes() == b"user_email,product,model,total_net_spend_usd\npat.lee@example.com,Chat,claude-sonnet,3.00\nsam.roe@example.com,Chat\n"
+    assert read_export_usage(kept) == read_export_usage(spend_export_in(workspace))
 
 
 def test_packing_a_rebuilt_workspace_gives_the_same_documents(acme: Path, tmp_path: Path) -> None:
@@ -334,6 +438,7 @@ def test_packs_and_unpacks_from_the_command_line(acme: Path, tmp_path: Path, cap
 
     printed = capsys.readouterr().out
     assert "documents:" in printed and "Rebuilt" in printed
+    assert "Kept 6 spend exports, each month's fullest, with every row and only the columns the tool reads" in printed
     assert (tmp_path / "rebuilt/aicfo-spend.json").read_bytes() == (acme / "aicfo-spend.json").read_bytes()
     assert len(packed_archive(tmp_path / "documents")) > 1000
 

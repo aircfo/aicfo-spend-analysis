@@ -836,3 +836,21 @@ def test_still_saves_an_export_for_the_same_days_whose_spend_differs_from_the_cu
     take(tmp_path / "rebuilt", tmp_path / "documents", TODAY)
 
     assert len(saved_files(tmp_path / "rebuilt", CLAUDE_SPEND_EXPORT, NOVEMBER)) == 3
+
+
+def test_does_not_save_an_export_twice_when_the_stored_copy_kept_only_the_columns_the_engine_reads(tmp_path: Path) -> None:
+    """The page's copy drops the columns nothing reads from a month's fullest export, so the same file dropped again no longer matches byte for byte."""
+    workspace = new_workspace(tmp_path)
+    fullest = usage_export(("pat.lee@example.com", "Chat", 9, 10, 10, 10, "100.50"), ("sam.roe@example.com", "Claude Code", 2, 10, 10, 10, "0.00"))
+    save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 30), fullest)
+    pack(workspace, tmp_path / "stored", TODAY)
+    unpack(tmp_path / "stored", tmp_path / "rebuilt")
+    rebuilt = tmp_path / "rebuilt"
+    (saved,) = saved_files(rebuilt, CLAUDE_SPEND_EXPORT, NOVEMBER)
+    assert saved.path.read_bytes() != fullest and b"account_uuid" not in saved.path.read_bytes()
+    drop(tmp_path / "documents", FIRST, fullest, "export", "spend-report-acme-2026-11-01-to-2026-11-30.csv")
+
+    again = take(rebuilt, tmp_path / "documents", TODAY)
+
+    assert len(saved_files(rebuilt, CLAUDE_SPEND_EXPORT, NOVEMBER)) == 1
+    assert "already saved" in only(again).said

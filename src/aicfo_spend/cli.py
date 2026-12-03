@@ -443,6 +443,11 @@ def _run_pack(args: argparse.Namespace) -> int:
         print(f"Left out {packed.left_out} downloads nothing reads: an older month's daily ones, and saves a later save replaced.")
     if packed.cut_down:
         print(f"Kept {packed.cut_down} earlier days' spend exports as each person's extra usage only, which is all they're read for.")
+    if packed.columns_only:
+        print(
+            f"Kept {packed.columns_only} spend exports, each month's fullest, with every row and only the columns the tool reads: "
+            "who, product, model, requests, tokens and extra usage. The rest of what claude.ai exports isn't stored."
+        )
     return 0
 
 
