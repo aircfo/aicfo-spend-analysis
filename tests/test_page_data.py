@@ -1639,6 +1639,35 @@ def test_a_tool_whose_billing_changed_after_the_forecast_was_saved_is_left_out_o
     assert json.loads((folder / "out" / "2026-10" / "plan.json").read_text())["other_ai_tools"]["by_vendor"] == {"Cursor": "4800.00"}
 
 
+def test_when_one_tool_of_two_leaves_the_forecast_the_words_say_some_tools_and_name_the_one_left_out(tmp_path: Path) -> None:
+    def two_tools(folder: Path) -> None:
+        write_settings(folder, other_ai_vendors=["Cursor", "Perplexity"])
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day,
+                 ramp_vendor_spend_answer(("Cursor", "4800"), ("Perplexity", "120")), saved_at=SAVED_AT)
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, THROUGH,
+                 ramp_vendor_spend_answer(("Cursor", "0"), ("Perplexity", "120")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, two_tools, save_the_forecast)
+    whole = build(folder)
+    set_tool(folder, "Cursor", OCTOBER, billing="yearly")
+    dashboard = build(folder)
+
+    # While the forecast covers every tool there's nothing to add to "the forecast".
+    assert part(whole, "headline", "forecast", "covers_text") is None
+    assert part(whole, "teams", "company_wide_tools", "not_in_forecast_vendors") == []
+    # Afterwards the forecast still covers Perplexity, so it covers some tools, not "company-wide tools".
+    assert part(dashboard, "headline", "forecast", "covers") == ["api", "company-wide tools"]
+    assert part(dashboard, "headline", "forecast", "not_covered") == ["company-wide tools"]
+    assert part(dashboard, "headline", "forecast", "covers_text") == "API and some company-wide tools"
+    tools_row = named(rows(dashboard, "teams", "rows"), "kind", "company-wide tools")
+    assert (tools_row["on_pace_for_cents"], tools_row["compared_cents"], tools_row["forecast_cents"], tools_row["not_in_forecast_cents"]) == (
+        52000, 12000, 12000, 40000)
+    assert part(dashboard, "teams", "company_wide_tools", "not_in_forecast_vendors") == ["Cursor"]
+    assert part(dashboard, "teams", "company_wide_tools", "not_in_forecast_text") == (
+        "Cursor isn't in October's forecast, so the $400 on pace for it is left out of the forecast and the gap."
+    )
+
+
 def test_a_forecast_saved_for_a_yearly_tool_records_that_it_was_and_is_compared(tmp_path: Path) -> None:
     folder = started(tmp_path, save_ramp, october_to_its_end, a_yearly_cursor_bill, cursor_is_yearly_from_november, november_so_far)
     dashboard = build(folder, NOVEMBER, NOVEMBER_5)

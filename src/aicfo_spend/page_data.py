@@ -339,6 +339,9 @@ def _headline(context: Context, types: list[Json], teams: list[Json]) -> Json:
             "made_text": _made_text(context),
             # The spend types it holds an amount for, and those with spend this month that it doesn't.
             "covers": [row["type"] for row in types if row["in_forecast"]],
+            # The same as words, for "the forecast for … only": tools it covers only some of read
+            # "some company-wide tools". None when it leaves nothing out, so there's nothing to add.
+            "covers_text": _type_names([row for row in types if row["in_forecast"]], first_capital=False) if left_out else None,
             "not_covered": [row["type"] for row in left_out],
             "waiting": [row["type"] for row in waiting],
             "waiting_cents": waiting_cents,
@@ -578,8 +581,29 @@ def _teams_section(context: Context, teams: list[Json]) -> Json:
                 for tool in tools.vendors[:MOST_LISTED]
             ],
             "more": max(0, len(tools.vendors) - MOST_LISTED),
+            **_tools_left_out(context),
         }
     return section
+
+
+def _tools_left_out(context: Context) -> Json:
+    """The tools the month's saved forecast holds no amount for, which the tools row's forecast and gap leave out.
+
+    It happens when a tool is named, or its billing changed, after the forecast was saved.
+    """
+    tools = context.pace.tools
+    outside = [tool for tool in tools.vendors if tool.forecast is None] if tools is not None and context.pace.plan is not None else []
+    names = [short_name(tool.vendor, "one tool") for tool in outside[:MOST_LISTED]]
+    amount = sum(cents(tool.on_pace) for tool in outside)
+    text = None
+    # With nothing on pace for them (never downloaded, say) there's nothing left out to explain.
+    if outside and amount:
+        listed = _listed(names) + (f" and {len(outside) - MOST_LISTED} more" if len(outside) > MOST_LISTED else "")
+        several = len(outside) > 1
+        text = (f"{listed} {'aren' if several else 'isn'}'t in {month_name(context.month)}'s forecast, so the "
+                f"{cents_as_dollars(amount)} {'spent on' if context.closed and context.whole else 'on pace for'} "
+                f"{'them' if several else 'it'} is left out of the forecast and the gap.")
+    return {"not_in_forecast_vendors": [bounded(tool.vendor) for tool in outside[:MOST_LISTED]], "not_in_forecast_text": text}
 
 
 def _not_on_a_team(context: Context) -> Json | None:

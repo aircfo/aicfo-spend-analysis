@@ -19,13 +19,14 @@ from aicfo_spend.bills import BILLS_FILE_NAME
 from aicfo_spend.dashboard import build_dashboard, write_dashboard
 from aicfo_spend.months import Month
 from aicfo_spend.pace import pace_of
-from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PEOPLE, save_raw
+from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PEOPLE, RAMP_VENDOR_SPEND, save_raw
 from aicfo_spend.settings import load_settings
+from aicfo_spend.tool_settings import set_tool
 from aicfo_spend.workspace import create_workspace
 from demo.acme import THIS_MONTH, build_acme_demo
 from tests import test_page_data as workspaces
 from tests.skill.page_runner import needs_node, page_of, run_page, shown_by, shown_in
-from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp_user, usage_export
+from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp_user, ramp_vendor_spend_answer, usage_export
 from tests.workspaces import SAVED_AT, SEPTEMBER, save_month
 
 OCTOBER = Month(2026, 10)
@@ -443,6 +444,28 @@ def test_a_tool_billed_once_a_year_says_so_beside_the_twelfth_it_counts(tmp_path
     )
     # The vendor table counts the twelfth, so its total still adds up, and says what was paid beside it.
     assert "CursorCompany-wide tool · billed yearly, $0 paid this month | $400 | $400" in shown["vendors-table"]
+
+
+@needs_node
+def test_a_forecast_that_covers_one_tool_of_two_says_some_tools_and_which_one_it_leaves_out(tmp_path: Path) -> None:
+    def two_tools(folder: Path) -> None:
+        workspaces.write_settings(folder, other_ai_vendors=["Cursor", "Perplexity"])
+        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day,
+                 ramp_vendor_spend_answer(("Cursor", "4800"), ("Perplexity", "120")), saved_at=SAVED_AT)
+        save_raw(folder, RAMP_VENDOR_SPEND, workspaces.OCTOBER.first_day, workspaces.THROUGH,
+                 ramp_vendor_spend_answer(("Cursor", "0"), ("Perplexity", "120")), saved_at=workspaces.LATER)
+
+    folder = workspaces.started(tmp_path, workspaces.save_ramp, two_tools, workspaces.save_the_forecast)
+    set_tool(folder, "Cursor", workspaces.OCTOBER, billing="yearly")
+    shown = shown_by(page_of(tmp_path / "page", workspaces.build(folder)))
+
+    # Not "for API and company-wide tools only": the forecast holds Perplexity and not Cursor.
+    assert "forecast for API and some company-wide tools only" in shown["pace-chip"]
+    assert "Forecast, for API and some company-wide tools only" in shown["teams-table"]
+    assert "company-wide tools only" not in shown["teams-table"].replace("some company-wide tools only", "")
+    assert shown["teams-tools"].endswith(
+        "Cursor isn't in October's forecast, so the $400 on pace for it is left out of the forecast and the gap."
+    )
 
 
 @needs_node

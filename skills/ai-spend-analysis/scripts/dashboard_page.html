@@ -946,7 +946,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   // The forecast is partial when it leaves a spend type out, and also while a type it covers has no data yet.
   const forecastPartial = Boolean(savedForecast && savedForecast.partial && wordsOf(savedForecast.covers).length);
   const forecastLeavesOut = forecastPartial && wordsOf(savedForecast.not_covered).length > 0;
-  const forecastFor = forecastLeavesOut ? coverWords(savedForecast.covers) : "";
+  // The engine's own words for what it covers, when it gives them: they say "some company-wide
+  // tools" when the forecast holds only some of the tools.
+  const forecastFor = !forecastLeavesOut ? "" : words(savedForecast.covers_text) ? " for " + words(savedForecast.covers_text) + " only" : coverWords(savedForecast.covers);
   // When the forecast was made, in the engine's words: "made Sep 30", or "saved Oct 22 from spend through Sep 30".
   const madeWords = (forecast) => words(forecast.made_text) || (forecast.made_as_of ? "made " + dayName(forecast.made_as_of) : "");
   // What a row's forecast is compared with: its covered spend, or all of it when the data doesn't split it.
@@ -1451,6 +1453,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     toolVendors.filter((row) => isNumber(row.yearly_charge_cents)).forEach((row) => el.append(" " + words(row.vendor) + " is billed yearly: "
       + money(row.on_pace_for_cents) + ", a twelfth of " + money(row.yearly_charge_cents) + " in yearly charges, counts this month; "
       + (row.paid_cents > 0 ? money(row.paid_cents) + " was paid this month." : "nothing was paid this month.")));
+    // Which tools the month's forecast holds nothing for, in the engine's sentence.
+    if (words(tools.not_in_forecast_text)) el.append(" " + words(tools.not_in_forecast_text));
   }
   const loose = isPart(teams.not_on_a_team) ? teams.not_on_a_team : null;
   if (loose && words(loose.text)) {
