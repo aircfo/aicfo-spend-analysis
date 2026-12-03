@@ -70,3 +70,9 @@ def fill_september(folder: Path) -> None:
         orphan_cents=300,
         extra_usage=(("pat.lee@example.com", "claude-opus", "100.50"), ("new.hire@example.com", "claude-sonnet", "4.50")),
     )
+
+
+def fetched(out: Path) -> Path:
+    """The one file `pack` wrote under out/files/, standing in for the copy a run fetches back from the page."""
+    files = sorted((out / "files" / "d").glob("*.txt"))
+    return files[0] if len(files) == 1 else out / "no-such-file.txt"
