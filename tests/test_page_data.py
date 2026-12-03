@@ -155,28 +155,9 @@ def export_for_october_only(folder: Path) -> None:
     save_raw(folder, CLAUDE_SPEND_EXPORT, OCTOBER.first_day, THROUGH, export, saved_at=SAVED_AT)
 
 
-def forget_the_parts(folder: Path) -> None:
-    """Rewrite the saved forecast as one from before forecasts were kept in parts."""
-    path = folder / "out" / "2026-10" / "plan.json"
-    document = json.loads(path.read_text(encoding="utf-8"))
-    del document["parts"]
-    # Such a forecast held all three spend types, with $0 for one that had nothing in it.
-    document["by_product"] = {product: document["by_product"].get(product, "0") for product in ("seats", "extra usage", "api")}
-    path.write_text(json.dumps(document), encoding="utf-8")
-
-
 def check_the_pace(folder: Path) -> None:
     """A day's refresh, which adds to the saved forecast whatever it can now cover."""
     pace_of(folder, load_settings(folder), OCTOBER, TODAY)
-
-
-def forget_the_split(folder: Path) -> None:
-    """Older still: from before forecasts kept their split by spend type."""
-    forget_the_parts(folder)
-    path = folder / "out" / "2026-10" / "plan.json"
-    document = json.loads(path.read_text(encoding="utf-8"))
-    del document["by_product"]
-    path.write_text(json.dumps(document), encoding="utf-8")
 
 
 API_ONLY: tuple[Step, ...] = (save_ramp, save_the_forecast, export_for_october_only)
@@ -201,7 +182,6 @@ LADDER: dict[str, tuple[Step, ...]] = {
     "a tool named after the forecast took its tools in": (*EVERY_STAGE, save_the_forecast, save_tools, check_the_pace, name_another_tool),
     "a forecast that covers only API": API_ONLY,
     "a forecast that covers only API, with seats and tools": (save_ramp, save_the_forecast, export_for_october_only, save_tools),
-    "a forecast from before parts": (save_ramp, save_the_forecast, forget_the_parts, export_for_october_only, price_seats, fill_roster),
     "ramp only with tools and a forecast": (save_ramp, save_tools, save_the_forecast),
 }
 
@@ -519,32 +499,6 @@ def test_a_team_over_on_what_its_forecast_covers_is_an_action_that_says_so(tmp_p
 
     assert action["detail"] == "On what its forecast covers, it's on pace for $930, $630 (210%) over its $300 forecast."
     assert action["amount_cents"] == 63000
-
-
-def test_a_forecast_saved_before_forecasts_were_kept_in_parts_covers_everything_and_gains_nothing(tmp_path: Path) -> None:
-    dashboard = built(tmp_path, save_ramp, save_the_forecast, forget_the_parts, export_for_october_only, price_seats, fill_roster)
-    headline = part(dashboard, "headline")
-    types = {str(row["type"]): row for row in rows(headline, "by_type")}
-
-    assert part(headline, "forecast", "covers") == ["seats", "extra usage", "api"]
-    assert (part(headline, "forecast", "partial"), part(headline, "forecast", "not_covered_text")) == (False, None)
-    assert number(headline, "forecast", "total_cents") == 30000
-    # It's held against the whole month, as it always was: nothing is added to it and nothing left out.
-    assert number(headline, "vs_forecast", "compared_cents") == number(headline, "on_pace_for_cents")
-    assert number(headline, "vs_forecast", "not_in_forecast_cents") == 0
-    assert (types["seats"]["in_forecast"], types["seats"]["forecast_cents"]) == (True, 0)
-    assert part(dashboard, "pace", "plan", "covers") == ["seats", "extra usage", "api"]
-
-
-def test_a_forecast_from_before_the_split_by_spend_type_still_adds_up_by_team(tmp_path: Path) -> None:
-    dashboard = built(tmp_path, *EVERY_STAGE, save_the_forecast, forget_the_split)
-    headline = part(dashboard, "headline")
-    teams = rows(dashboard, "teams", "rows")
-
-    assert all(row["forecast_cents"] is None and row["standing"] == "no forecast" for row in rows(headline, "by_type"))
-    assert number(headline, "forecast", "total_cents") == added(teams, "forecast_cents") > 0
-    assert number(headline, "vs_forecast", "cents") == added(teams, "vs_forecast_cents")
-    assert [line["id"] for line in rows(headline, "verdict", "sentences")][0] == "pace"
 
 
 def test_with_no_saved_forecast_the_verdict_says_so_and_compares_nothing(tmp_path: Path) -> None:

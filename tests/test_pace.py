@@ -264,7 +264,10 @@ def test_the_check_uses_the_plan_saved_at_the_months_start(tmp_path: Path) -> No
     plan = folder / "out/2026-09/plan.json"
     plan.parent.mkdir(parents=True)
     plan.write_text(json.dumps({"month": "2026-09", "made_as_of": "2026-08-31", "saved_on": "2026-09-01",
-                                "total_usd": "350.00", "by_team": {}}), encoding="utf-8")
+                                "total_usd": "350.00", "by_team": {},
+                                "parts": {product: {"added_on": "2026-09-01", "by_team": {"Engineering": amount}}
+                                          for product, amount in (("seats", "75.00"), ("extra usage", "0"), ("api", "275.00"))}}),
+                    encoding="utf-8")
     settings = load_settings(folder)
 
     check = describe_forecast_check(folder, settings, build_month(folder, SEPTEMBER, settings))

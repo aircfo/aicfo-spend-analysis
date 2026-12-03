@@ -114,7 +114,7 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
     ]
     notes = list(dict.fromkeys([*notes, *pace.notes, *forecast.notes, *change_notes]))
     people_names = _people_names(workspace, month)
-    forecast_by_team = _plan_split(workspace, settings, pace, team_name)[1]
+    forecast_by_team = _plan_split(pace, team_name)[1]
     context = Context(
         workspace=workspace, settings=settings, month=month, today=today, spend=spend, previous=previous,
         rows=rows, previous_rows=renamed(previous.rows, team_name), pace=pace, forecast=forecast, usage=usage,
@@ -141,7 +141,7 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
         },
         "spend": spend_section,
         "change_from_last_month": change,
-        "pace": _pace_section(pace, *_plan_split(workspace, settings, pace, team_name)),
+        "pace": _pace_section(pace, *_plan_split(pace, team_name)),
         "forecast": _forecast_section(forecast, team_name, usage.seat_holders),
         "history": _history_section(workspace, settings, month, previous),
         "alerts": pace.alerts,
@@ -331,18 +331,11 @@ def _change_section(
     return section
 
 
-def _plan_split(
-    workspace: Path, settings: Settings, pace: Pace, team_name: Callable[[str], str]
-) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
-    """The plan by product and by team, teams named as the page shows them. A plan saved before
-    plans kept the product split gets it from the same forecast replayed, which matches unless
-    downloads were revised since."""
+def _plan_split(pace: Pace, team_name: Callable[[str], str]) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
+    """The plan by product and by team, teams named as the page shows them."""
     if pace.plan is None:
         return {}, {}
     by_product = pace.plan.by_product
-    if not by_product:
-        replay = forecast_after(workspace, settings, pace.plan.made_as_of)
-        by_product = {product: sum((amounts[product] for amounts in replay.by_team.values()), ZERO) for product in PRODUCTS}
     by_team: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for team, amount in pace.plan.by_team.items():
         by_team[team_name(team)] += amount

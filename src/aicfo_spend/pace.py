@@ -16,8 +16,8 @@ Company-wide tools sit beside the parts, not among them: a part is one of the th
 types split by team, and the tools are on no team and split by vendor. They follow the same
 rule all the same: what each tool was forecast to cost is added once and never changed.
 
-People are told about "the forecast", never "the plan". The saved file is still plan.json
-and the class is still Plan, because pages and folders already out there use those names.
+People are told about "the forecast", never "the plan". The saved file is plan.json and the
+class is Plan; only the words people read changed.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import USAGE_PRODUCTS, forecast_after
 from aicfo_spend.months import Month
 from aicfo_spend.names import bounded
-from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, ToolsPace, other_ai_spend, tools_forecast, tools_pace
+from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, ToolsPace, other_ai_spend, tools_pace
 from aicfo_spend.raw_store import saved_files
 from aicfo_spend.report import (
     PRODUCT_HEADINGS,
@@ -83,20 +83,18 @@ class Plan:
     made_as_of: date
     saved_on: date
     # Seats, extra usage and API, so the page can say which of them moved spend off plan.
-    # Empty for a plan saved before plans kept it.
-    by_product: dict[str, Decimal] = field(default_factory=dict)
-    by_team: dict[str, Decimal] = field(default_factory=dict)
-    # The spend types the plan covers, each added once. None for a plan saved before plans were
-    # kept in parts: it covers every spend type as it was saved, and nothing is ever added to it.
-    parts: dict[str, PlanPart] | None = None
+    by_product: dict[str, Decimal]
+    by_team: dict[str, Decimal]
+    # The spend types the plan covers, each added once.
+    parts: dict[str, PlanPart]
     # What each company-wide tool was forecast to cost, added once like a part. None when the
-    # saved forecast holds none: one from before they were kept, or saved before any could be made.
+    # saved forecast holds none yet: it was saved before any could be made.
     other_tools: dict[str, Decimal] | None = None
     other_tools_added_on: date | None = None
 
     @property
     def covers(self) -> tuple[str, ...]:
-        return PRODUCTS if self.parts is None else tuple(product for product in PRODUCTS if product in self.parts)
+        return tuple(product for product in PRODUCTS if product in self.parts)
 
 
 @dataclass(frozen=True)
@@ -289,14 +287,11 @@ def pace_of(
     waiting: tuple[str, ...] = ()
     tools_forecast_by_vendor: dict[str, Decimal] | None = None
     if plan is not None:
-        if plan.parts is not None:
-            # A forecast from before forecasts were kept in parts can't be split by team and
-            # spend type, so it's compared whole, as it always was.
-            waiting = tuple(
-                product for product in USAGE_PRODUCTS
-                if product in plan.covers and product not in through
-                and not any(cells.get(product) for cells in rounded_projected.values())
-            )
+        waiting = tuple(
+            product for product in USAGE_PRODUCTS
+            if product in plan.covers and product not in through
+            and not any(cells.get(product) for cells in rounded_projected.values())
+        )
         if waiting:
             notes.append(
                 f"no {' or '.join(_product_name(product) for product in waiting)} is saved for {month.label} yet, so the "
@@ -306,10 +301,6 @@ def pace_of(
         compared = {team: sum((amount for product, amount in cells.items() if product in compares), ZERO)
                     for team, cells in rounded_projected.items()}
         tools_forecast_by_vendor = plan.other_tools
-        if tools_forecast_by_vendor is None and plan.parts is None:
-            # A forecast saved before forecasts were kept in parts holds no tools and nothing is
-            # ever added to it, so its tools are read again from Ramp's spend by vendor up to that day.
-            tools_forecast_by_vendor = tools_forecast(workspace, settings, plan.made_as_of)
     daily: dict[date, Decimal] = defaultdict(lambda: ZERO)
     for series in this_month.values():
         for day, by_team in series.days.items():
@@ -344,7 +335,7 @@ def plan_for(
     path = workspace / "out" / month.label / PLAN_FILE_NAME
     saved = read_plan(path) if path.exists() else None
     needed = list(needed)
-    if saved is not None and (saved.parts is None or month.last_day < today):
+    if saved is not None and month.last_day < today:
         return saved, _plan_notes(saved, month, needed, set())
     if saved is None and month.first_day > today:
         return None, [f"no forecast saved yet: {month.label} hasn't started, so over pace isn't checked"]
@@ -358,7 +349,7 @@ def plan_for(
     available = [product for product in USAGE_PRODUCTS if product in needed and forecast.history[product]]
     if PRODUCT_SEATS not in forecast.not_set_up:
         available.append(PRODUCT_SEATS)
-    parts = dict(saved.parts or {}) if saved is not None else {}
+    parts = dict(saved.parts) if saved is not None else {}
     added = {
         product: PlanPart(today, {team: amounts[product] for team, amounts in sorted(forecast.by_team.items()) if amounts[product]})
         for product in available if product not in parts
@@ -399,7 +390,7 @@ def plan_for(
             product: {"added_on": part.added_on.isoformat(),
                       "by_team": {team: f"{amount:f}" for team, amount in sorted(part.by_team.items())}}
             for product, part in plan.parts.items()
-        } if plan.parts is not None else {},
+        },
     }
     if other_tools is not None and other_tools_added_on is not None:
         # Beside total_usd and the parts, not inside them: the tools are on no team.
@@ -417,8 +408,6 @@ def plan_for(
 
 def _plan_notes(plan: Plan, month: Month, needed: list[str], without_history: set[str]) -> list[str]:
     """What a reader should know about a plan in parts: what joined it late, and what it doesn't cover."""
-    if plan.parts is None:
-        return []
     notes = []
     late = [product for product, part in plan.parts.items() if part.added_on != plan.saved_on]
     for product in late:
@@ -646,7 +635,7 @@ def score_saved_forecast(workspace: Path, settings: Settings, plan: Plan, actual
     late = plan.saved_on > by_day
     covers = plan.covers
     forecast = plan.total
-    if plan.parts is not None and not late:
+    if not late:
         covers = tuple(product for product in plan.covers if plan.parts[product].added_on <= by_day)
         forecast = sum((plan.by_product[product] for product in covers), ZERO)
     spent = sum((row.amount_usd for row in actual.rows if row.product in covers), ZERO)
@@ -700,12 +689,9 @@ def read_plan(path: Path) -> Plan:
         made_as_of, saved_on = date.fromisoformat(made_text), date.fromisoformat(saved_text)
         other_tools = {str(vendor): Decimal(value) for vendor, value in by_vendor.items()} if isinstance(by_vendor, dict) else None
         other_tools_added_on = date.fromisoformat(tools_added_text) if isinstance(tools_added_text, str) else None
+        # The total is read only to refuse a file whose total isn't a number: the parts give the amounts.
+        Decimal(total_text)
         listed = document.get("parts")
-        if listed is None:
-            return Plan(Decimal(total_text), made_as_of, saved_on,
-                        {str(product): Decimal(value) for product, value in products.items()},
-                        {str(team): Decimal(value) for team, value in teams.items()},
-                        None, other_tools, other_tools_added_on)
         # Only the spend types the tool knows: a part's name is printed in notes and alerts.
         if not isinstance(listed, dict) or not listed or any(product not in PRODUCTS for product in listed):
             raise InputError(problem)

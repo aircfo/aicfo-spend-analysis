@@ -270,8 +270,7 @@ def _spend_types(context: Context) -> list[Json]:
         so_far = sum(cents(cells.get(product, ZERO)) for cells in pace.so_far_cells.values())
         on_pace = sum(cents(cells.get(product, ZERO)) for cells in pace.projected_cells.values())
         covered = plan is not None and product in plan.covers
-        # A forecast saved before forecasts kept their split covers the type but has no amount for it.
-        expected = cents(forecast[product]) if covered and product in forecast else None
+        expected = cents(forecast[product]) if covered else None
         gap = None if expected is None else on_pace - expected
         types.append({
             **row, "so_far_cents": so_far, "on_pace_for_cents": on_pace, "in_forecast": covered,
@@ -523,7 +522,7 @@ def _forecast_by_team(context: Context) -> dict[str, Decimal]:
     """Each team's forecast for the spend types the month is compared on, teams named as the
     page shows them. The whole saved forecast, unless a type is waiting for its first download."""
     plan = context.pace.plan
-    if plan is None or plan.parts is None or not context.pace.waiting:
+    if plan is None or not context.pace.waiting:
         return context.forecast_by_team
     by_team: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for product in context.pace.compares:
