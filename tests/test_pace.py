@@ -10,7 +10,7 @@ from aicfo_spend.cli import main
 from aicfo_spend.daily import daily_usage
 from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
-from aicfo_spend.pace import describe_forecast_check, pace_of
+from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
 from aicfo_spend.raw_store import RAMP_API_KEYS, RAMP_PROVIDER_TOTALS, save_raw
 from aicfo_spend.report import build_month
 from aicfo_spend.settings import load_settings
@@ -61,6 +61,19 @@ def test_spreads_the_change_between_downloads_over_the_days_between(tmp_path: Pa
     assert series.days[date(2026, 10, 11)] == {UNASSIGNED: Decimal(30)}
     assert series.observed == frozenset()
     assert series.latest == {UNASSIGNED: Decimal("160")}
+
+
+def test_downloads_that_shrink_on_several_days_are_one_note_for_the_run(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    for day, cents in ((9, 10000), (10, 8000), (11, 7000), (12, 6500)):
+        save_october_api(folder, day, cents)
+    notes: list[str] = []
+
+    daily_usage(folder, OCTOBER, Directory.build({}, []), notes)
+
+    about_shrinking = [note for note in notes if "less than the download before it" in note]
+    assert len(about_shrinking) == 1
+    assert about_shrinking[0] == "3 downloads each show less than the download before it for Unassigned, so those days count as $0"
 
 
 def test_a_download_showing_less_than_the_one_before_counts_as_zero(tmp_path: Path) -> None:
@@ -138,7 +151,7 @@ def test_no_plan_is_saved_without_history_to_base_it_on(tmp_path: Path) -> None:
 
     assert pace.plan is None
     assert not any(alert.startswith("Over pace") for alert in pace.alerts)
-    assert "no plan yet: no complete month of api is saved before 2026-09-30, so over pace isn't checked" in pace.notes
+    assert "no forecast saved yet: no complete month of api is saved before 2026-09-30, so over pace isn't checked" in pace.notes
     assert not (folder / "out/2026-10/plan.json").exists()
 
 
@@ -150,7 +163,7 @@ def test_no_plan_is_saved_on_the_1st_while_a_saved_product_lacks_history(tmp_pat
     pace = pace_of(folder, load_settings(folder), Month(2026, 11), date(2026, 11, 1))
 
     assert pace.plan is None
-    assert "no plan yet: no complete month of api is saved before 2026-10-31, so over pace isn't checked" in pace.notes
+    assert "no forecast saved yet: no complete month of api is saved before 2026-10-31, so over pace isn't checked" in pace.notes
     assert not (folder / "out/2026-11/plan.json").exists()
 
 
@@ -161,7 +174,7 @@ def test_no_plan_is_saved_before_any_usage_is(tmp_path: Path) -> None:
     pace = pace_of(folder, load_settings(folder), OCTOBER, TODAY)
 
     assert pace.plan is None
-    assert "no plan yet: no usage is saved, so over pace isn't checked" in pace.notes
+    assert "no forecast saved yet: no usage is saved, so over pace isn't checked" in pace.notes
     assert not (folder / "out/2026-10/plan.json").exists()
 
 
@@ -169,7 +182,7 @@ def test_no_plan_is_saved_for_a_month_that_has_not_started(workspace: Path) -> N
     pace = pace_of(workspace, load_settings(workspace), Month(2026, 11), TODAY)
 
     assert pace.plan is None
-    assert "no plan yet: 2026-11 hasn't started, so over pace isn't checked" in pace.notes
+    assert "no forecast saved yet: 2026-11 hasn't started, so over pace isn't checked" in pace.notes
 
 
 def test_a_damaged_plan_says_what_removing_it_does(workspace: Path) -> None:
@@ -177,7 +190,7 @@ def test_a_damaged_plan_says_what_removing_it_does(workspace: Path) -> None:
     plan_path.parent.mkdir(parents=True)
     plan_path.write_text("", encoding="utf-8")
 
-    with pytest.raises(InputError, match="next check save a new plan"):
+    with pytest.raises(InputError, match="which saves a new forecast"):
         pace_of(workspace, load_settings(workspace), OCTOBER, TODAY)
 
 
@@ -252,8 +265,8 @@ def test_a_closed_month_says_how_the_forecast_did_against_doing_nothing(tmp_path
 
     assert check is not None
     lines = check.splitlines()
-    assert lines[1].startswith("  forecast $225.00 (replayed with today's downloads, as no plan was saved); actual $375.00, off by 40%")
-    assert lines[2] == "  doing nothing, calling it 2026-08's $225.00, would have been off by 40%"
+    assert lines[1].startswith("  forecast $225.00 (replayed with today's downloads, as no forecast was saved); actual $375.00, $150.00 (67%) over it")
+    assert lines[2] == "  doing nothing, calling it 2026-08's $225.00: actual was $150.00 (67%) over it"
     assert "same as doing nothing" in lines[3]
 
 
@@ -264,13 +277,16 @@ def test_the_check_uses_the_plan_saved_at_the_months_start(tmp_path: Path) -> No
     plan = folder / "out/2026-09/plan.json"
     plan.parent.mkdir(parents=True)
     plan.write_text(json.dumps({"month": "2026-09", "made_as_of": "2026-08-31", "saved_on": "2026-09-01",
-                                "total_usd": "350.00", "by_team": {}}), encoding="utf-8")
+                                "total_usd": "350.00", "by_team": {},
+                                "parts": {product: {"added_on": "2026-09-01", "by_team": {"Engineering": amount}}
+                                          for product, amount in (("seats", "75.00"), ("extra usage", "0"), ("api", "275.00"))}}),
+                    encoding="utf-8")
     settings = load_settings(folder)
 
     check = describe_forecast_check(folder, settings, build_month(folder, SEPTEMBER, settings))
 
     assert check is not None
-    assert "forecast $350.00 (the plan saved on 2026-09-01); actual $375.00, off by 7%" in check
+    assert "forecast $350.00 (the forecast saved on 2026-09-01); actual $375.00, $25.00 (7%) over it" in check
     assert "The forecast did better than doing nothing." in check
 
 
@@ -294,3 +310,27 @@ def test_a_month_saved_only_in_part_isnt_scored(tmp_path: Path) -> None:
 
     assert check == ("How the forecast did for 2026-09: not scored, because api for 2026-09 is saved only through "
                      "2026-09-10. Save those months whole to score it.")
+
+
+def test_a_month_that_has_ended_is_printed_and_alerted_in_the_past_tense(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    save_month(folder, SEPTEMBER, backend_cents=30000)
+    settings = load_settings(folder)
+    pace_of(folder, settings, OCTOBER, date(2026, 10, 1))
+    save_october_api(folder, 31, 90000)
+
+    pace = pace_of(folder, settings, OCTOBER, date(2026, 11, 1))
+    printed = describe_pace(pace)
+
+    assert pace.ended
+    assert printed.startswith("2026-10 through 2026-10-31: ended at $")
+    assert "on pace for" not in printed.lower() and "so far" not in printed.lower()
+    over = [alert for alert in pace.alerts if alert.startswith("Over forecast: 2026-10 ended at $")]
+    assert over and "is on pace for" not in over[0]
+
+
+def test_a_month_still_running_keeps_on_pace_for(workspace: Path) -> None:
+    pace = pace_of(workspace, load_settings(workspace), OCTOBER, TODAY)
+
+    assert not pace.ended
+    assert "so far, on pace for" in describe_pace(pace)

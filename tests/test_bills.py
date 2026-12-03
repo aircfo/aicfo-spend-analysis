@@ -122,10 +122,11 @@ def test_the_dashboard_shows_the_tie_out_in_the_team_view(tmp_path: Path) -> Non
 
     dashboard = build_dashboard(folder, load_settings(folder), SEPTEMBER, date(2026, 10, 5))
 
-    assert dashboard["bills"] == [{"month": "2026-09", "lines": [
-        {"vendor": "anthropic", "product": "seats", "kind": "invoice", "billed_cents": 7500, "credit_cents": 7500,
-         "counted_cents": 7500, "counted_through": None, "ties": True, "seats_not_priced": False, "not_checked": None}
-    ]}]
+    checks = dashboard["checks"]
+    assert isinstance(checks, dict)
+    assert checks["bills"] == {"needs": [], "months": [
+        {"month": "2026-09", "checked": 1, "match": 1, "off": 0, "not_checked": 0, "not_judged": 0},
+    ]}
 
 
 def test_report_checks_the_bills_only_once_a_bills_file_exists(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -174,6 +175,6 @@ def test_the_dashboard_also_checks_the_month_just_closed(tmp_path: Path) -> None
 
     dashboard = build_dashboard(folder, load_settings(folder), Month(2026, 10), date(2026, 10, 2))
 
-    bills = dashboard["bills"]
-    assert isinstance(bills, list)
-    assert [(section["month"], [line["ties"] for line in section["lines"]]) for section in bills] == [("2026-09", [True])]
+    checks = dashboard["checks"]
+    assert isinstance(checks, dict)
+    assert [(month["month"], month["match"], month["off"]) for month in checks["bills"]["months"]] == [("2026-09", 1, 0)]

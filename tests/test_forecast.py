@@ -70,10 +70,10 @@ def test_score_says_how_far_off_the_forecast_was(workspace: Path) -> None:
 
     lines = score.splitlines()
     assert lines[0] == (
-        "The forecast for 2026-09 was $285.00; actual spend was $483.00. It was off by -$198.00 (-41.0%)."
+        "The forecast for 2026-09 was $285.00; actual spend was $483.00. Spend came in $198.00 (69.5%) over the forecast."
     )
     assert next(line for line in lines if line.startswith("Engineering")).split() == [
-        "Engineering", "$175.00", "$325.00", "-$150.00", "-46.2%"
+        "Engineering", "$175.00", "$325.00", "+$150.00", "+85.7%"
     ]
     assert "  - extra usage was averaged over 1 month of history, not 3; the score is a thin read" in lines
 

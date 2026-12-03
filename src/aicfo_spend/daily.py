@@ -72,6 +72,7 @@ def _daily(
     observed: set[date] = set()
     previous_end = month.first_day - timedelta(days=1)
     previous_totals: dict[str, Decimal] = {}
+    shrank: dict[str, list[str]] = {}
     for end in sorted(latest):
         try:
             totals = _team_totals(latest[end], source, directory, name_of)
@@ -93,11 +94,18 @@ def _daily(
             for day in days:
                 daily[day][team] = change / len(days)
         if shrunk:
-            notes.append(
-                f"{latest[end].path.name} shows less than the download before it for {', '.join(sorted(shrunk))}, "
-                "so those days count as $0"
-            )
+            shrank[latest[end].path.name] = shrunk
         previous_end, previous_totals = end, totals
+    # One note for the run, however many days it happened on: credits can lower a total every day.
+    if len(shrank) == 1:
+        (name, teams), = shrank.items()
+        notes.append(f"{name} shows less than the download before it for {', '.join(sorted(teams))}, so those days count as $0")
+    elif shrank:
+        everyone = sorted({team for teams in shrank.values() for team in teams})
+        notes.append(
+            f"{len(shrank)} downloads each show less than the download before it for {', '.join(everyone)}, "
+            "so those days count as $0"
+        )
     return DailySeries(daily, frozenset(observed), previous_totals)
 
 

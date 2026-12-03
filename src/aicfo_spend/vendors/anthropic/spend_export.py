@@ -40,6 +40,33 @@ def parse_spend_export(text: str, label: str) -> list[ExtraUsage]:
     return usage
 
 
+PERSON_SPEND_COLUMNS = ("user_email", "model", "total_net_spend_usd")
+
+
+def spend_per_person(text: str, label: str) -> str:
+    """The export cut down to each person's extra usage, which is all an earlier day's download is read for.
+
+    The day-by-day view takes one day's export from the next, person by person, and reads
+    nothing else from them, so a copy that has to stay small keeps only that. Reading the
+    result gives every person the same total as reading the export, and cutting it down a
+    second time changes nothing.
+    """
+    by_person: dict[str, list[ExtraUsage]] = {}
+    for usage in parse_spend_export(text, label):
+        by_person.setdefault(usage.email, []).append(usage)
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(PERSON_SPEND_COLUMNS)
+    for email, rows in by_person.items():
+        total = sum((usage.amount_usd for usage in rows), Decimal(0))
+        # A total a reader would skip or refuse (zero, or past what one row may hold) stays as its rows.
+        if total != 0 and FINEST_SPEND_DIGITS <= total.adjusted() < MOST_SPEND_DIGITS:
+            writer.writerow((email, "", str(total)))
+        else:
+            writer.writerows((email, usage.model, str(usage.amount_usd)) for usage in rows)
+    return out.getvalue()
+
+
 # Older exports had only the spend columns; these came later.
 USAGE_COLUMNS = ("total_requests", "total_uncached_input_tokens", "total_cache_read_tokens", "total_completion_tokens")
 

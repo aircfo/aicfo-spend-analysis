@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from aicfo_spend import __version__
@@ -15,13 +16,14 @@ from aicfo_spend.errors import InputError, UserError
 from aicfo_spend.forecast import describe_forecast, describe_score, forecast_after
 from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend, summarize_other_ai_spend
-from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
+from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of, saved_forecast
 from aicfo_spend.raw_store import DATES_IN_NAME, REPLACED_NOTE, SOURCES, save_raw
 from aicfo_spend import inbox, page_store, recommendations
-from aicfo_spend.report import build_month, describe_change, summarize
-from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings, load_settings
-from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_setup, record_schedule, setup_problems, setup_stages
+from aicfo_spend.report import build_month, describe_change, dollars, summarize
+from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Settings, load_settings
+from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_schedule, describe_setup, record_schedule, setup_problems, setup_stages
 from aicfo_spend.spend_table import write_spend_csv
+from aicfo_spend.tool_settings import check_page_was_read, describe_from_page, set_tool, take_from_page, waiting_document
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
 from aicfo_spend.workspace import create_workspace
 
@@ -33,6 +35,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         "settings": _run_settings,
         "setup": _run_setup,
         "schedule": _run_schedule,
+        "tool": _run_tool,
+        "tools-from-page": _run_tools_from_page,
         "save": _run_save,
         "report": _run_report,
         "forecast": _run_forecast,
@@ -96,12 +100,37 @@ def _parser() -> argparse.ArgumentParser:
     setup.add_argument("folder", help="the workspace folder")
 
     schedule = commands.add_parser(
-        "schedule", help="record where the daily refresh runs, or that none does, so setup and the dashboard can say so"
+        "schedule", help="record where the daily refresh runs, or that none does, so setup and the dashboard can say so; or show the record"
     )
     schedule.add_argument("folder", help="the workspace folder")
     schedule.add_argument(
-        "where", choices=(ON_THIS_COMPUTER, IN_THE_CLOUD, NOT_SCHEDULED),
-        help="computer: a scheduled task on this computer; cloud: a cloud scheduled task; none: no task, or it was removed",
+        "where", nargs="?", choices=(ON_THIS_COMPUTER, IN_THE_CLOUD, NOT_SCHEDULED),
+        help="computer: a scheduled task on this computer; cloud: a cloud scheduled task; none: no task, or it was removed. "
+        "Leave it out to see what's recorded",
+    )
+
+    tool = commands.add_parser(
+        "tool", help="leave one of the other AI tools out of the analysis, count it again, or say how it's billed"
+    )
+    tool.add_argument("folder", help="the workspace folder")
+    tool.add_argument("vendor", help="the tool, as settings name it, like Cursor")
+    counting = tool.add_mutually_exclusive_group()
+    counting.add_argument("--exclude", action="store_true", help="leave its spend out of every total and forecast from this month on")
+    counting.add_argument("--include", action="store_true", help="count its spend again from this month on")
+    tool.add_argument(
+        "--billing", choices=BILLINGS,
+        help="monthly: each month counts what was paid; yearly: each charge counts a twelfth a month for twelve months",
+    )
+
+    from_page = commands.add_parser(
+        "tools-from-page",
+        help="record the tool choices people who can edit the dashboard page stored on it, and write the batch that deletes them",
+    )
+    from_page.add_argument("folder", help="the workspace folder")
+    from_page.add_argument("documents", help="the folder the page's `tools` collection was read into")
+    from_page.add_argument(
+        "--version", action="append", default=[], metavar="DOCUMENT=VERSION",
+        help="the version the database gave a document when it was read, like tool-cursor=12; give one for each document",
     )
 
     save = commands.add_parser("save", help="save a download into the workspace, once and read-only")
@@ -211,7 +240,35 @@ def _run_setup(args: argparse.Namespace) -> int:
 def _run_schedule(args: argparse.Namespace) -> int:
     workspace = Path(args.folder).expanduser()
     load_settings(workspace)
-    print(record_schedule(workspace, args.where, date.today()))
+    print(record_schedule(workspace, args.where, date.today()) if args.where else describe_schedule(workspace))
+    return 0
+
+
+def _run_tools_from_page(args: argparse.Namespace) -> int:
+    versions: dict[str, str] = {}
+    for pair in args.version:
+        name, equals, version = pair.partition("=")
+        if not equals or not name or not version:
+            raise InputError("a --version is a document's name, an equals sign and its version, like tool-cursor=12")
+        versions[name] = version
+    today = date.today()
+    print(describe_from_page(take_from_page(Path(args.folder), Path(args.documents), Month.of(today), today, versions)))
+    return 0
+
+
+def _run_tool(args: argparse.Namespace) -> int:
+    workspace = Path(args.folder).expanduser()
+    today = date.today()
+    load_settings(workspace)
+    check_page_was_read(workspace, today)
+    included = False if args.exclude else True if args.include else None
+    print(set_tool(workspace, args.vendor, Month.of(today), included, args.billing))
+    document = waiting_document(workspace, args.vendor)
+    if document is not None:
+        print(
+            f"If the page's `tools` collection held `{document}` when it was read, delete that document once the "
+            "folder is stored, pinned with the version it had, so the page stops showing an older choice as pending."
+        )
     return 0
 
 
@@ -258,7 +315,7 @@ def _run_report(args: argparse.Namespace) -> int:
     if args.compare:
         raise InputError(
             "report has no --compare. Comparing the roster with a claude.ai spend export is the skill's "
-            "roster_to_people.py: python3 <skill>/scripts/roster_to_people.py <folder> <Seats tab rows> --compare <export>"
+            "roster_to_people.py: python3 <skill>/scripts/roster_to_people.py <folder> <seat roster rows> --compare <export>"
         )
     workspace = Path(args.folder).expanduser()
     settings = load_settings(workspace)
@@ -285,7 +342,7 @@ def _run_report(args: argparse.Namespace) -> int:
         print("\n" + summarize_bills(month, check_bills(spend, read_bills(workspace, settings), settings)))
     other = other_ai_spend(workspace, month, settings)
     if other is not None:
-        print("\n" + summarize_other_ai_spend(month, other))
+        print("\n" + summarize_other_ai_spend(month, other, sum((row.amount_usd for row in spend.rows), Decimal(0))))
     usage = build_usage(workspace, month)
     print("\n" + summarize_usage(usage))
     usage_output = output.with_name(USAGE_FILE_NAME)
@@ -308,7 +365,18 @@ def _run_forecast(args: argparse.Namespace) -> int:
             raise InputError(
                 f"a forecast made as of {as_of} is for {forecast.month.label}; score it against that month"
             )
-        print("\n" + describe_score(forecast, build_month(workspace, month, settings)))
+        print("\n" + describe_score(forecast, build_month(workspace, month, settings), other_ai_spend(workspace, month, settings)))
+        try:
+            saved = saved_forecast(workspace, month)
+        except UserError:
+            saved = None
+        if saved is not None:
+            # The page, `pace` and `report` go by the forecast that was saved; this is a replay, which can differ.
+            print(
+                f"\nThis replays the forecast with today's downloads and settings. The forecast saved for {month.label} "
+                f"on {saved.saved_on} was {dollars(saved.total)}, and `report {month.label}`, `pace` and the dashboard "
+                "score that one."
+            )
     return 0
 
 
@@ -372,7 +440,9 @@ def _run_pack(args: argparse.Namespace) -> int:
     for document in packed.documents:
         print(f"  {document}")
     if packed.left_out:
-        print(f"Left out {packed.left_out} downloads from older months that a whole-month report doesn't read.")
+        print(f"Left out {packed.left_out} downloads nothing reads: an older month's daily ones, and saves a later save replaced.")
+    if packed.cut_down:
+        print(f"Kept {packed.cut_down} earlier days' spend exports as each person's extra usage only, which is all they're read for.")
     return 0
 
 

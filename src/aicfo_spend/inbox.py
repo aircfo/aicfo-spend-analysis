@@ -30,6 +30,7 @@ from pathlib import Path
 from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
 from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, DATES_IN_NAME, REPLACED_NOTE, cleaned, save_raw, saved_files
+from aicfo_spend.vendors.anthropic.spend_export import spend_per_person
 from aicfo_spend.settings import SETTINGS_FILE_NAME, load_settings
 
 COLLECTION = "inbox"
@@ -88,6 +89,8 @@ class Taken:
     batches: list[Path]
     tidied: int  # old records and leftover parts that will be deleted
     strangers: int  # documents that aren't a drop or a part; left alone
+    # True when everything waiting was refused unopened: those writes don't wait for the folder to be stored.
+    refused_waiting: bool = False
 
 
 def take(
@@ -218,7 +221,7 @@ def take(
 
     drops = {outcome.drop_id: {"kind": outcome.kind, "state": outcome.state} for outcome in outcomes}
     batches =_write_pending(target, {"today": today.isoformat(), "drops": drops, "writes": writes})
-    return Taken(outcomes, batches, tidied, strangers)
+    return Taken(outcomes, batches, tidied, strangers, refuse_waiting)
 
 
 def suggest_price(workspace: Path, drop_id: str, vendor: str, seat_type: str, price: str) -> str:
@@ -305,7 +308,8 @@ def describe(taken: Taken) -> str:
     if taken.strangers:
         lines.append(f"{taken.strangers} documents in the collection aren't drops; they were left alone.")
     if taken.batches:
-        lines.append("Once the folder is stored, write these to the page, each entry pinned with its document's version:")
+        when = "Write these to the page straight away" if taken.refused_waiting else "Once the folder is stored, write these to the page"
+        lines.append(f"{when}, each entry pinned with its document's version:")
         lines += [f"  {batch}" for batch in taken.batches]
     return "\n".join(lines)
 
@@ -363,7 +367,7 @@ def _save_export(workspace: Path, index: dict[str, object], content: bytes, toda
     try:
         safe = cleaned(CLAUDE_SPEND_EXPORT, content)
         for saved in saved_files(workspace, CLAUDE_SPEND_EXPORT, Month.of(start)):
-            if (saved.start, saved.end) == (start, end) and saved.path.read_bytes() == safe:
+            if (saved.start, saved.end) == (start, end) and _same_export(saved.path.read_bytes(), safe):
                 return f"the same export for {start} to {end} is already saved, so it wasn't saved twice"
         path = save_raw(workspace, CLAUDE_SPEND_EXPORT, start, end, safe, saved_at=saved_at)
     except (InputError, csv.Error):
@@ -374,6 +378,20 @@ def _save_export(workspace: Path, index: dict[str, object], content: bytes, toda
         ) from None
     said = f"saved for {start} to {end} as {path.relative_to(workspace).as_posix()}"
     return f"{said}. {REPLACED_NOTE}" if safe != content else said
+
+
+def _same_export(saved: bytes, dropped: bytes) -> bool:
+    """Whether a saved export is the dropped one: byte for byte, or as the page's copy keeps an earlier day's.
+
+    The copy stored with the page cuts an earlier day's export down to each person's extra
+    usage, so the same file dropped again matches only once it's cut down the same way.
+    """
+    if saved == dropped:
+        return True
+    try:
+        return saved == spend_per_person(dropped.decode("utf-8-sig"), "the dropped export").encode()
+    except (InputError, UnicodeDecodeError, csv.Error):
+        return False
 
 
 def _keep_invoice(target: Path, drop_id: str, content: bytes) -> str:

@@ -10,9 +10,11 @@ Installed as a plugin, or run from a checkout, the skill sits in the same repo a
 engine's source, so it runs that source: always the version the skill was written for.
 
 A skill folder copied on its own, such as one uploaded to claude.ai, has no source
-beside it. Then the first run downloads the release named below into <folder>/.engine/,
-checks it against the fingerprint (SHA-256) pinned here, and keeps it; every later run
-uses that file offline. A file that doesn't match is never run. Either way the engine is
+beside it. Then the first run in a folder downloads the release named below into
+<folder>/.engine/, checks it against the fingerprint (SHA-256) pinned here, and keeps it
+there; later runs in that folder use the file offline. The skill gives every refresh a new
+working folder, so in practice that's one download a refresh. A file that doesn't match is
+never run. Either way the engine is
 plain Python, so it runs with nothing installed, the same in Cowork's shell and on a Mac.
 """
 from __future__ import annotations

@@ -250,9 +250,8 @@ def test_a_seat_bill_isnt_called_off_before_seats_are_priced(tmp_path: Path) -> 
     said = summarize_bills(SEPTEMBER, checks)
     assert "anthropic seats: billed $75.00; not checked, because seat prices aren't set up yet" in said
     assert "$0.00" not in said and "DOESN'T TIE" not in said
-    lines = rows(rows(dashboard, "bills")[0], "lines")
-    assert [(line["seats_not_priced"], line["ties"], line["not_checked"]) for line in lines] == [
-        (True, None, "seat prices aren't set up yet")
+    assert rows(dashboard, "checks", "bills", "months") == [
+        {"month": "2026-09", "checked": 1, "match": 0, "off": 0, "not_checked": 1, "not_judged": 0},
     ]
 
 
@@ -392,9 +391,10 @@ def test_a_usage_bill_before_the_usage_export_is_not_checked_rather_than_off(tmp
         "because the Claude usage export isn't set up yet"
     ) in said
     assert "$0.00" not in said and "DOESN'T TIE" not in said and "counted" not in said
-    lines = rows(rows(dashboard, "bills")[0], "lines")
-    assert {line["not_checked"] for line in lines} == {"the Claude usage export isn't set up yet", "seat prices aren't set up yet"}
-    assert all(line["ties"] is None for line in lines)
+    assert {check.not_checked for check in checks} == {"the Claude usage export isn't set up yet", "seat prices aren't set up yet"}
+    assert rows(dashboard, "checks", "bills", "months") == [
+        {"month": "2026-09", "checked": 3, "match": 0, "off": 0, "not_checked": 3, "not_judged": 0},
+    ]
 
 
 def test_a_usage_bill_is_checked_as_before_once_any_export_is_saved(tmp_path: Path) -> None:
@@ -433,16 +433,16 @@ def test_a_true_over_pace_alert_stays_when_a_stage_is_completed_mid_month(tmp_pa
     assert after.plan is not None and (after.plan.total, after.plan.covers, after.plan.saved_on) == (Decimal("300.00"), ("api",), TODAY)
     assert after.alerts == [
         "Over pace: 2026-10 is on pace for $1,427.14 of API, 376% above the $300.00 forecast for it made as of 2026-09-30. "
-        "The forecast doesn't cover extra usage yet, so that isn't counted on either side."
+        "The forecast doesn't cover extra usage, so the $7.05 on pace there isn't counted on either side."
     ]
     assert (
-        "the plan for 2026-10 doesn't cover extra usage: no complete month of it is saved from before 2026-10. "
+        "the forecast for 2026-10 doesn't cover extra usage: no complete month of it is saved from before 2026-10. "
         "Over pace is checked on API, which it does cover"
     ) in after.notes
-    assert any(str(alert).startswith("Over pace") for alert in rows(dashboard, "alerts"))
-    assert part(dashboard, "pace", "plan") == {
-        "total_cents": 30000, "made_as_of": "2026-09-30", "saved_on": "2026-10-22", "covers": ["api"], "compared_cents": 142714,
-    }
+    assert part(dashboard, "headline", "vs_forecast", "standing") == "over"
+    assert part(dashboard, "headline", "vs_forecast", "compared_cents") == 142714
+    assert (part(dashboard, "headline", "forecast", "total_cents"), part(dashboard, "headline", "forecast", "covers")) == (30000, ["api"])
+    assert (part(dashboard, "headline", "forecast", "made_as_of"), part(dashboard, "headline", "forecast", "saved_on")) == ("2026-09-30", "2026-10-22")
 
 
 def test_finishing_stages_mid_month_adds_their_parts_to_the_plan_and_leaves_the_rest_as_saved(tmp_path: Path) -> None:
@@ -465,8 +465,8 @@ def test_finishing_stages_mid_month_adds_their_parts_to_the_plan_and_leaves_the_
         "api": TODAY, "extra usage": date(2026, 10, 24), "seats": date(2026, 10, 24),
     }
     assert not any(alert.startswith("Over pace") for alert in later.alerts)
-    assert "the plan for 2026-10 gained extra usage on 2026-10-24, once it was set up; the rest is as saved on 2026-10-22" in later.notes
-    assert "the plan for 2026-10 gained seats on 2026-10-24, once it was set up; the rest is as saved on 2026-10-22" in later.notes
+    assert "the forecast for 2026-10 gained extra usage on 2026-10-24, once it was set up; the rest is as saved on 2026-10-22" in later.notes
+    assert "the forecast for 2026-10 gained seats on 2026-10-24, once it was set up; the rest is as saved on 2026-10-22" in later.notes
 
 
 def test_a_part_already_in_the_plan_is_frozen_when_last_months_data_is_revised(tmp_path: Path) -> None:
@@ -536,7 +536,7 @@ def test_a_closed_months_plan_isnt_changed_by_checking_its_pace_later(tmp_path: 
 
     assert (folder / "out/2026-10/plan.json").read_text(encoding="utf-8") == saved
     assert later.plan is not None and later.plan.covers == ("api",)
-    assert "the plan for 2026-10 doesn't cover extra usage: it wasn't set up before 2026-10 ended. Over pace is checked on API, which it does cover" in later.notes
+    assert "the forecast for 2026-10 doesn't cover extra usage: it wasn't set up before 2026-10 ended. Over pace is checked on API, which it does cover" in later.notes
 
 
 def test_a_closed_month_with_no_plan_gets_none_by_checking_its_pace_later(tmp_path: Path) -> None:
@@ -549,23 +549,39 @@ def test_a_closed_month_with_no_plan_gets_none_by_checking_its_pace_later(tmp_pa
     assert not (folder / "out/2026-09/plan.json").exists()
 
 
-def test_a_plan_saved_before_plans_were_kept_in_parts_is_never_added_to(tmp_path: Path) -> None:
+@pytest.mark.parametrize("missing", ["parts", "saved_on"])
+@pytest.mark.parametrize("command", ["pace", "dashboard", "report"])
+def test_a_saved_forecast_of_another_shape_is_refused_in_plain_words_by_every_command_that_reads_it(
+    tmp_path: Path, command: str, missing: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     folder = empty_folder(tmp_path)
     save_ramp(folder)
+    save_raw(folder, RAMP_API_KEYS, OCTOBER.first_day, OCTOBER.last_day, ramp_keys_answer(ramp_key("backend", 36000, "sam.cho@example.com")),
+             saved_at=SAVED_AT + timedelta(days=30))
     pace_of(folder, load_settings(folder), OCTOBER, TODAY)
     path = folder / "out/2026-10/plan.json"
     plan = json.loads(path.read_text(encoding="utf-8"))
-    del plan["parts"]
+    del plan[missing]
     path.write_text(json.dumps(plan), encoding="utf-8")
-    old = path.read_text(encoding="utf-8")
-    price_seats(folder)
-    save_export(folder)
 
-    later = pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 24))
+    # `report` still prints the month and says its forecast check isn't available; the others stop.
+    assert main([command, str(folder), "2026-10"]) == (0 if command == "report" else 1)
 
-    assert path.read_text(encoding="utf-8") == old
-    assert later.plan is not None and (later.plan.total, later.plan.saved_on, later.plan.parts) == (Decimal("300.00"), TODAY, None)
-    assert later.plan.covers == ("seats", "extra usage", "api")
+    said = capsys.readouterr()
+    assert "plan.json isn't a saved forecast the tool wrote. Nothing was changed" in (
+        said.out if command == "report" else said.err)
+    assert "Traceback" not in said.out + said.err
+
+
+def test_a_past_months_forecast_of_another_shape_doesnt_stop_this_months_dashboard(tmp_path: Path) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    old = folder / "out/2026-09/plan.json"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text(json.dumps({"month": "2026-09", "made_as_of": "2026-08-31", "saved_on": "2026-09-01", "total_usd": "300.00"}),
+                   encoding="utf-8")
+
+    assert main(["dashboard", str(folder), "2026-10"]) == 0
 
 
 @pytest.mark.parametrize("parts", [
@@ -606,10 +622,10 @@ def test_an_empty_last_month_means_no_plan_yet_rather_than_a_plan_of_nothing(tmp
 
     assert pace.plan is None
     assert pace.alerts == []
-    assert "no plan yet: 2026-09 was saved with no spend in it, so there's nothing to compare 2026-10 with and over pace isn't checked" in pace.notes
+    assert "no forecast saved yet: 2026-09 was saved with no spend in it, so there's nothing to compare 2026-10 with and over pace isn't checked" in pace.notes
     assert not (folder / "out/2026-10/plan.json").exists()
-    assert part(dashboard, "pace", "plan") is None
-    assert not any("0%" in str(alert) for alert in rows(dashboard, "alerts"))
+    assert part(dashboard, "headline", "forecast") is None
+    assert part(dashboard, "headline", "vs_forecast") is None
 
 
 def test_an_empty_last_month_means_no_forecast_yet_rather_than_a_forecast_of_nothing(
@@ -756,3 +772,82 @@ def test_an_over_pace_alert_stays_when_an_unattended_run_saves_a_dropped_export(
     assert [alert.startswith("Over pace: 2026-10 is on pace for $1,427.14 of API, 376% above") for alert in after.alerts] == [True]
     assert [alert.startswith("Over pace") for alert in month_end.alerts] == [True]
     assert after.plan is not None and after.plan == month_end.plan == before.plan
+
+
+def test_the_schedule_command_with_no_place_says_what_is_recorded_and_changes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    assert main(["schedule", str(folder)]) == 0
+    record_schedule(folder, "cloud", TODAY)
+    before = (folder / ROSTER_FILE_NAME).read_text(encoding="utf-8")
+
+    assert main(["schedule", str(folder)]) == 0
+
+    said = capsys.readouterr().out.splitlines()
+    assert said == ["Daily refresh: none recorded.", "Daily refresh: recorded as running in the cloud (cloud)."]
+    assert (folder / ROSTER_FILE_NAME).read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("amount", ["NaN", "Infinity", "-Infinity"])
+def test_a_plan_file_with_an_amount_that_isnt_a_number_is_refused_in_plain_words(
+    tmp_path: Path, amount: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    path = folder / "out/2026-10/plan.json"
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    plan["parts"]["api"]["by_team"]["Engineering"] = amount
+    path.write_text(json.dumps(plan), encoding="utf-8")
+
+    assert main(["pace", str(folder), "2026-10"]) == 1
+
+    assert "isn't a saved forecast the tool wrote" in capsys.readouterr().err
+
+
+def test_a_report_for_a_month_with_nothing_saved_says_so_instead_of_zero_dollars(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+
+    assert main(["report", str(folder), "2026-10"]) == 0
+
+    said = capsys.readouterr().out
+    assert "Nothing is saved for 2026-10 yet, so there's no spend to show." in said
+    assert "$0" not in said
+
+
+def test_a_month_with_seats_but_no_api_spend_saved_shows_a_dash_for_api_never_zero_dollars(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    save_export(folder)
+    price_seats(folder)
+    fill_roster(folder)
+
+    assert main(["report", str(folder), "2026-12"]) == 0
+
+    said = capsys.readouterr().out
+    assert "(— extra usage and api: nothing saved for this month yet)" in said
+    team_table = said.split("\n\n")[1]
+    assert "—" in team_table and "$0.00" not in team_table
+    assert "no Ramp API spend is saved for 2026-12, so API is left out" in said
+
+
+def test_a_plan_that_isnt_one_the_tool_wrote_says_a_person_removes_it_not_a_run_nobody_watches(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    pace_of(folder, load_settings(folder), OCTOBER, TODAY)
+    path = folder / "out/2026-10/plan.json"
+    plan = json.loads(path.read_text(encoding="utf-8"))
+    plan["parts"]["api"]["by_team"]["Engineering"] = "NaN"
+    path.write_text(json.dumps(plan), encoding="utf-8")
+
+    assert main(["pace", str(folder), "2026-10"]) == 1
+
+    said = capsys.readouterr().err
+    assert "Nothing was changed" in said and "a run nobody is watching leaves it and reports this" in said

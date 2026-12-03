@@ -30,6 +30,8 @@ packages = ["src/aicfo_spend"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Say why each skipped test was skipped, so a missing tool never passes for a green run.
+addopts = "-rs"
 
 [tool.mypy]
 python_version = "3.10"

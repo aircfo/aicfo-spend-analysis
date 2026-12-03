@@ -136,8 +136,14 @@ def summarize(spend: MonthSpend, company_name: str = "") -> str:
     vendors = sorted(by_vendor, key=lambda vendor: -total(by_vendor[vendor]))
 
     title = f"AI spend for {spend.month.label}" + (f" ({company_name})" if company_name else "")
-    lines = [title, "", *breakdown("Team", team_order(by_team), by_team, with_total=True, not_set_up=spend.not_set_up)]
-    lines += ["", *breakdown("Vendor", vendors, by_vendor, with_total=False, not_set_up=spend.not_set_up)]
+    if not spend.rows:
+        # A table of $0.00 would read as a month with no spend, when nothing is saved to count.
+        lines = [title, "", f"Nothing is saved for {spend.month.label} yet, so there's no spend to show."]
+        return "\n".join(lines + (["", "Notes:", *(f"  - {note}" for note in spend.notes)] if spend.notes else []))
+    # A usage type with no download for this month has nothing to count, which isn't the same as $0.
+    not_saved = [product for product in (PRODUCT_EXTRA_USAGE, PRODUCT_API) if product not in spend.coverage and product not in spend.not_set_up]
+    lines = [title, "", *breakdown("Team", team_order(by_team), by_team, with_total=True, not_set_up=spend.not_set_up, not_saved=not_saved)]
+    lines += ["", *breakdown("Vendor", vendors, by_vendor, with_total=False, not_set_up=spend.not_set_up, not_saved=not_saved)]
     if by_reason:
         lines += ["", "Unassigned, by reason:"]
         for reason, amount in sorted(by_reason.items()):
@@ -178,7 +184,7 @@ def _extra_usage_rows(
     if export is None:
         # With no export saved at all, extra usage isn't set up yet, and build_month says that instead.
         if saved_files(workspace, CLAUDE_SPEND_EXPORT):
-            notes.append(f"no claude.ai spend export is saved for {month.label}, so extra usage shows $0")
+            notes.append(f"no claude.ai spend export is saved for {month.label}, so extra usage is left out")
         return [], None
     if export.end != month.last_day:
         notes.append(f"the claude.ai spend export covers {export.start} to {export.end}, not the whole month")
@@ -213,7 +219,7 @@ def _api_rows(
     files = saved_files(workspace, RAMP_API_KEYS, month)
     saved = fullest_in_month(files, month)
     if saved is None:
-        notes.append(f"no Ramp API spend is saved for {month.label}, so API shows $0")
+        notes.append(f"no Ramp API spend is saved for {month.label}, so API is left out")
         return [], None
     if saved.end != month.last_day:
         notes.append(f"Ramp API spend covers {saved.start} to {saved.end}, not the whole month")
@@ -403,12 +409,17 @@ def _change(old: Decimal, new: Decimal) -> str:
 
 
 def breakdown(
-    heading: str, names: list[str], amounts: Amounts, with_total: bool, not_set_up: Collection[str] = ()
+    heading: str,
+    names: list[str],
+    amounts: Amounts,
+    with_total: bool,
+    not_set_up: Collection[str] = (),
+    not_saved: Collection[str] = (),
 ) -> list[str]:
-    """A table of names by spend type. A type that isn't set up yet shows a dash, since a $0
-    there would read as a finding."""
+    """A table of names by spend type. A type that isn't set up yet, or has nothing saved for
+    the month, shows a dash, since a $0 there would read as a finding."""
     def cell(product: str, amount: Decimal) -> str:
-        return NOT_SET_UP_CELL if product in not_set_up and not amount else dollars(amount)
+        return NOT_SET_UP_CELL if (product in not_set_up or product in not_saved) and not amount else dollars(amount)
 
     table = [[heading, *(PRODUCT_HEADINGS[product] for product in PRODUCTS), "Total"]]
     for name in names:
@@ -417,11 +428,12 @@ def breakdown(
         column_totals = [sum((amounts[name][product] for name in names), ZERO) for product in PRODUCTS]
         table.append(["Total", *(cell(product, amount) for product, amount in zip(PRODUCTS, column_totals)),
                       dollars(sum(column_totals, ZERO))])
-    if any(product in not_set_up for product in PRODUCTS):
-        waiting = " and ".join(PRODUCT_HEADINGS[product].lower() for product in PRODUCTS if product in not_set_up)
-        table_lines = aligned(table)
-        return [*table_lines, f"({NOT_SET_UP_CELL} {waiting}: not set up yet)"]
-    return aligned(table)
+    lines = aligned(table)
+    for products, why in ((not_set_up, "not set up yet"), (not_saved, "nothing saved for this month yet")):
+        if any(product in products for product in PRODUCTS):
+            waiting = " and ".join(PRODUCT_HEADINGS[product].lower() for product in PRODUCTS if product in products)
+            lines.append(f"({NOT_SET_UP_CELL} {waiting}: {why})")
+    return lines
 
 
 def dollars(amount: Decimal) -> str:
