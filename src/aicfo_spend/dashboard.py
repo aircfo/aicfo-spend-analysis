@@ -493,7 +493,7 @@ def _usage_cells(totals: Totals) -> Json:
 
 def _seat_types(settings: Settings, people_file: list[PeopleFileRow], usage: MonthUsage) -> Json:
     """Each vendor's seat types with their price, how many were bought, held, and used this month:
-    the Seats tab offers the types and shows how much of each is used, and the Forecast tab's
+    the seat roster in Settings offers the types, the Savings tab shows how much of each is used, and the Forecast tab's
     scenario fills empty seats before buying more. Only Claude seats have usage to count."""
     held = Counter((row.vendor, row.seat_type) for row in people_file if row.vendor)
     using = {row.person for row in usage.rows if row.requests} if usage.covers else set()

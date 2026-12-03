@@ -142,7 +142,8 @@ def test_the_person_view_shows_every_team_person_and_key(workspace: Path) -> Non
     assert as_list(spend["api_keys"]) == [
         {"api_key": "backend", "vendor": "anthropic", "owner": "sam.cho@example.com", "team": "Engineering",
          "total_cents": 30000, "owner_status": "owned", "cost_category": "Uncategorized", "last_month_cents": None,
-         "last_month_same_days_cents": None, "last_month_same_days_through": None, "change_cents": None, "new": False}
+         "last_month_same_days_cents": None, "last_month_same_days_through": None, "change_cents": None, "new": False,
+             "risen": False}
     ]
 
 

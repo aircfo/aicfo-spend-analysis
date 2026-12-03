@@ -83,6 +83,7 @@ KIND_NOT_ON_A_TEAM = "not on a team"
 TYPE_LABELS = {PRODUCT_SEATS: "Seats", PRODUCT_EXTRA_USAGE: "Extra usage", PRODUCT_API: "API", TOOLS: COMPANY_WIDE_TOOLS}
 # "Seats are over", "API is over".
 PLURAL_TYPES = frozenset({PRODUCT_SEATS, TOOLS})
+PLURAL_LABELS = frozenset({"Seats", COMPANY_WIDE_TOOLS})
 # The setup stage each spend type's numbers come from.
 TYPE_NEEDS = {PRODUCT_SEATS: SEAT_PRICES, PRODUCT_EXTRA_USAGE: USAGE_EXPORT, PRODUCT_API: RAMP}
 
@@ -624,6 +625,8 @@ def api_keys(context: Context) -> list[Json]:
             # Against the same days of last month. None when no download of last month ends on that day.
             "change_cents": None if same_days is None else spent - (before or 0),
             "new": same_days is not None and before is None,
+            # A rise worth pointing at: $100 or more above the same days of last month, on a key that was there then.
+            "risen": same_days is not None and before is not None and spent - before >= ACTION_FLOOR_CENTS,
         })
     return sorted(keys, key=lambda key: (-_amount(key, "change_cents"), -_amount(key, "total_cents"), str(key["api_key"])))
 
@@ -804,7 +807,25 @@ def _keys_needing_owners(context: Context, keys: list[Json]) -> list[Json]:
             # take, which includes a key that is itself called "this API key".
             "names_the_key": context.show_people and name != placeholder and name.casefold() != placeholder,
         })
-    return actions
+    if len(actions) < 2:
+        return actions
+    # Several keys with the same thing to do are one action, not a list of near-copies.
+    total = sum(_amount(action, "amount_cents") for action in actions)
+    named = [short_name(str(action["api_key"]), "") for action in actions if action["names_the_key"]]
+    which = f"{_listed(named[:MOST_PER_RULE])}{' and others' if len(named) > MOST_PER_RULE else ''}" if len(named) == len(actions) or len(named) > MOST_PER_RULE else ""
+    spent = cents_as_dollars(total)
+    who = which or "Together they"
+    return [{
+        "title": f"Give {counted(len(actions), 'API key', 'API keys')} an owner and a monthly limit",
+        "detail": (f"{who} spent {spent} {context.spent_when} and have no owner in Ramp." if context.closed
+                   else f"{who} have spent {spent} {context.spent_when} and have no owner in Ramp."),
+        "amount_cents": total, "amount_label": context.spent_when,
+        "who": "Ramp admin", "team": None, "api_key": None,
+        # The biggest few by name; `keys` counts them all.
+        "api_keys": [action["api_key"] for action in actions[:MOST_LISTED]] if context.show_people else None,
+        "keys": len(actions),
+        "names_the_key": bool(which),
+    }]
 
 
 def extra_usage_by(rows: list[UsageRow], name_of: Callable[[UsageRow], str]) -> list[tuple[str, int, int]]:
@@ -1035,6 +1056,20 @@ SAVING_DETAILS = {
 DONE_TITLES = {UPGRADE: "Upgrade", DOWNGRADE: "Downgrade", RECLAIM: "Reclaim", BUNDLES: "Prepaid credits"}
 
 
+def _saving_detail(action: str, months: list[Json]) -> str:
+    """Why, with the months and numbers it rests on, so the reader can check it."""
+    labels = [month_name(Month.parse(str(row["month"])))[:3] for row in months]
+    if not labels or action not in (DOWNGRADE, RECLAIM, CHECK_IN):
+        return SAVING_DETAILS[action]
+    span = labels[0] if len(labels) == 1 else f"{labels[0]}–{labels[-1]}"
+    if action == DOWNGRADE:
+        return f"No extra usage in {span}, and use that a Standard seat covers."
+    if action == RECLAIM:
+        return f"No requests in {' or '.join(labels[-2:])}. It saves money once fewer seats are paid for; on yearly billing, at renewal."
+    requests = _listed([f"{_amount(row, 'requests'):,}" for row in months])
+    return f"{requests} requests in {span}. Reclaim the seat if it isn't needed."
+
+
 def _who(context: Context, person: str) -> str:
     """The person's name as a sentence may show it, else plain words. An address never passes as a name."""
     return short_name(context.people_names.get(person, ""), "this person")
@@ -1056,7 +1091,7 @@ def savings_extras(
         entry: Json = {
             "kind": item.action,
             "title": SAVING_TITLES[item.action].format(who=_who(context, item.person)),
-            "detail": SAVING_DETAILS[item.action],
+            "detail": _saving_detail(item.action, history(item.person)),
             "who": "Manager" if item.action == CHECK_IN else SEAT_ADMINS.get(item.vendor, OTHER_SEAT_ADMIN),
             "person": item.person, "name": context.people_names.get(item.person, ""),
             "from_seat": item.from_seat, "to_seat": item.to_seat,
@@ -1253,6 +1288,7 @@ def _forecast_ahead(context: Context, headline: Json, teams: list[Json]) -> Json
         to_date[period] = {"from": spent.first.label, "through": headline["through"], "months": spent.months,
                            "total_cents": cents(spent.total)}
     scored = forecast_accuracy(context.workspace, settings, month, context.build_month)
+    waiting_on = [TYPE_LABELS[product] for product in PRODUCTS if product in context.not_set_up]
     return {
         "made_as_of": forecast.as_of.isoformat(),
         # The same as `forecast.ready`: false until a whole month with spend in it is saved.
@@ -1263,12 +1299,17 @@ def _forecast_ahead(context: Context, headline: Json, teams: list[Json]) -> Json
         "vs_this_month": None if next_total is None else {
             "cents": next_total - on_pace, "percent": percent_of(next_total - on_pace, on_pace),
         },
+        "lead_text": None if next_total is None else _ahead_lead(context, headline, next_total),
+        # A forecast made before every stage is done holds only part of what the company will spend.
+        "not_set_up_text": _ahead_leaves_out(waiting_on) if months else None,
         "to_date": to_date,
         "by_team": _next_month_by_team(context, teams) if months else [],
         # Empty until a month with a forecast saved at its start has ended.
         "accuracy": [
             {"month": score.month.label, "forecast_cents": cents(score.forecast), "actual_cents": cents(score.actual),
              "difference_cents": cents(score.actual) - cents(score.forecast),
+             # "on" within a dollar, as everywhere a figure is set against its forecast.
+             "standing": standing(cents(score.actual) - cents(score.forecast)),
              "percent": percent_of(cents(score.actual) - cents(score.forecast), cents(score.forecast)),
              "made_as_of": score.made_as_of_label, "with_company_wide_tools": score.with_tools,
              # The spend types both numbers hold, and whether that leaves out any the month had spend in.
@@ -1277,6 +1318,43 @@ def _forecast_ahead(context: Context, headline: Json, teams: list[Json]) -> Json
         ],
         "method": _method(context) if months else [],
     }
+
+
+def _ahead_leaves_out(labels: list[str]) -> str | None:
+    """Which spend types the months ahead can't hold yet, because their setup stage isn't done."""
+    if not labels:
+        return None
+    names = [label if label == "API" or not index else label.lower() for index, label in enumerate(labels)]
+    one = len(labels) == 1 and labels[0] not in PLURAL_LABELS
+    return f"{_listed(names)} {'isn' if one else 'aren'}'t set up yet, so the months ahead leave {'it' if one else 'them'} out."
+
+
+def _ahead_lead(context: Context, headline: Json, next_total: int) -> str:
+    """Next month's forecast in one sentence: against this month's pace, and against what was
+    forecast for this month, so a month already running over doesn't read as calm."""
+    following = month_name(context.month.next_month())
+    this = month_name(context.month)
+    on_pace = _amount(headline, "on_pace_for_cents")
+    move = next_total - on_pace
+    share = percent_of(move, on_pace)
+    paced = "what it ended at" if context.closed and context.whole else "pace"
+    if abs(move) < ON_FORECAST_WITHIN_CENTS or share == 0:
+        against_pace = f"level with {this}'s {paced}"
+    else:
+        against_pace = (f"{cents_as_dollars(abs(move))}{'' if share is None else f' ({abs(share)}%)'} "
+                        f"{'above' if move > 0 else 'below'} {this}'s {paced}")
+    text = f"{following} is forecast at {cents_as_dollars(next_total)}, {against_pace}"
+    saved = headline.get("forecast")
+    gap = headline.get("vs_forecast")
+    # Only a forecast that held all of this month's spend is a fair second yardstick.
+    if isinstance(saved, dict) and isinstance(gap, dict) and not saved.get("partial") and gap.get("standing") in ("over", "under"):
+        was = _amount(saved, "total_cents")
+        beyond = next_total - was
+        beyond_share = percent_of(beyond, was)
+        if abs(beyond) >= ON_FORECAST_WITHIN_CENTS:
+            text += (f", and {cents_as_dollars(abs(beyond))}{'' if beyond_share is None else f' ({abs(beyond_share)}%)'} "
+                     f"{'above' if beyond > 0 else 'below'} what was forecast for {this}")
+    return text + "."
 
 
 def _next_month_by_team(context: Context, teams: list[Json]) -> list[Json]:

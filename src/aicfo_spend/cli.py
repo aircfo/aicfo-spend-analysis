@@ -259,7 +259,7 @@ def _run_report(args: argparse.Namespace) -> int:
     if args.compare:
         raise InputError(
             "report has no --compare. Comparing the roster with a claude.ai spend export is the skill's "
-            "roster_to_people.py: python3 <skill>/scripts/roster_to_people.py <folder> <Seats tab rows> --compare <export>"
+            "roster_to_people.py: python3 <skill>/scripts/roster_to_people.py <folder> <seat roster rows> --compare <export>"
         )
     workspace = Path(args.folder).expanduser()
     settings = load_settings(workspace)

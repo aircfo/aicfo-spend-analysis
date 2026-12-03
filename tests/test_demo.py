@@ -244,7 +244,8 @@ def test_every_action_rule_finds_something_to_do(dashboard: dict[str, object]) -
     actions = rows(dashboard, "actions", "items")
 
     assert {action["rule"] for action in actions} == {"api-key-needs-owner", "extra-usage-mostly-one-model", "team-over-forecast"}
-    assert actions[0]["title"] == "Give prod-support-bot an owner and a monthly limit"
+    assert actions[0]["title"] == "Give 3 API keys an owner and a monthly limit"
+    assert str(actions[0]["detail"]).startswith("prod-support-bot, ")
     # One key with no owner is under the floor, so it's listed as a key and isn't an action.
     assert number(dashboard, "spend", "api_keys_summary", "with_no_owner") > number(dashboard, "spend", "api_keys_summary", "needing_an_owner")
     assert all(action["who"] in ("Team lead", "Ramp admin", "claude.ai admin") for action in actions)

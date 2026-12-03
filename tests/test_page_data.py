@@ -20,7 +20,7 @@ from aicfo_spend.forecast import describe_score, forecast_after
 from aicfo_spend.names import OTHER_MODELS, bounded, cheaper_model_exists, model_label, short_name, whole_dollars
 from aicfo_spend.other_vendors import other_ai_spend, tools_forecast, yearly_charges
 from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
-from aicfo_spend.page_data import _team_words, shared_evenly, standing
+from aicfo_spend.page_data import SAVING_DETAILS, _saving_detail, _team_words, shared_evenly, standing
 from aicfo_spend.report import build_month
 from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PEOPLE, RAMP_VENDOR_SPEND, save_raw
 from aicfo_spend.settings import SETTINGS_FILE_NAME, SettingsError, load_settings, parse_settings
@@ -550,12 +550,33 @@ def test_a_key_with_no_owner_that_spent_100_dollars_or_more_becomes_an_action(tm
     }
 
 
-def test_each_rule_lists_its_biggest_three_and_counts_the_rest(tmp_path: Path) -> None:
+def test_several_keys_with_no_owner_are_one_action_for_all_of_them(tmp_path: Path) -> None:
     dashboard = built(tmp_path, keys_with_no_owner(20000, 50000, 30000, 40000, 60000))
     owners = [action for action in rows(dashboard, "actions", "items") if action["rule"] == "api-key-needs-owner"]
 
-    assert [action["api_key"] for action in owners] == ["bot-5", "bot-2", "bot-4"]
-    assert part(dashboard, "actions", "more", "api-key-needs-owner") == 2
+    assert len(owners) == 1
+    action = owners[0]
+    assert action["title"] == "Give 5 API keys an owner and a monthly limit"
+    assert (action["keys"], action["amount_cents"], action["who"]) == (5, 200000, "Ramp admin")
+    assert action["api_keys"] == ["bot-5", "bot-2", "bot-4", "bot-3", "bot-1"]
+    assert str(action["detail"]).startswith("bot-5, bot-2 and bot-4 and others have spent $2,000 ")
+    assert part(dashboard, "actions", "more", "api-key-needs-owner") == 0
+
+
+def test_one_key_with_no_owner_is_named_in_its_own_action(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, keys_with_no_owner(50000))
+    action = rows(dashboard, "actions", "items")[0]
+
+    assert (action["title"], action["api_key"]) == ("Give bot-1 an owner and a monthly limit", "bot-1")
+
+
+def test_keys_with_no_owner_are_counted_and_not_named_in_the_team_view(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, keys_with_no_owner(50000, 30000), view="team")
+    action = rows(dashboard, "actions", "items")[0]
+
+    assert (action["title"], action["api_keys"], action["names_the_key"]) == ("Give 2 API keys an owner and a monthly limit", None, False)
+    assert str(action["detail"]).startswith("Together they have spent $800 ")
+    assert "bot-1" not in json.dumps({name: dashboard[name] for name in NEW_SECTIONS})
 
 
 def test_the_team_view_names_no_key_in_an_action(tmp_path: Path) -> None:
@@ -839,7 +860,7 @@ def test_forecast_accuracy_scores_a_forecast_that_was_really_saved(tmp_path: Pat
     accuracy = rows(built(tmp_path, a_scored_september), "forecast_ahead", "accuracy")
 
     assert accuracy == [{
-        "month": "2026-09", "forecast_cents": 20000, "actual_cents": 30000, "difference_cents": 10000, "percent": 50,
+        "month": "2026-09", "forecast_cents": 20000, "actual_cents": 30000, "difference_cents": 10000, "standing": "over", "percent": 50,
         "made_as_of": "2026-08-31", "with_company_wide_tools": False, "covers": ["api"], "partial": False,
     }]
 
@@ -1270,7 +1291,7 @@ def test_a_part_added_to_a_forecast_late_in_its_month_is_left_out_of_its_score(t
 
     # The seats part came from that day's roster, so it couldn't miss: only API is scored.
     assert accuracy == [{
-        "month": "2026-10", "forecast_cents": 30000, "actual_cents": 36000, "difference_cents": 6000, "percent": 20,
+        "month": "2026-10", "forecast_cents": 30000, "actual_cents": 36000, "difference_cents": 6000, "standing": "over", "percent": 20,
         "made_as_of": "2026-09-30", "with_company_wide_tools": False, "covers": ["api"], "partial": True,
     }]
 
@@ -1401,7 +1422,9 @@ def test_a_key_called_by_the_words_that_stand_in_for_a_name_is_marked_as_not_nam
     actions = [action for action in rows(built(tmp_path, save_ramp, two_unowned_keys), "actions", "items")
                if action["rule"] == "api-key-needs-owner"]
 
-    assert [(action["api_key"], action["names_the_key"]) for action in actions] == [("prod-bot", True), ("this API key", False)]
+    # Two keys are one action, and a name that can't be told from the placeholder keeps the names out of its sentence.
+    assert [(action["api_keys"], action["names_the_key"]) for action in actions] == [(["prod-bot", "this API key"], False)]
+    assert str(actions[0]["detail"]).startswith("Together they have spent ")
 
 
 def test_a_short_name_is_never_a_command_option_or_a_web_address() -> None:
@@ -1612,3 +1635,44 @@ def test_yearly_savings_are_twelve_times_the_month_in_whole_dollars_and_say_they
     # $59.50 a month shows as $60, so the year shows 12 x $60 = $720, never $714.
     assert (number(savings, "monthly_cents"), number(savings, "yearly_cents")) == (5950, 72000)
     assert (part(savings, "yearly_label"), part(savings, "yearly_text")) == ("at a yearly rate", "$720 at a yearly rate")
+
+
+def test_a_key_that_rose_a_hundred_dollars_on_the_same_days_is_marked_as_risen(tmp_path: Path) -> None:
+    def a_rise(folder: Path) -> None:
+        save_ramp(folder)
+        save_keys(folder, SEPTEMBER, date(2026, 9, 21), ramp_key("backend", 20000, "sam.cho@example.com"), ramp_key("steady", 5000, "sam.cho@example.com"))
+        save_october_again(folder, ramp_key("backend", 30000, "sam.cho@example.com"), ramp_key("steady", 14999, "sam.cho@example.com"),
+                           ramp_key("fresh", 90000, "sam.cho@example.com"))
+
+    keys = {str(key["api_key"]): key for key in rows(built(tmp_path, a_rise), "spend", "api_keys")}
+
+    assert (keys["backend"]["change_cents"], keys["backend"]["risen"]) == (10000, True)
+    assert (keys["steady"]["change_cents"], keys["steady"]["risen"]) == (9999, False)
+    # A key that wasn't there last month is new, which the page says in its own words.
+    assert (keys["fresh"]["new"], keys["fresh"]["risen"]) == (True, False)
+
+
+def test_the_months_ahead_open_with_one_sentence_against_this_months_pace_and_its_forecast(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, *LADDER["bills"])
+    lead = str(part(dashboard, "forecast_ahead", "lead_text"))
+
+    assert lead.startswith("November is forecast at $")
+    assert "October's pace" in lead and lead.endswith(".")
+    assert part(dashboard, "forecast_ahead", "not_set_up_text") is None
+
+
+def test_a_forecast_from_ramp_alone_says_which_spend_it_leaves_out(tmp_path: Path) -> None:
+    dashboard = built(tmp_path, *LADDER["ramp only"])
+
+    assert part(dashboard, "forecast_ahead", "not_set_up_text") == "Seats and extra usage aren't set up yet, so the months ahead leave them out."
+
+
+def test_a_saving_says_the_months_and_requests_it_rests_on() -> None:
+    months: list[dict[str, object]] = [{"month": "2026-09", "requests": 27, "extra_cents": 0}, {"month": "2026-10", "requests": 31, "extra_cents": 0},
+                                       {"month": "2026-11", "requests": 1039, "extra_cents": 0}]
+
+    assert _saving_detail("check in", months) == "27, 31 and 1,039 requests in Sep–Nov. Reclaim the seat if it isn't needed."
+    assert _saving_detail("downgrade", months) == "No extra usage in Sep–Nov, and use that a Standard seat covers."
+    assert _saving_detail("reclaim", months).startswith("No requests in Oct or Nov. ")
+    assert _saving_detail("upgrade", months) == SAVING_DETAILS["upgrade"]
+    assert _saving_detail("check in", []) == SAVING_DETAILS["check in"]
