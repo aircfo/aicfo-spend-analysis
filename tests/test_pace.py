@@ -252,8 +252,8 @@ def test_a_closed_month_says_how_the_forecast_did_against_doing_nothing(tmp_path
 
     assert check is not None
     lines = check.splitlines()
-    assert lines[1].startswith("  forecast $225.00 (replayed with today's downloads, as no forecast was saved); actual $375.00, off by 40%")
-    assert lines[2] == "  doing nothing, calling it 2026-08's $225.00, would have been off by 40%"
+    assert lines[1].startswith("  forecast $225.00 (replayed with today's downloads, as no forecast was saved); actual $375.00, $150.00 (67%) over it")
+    assert lines[2] == "  doing nothing, calling it 2026-08's $225.00: actual was $150.00 (67%) over it"
     assert "same as doing nothing" in lines[3]
 
 
@@ -273,7 +273,7 @@ def test_the_check_uses_the_plan_saved_at_the_months_start(tmp_path: Path) -> No
     check = describe_forecast_check(folder, settings, build_month(folder, SEPTEMBER, settings))
 
     assert check is not None
-    assert "forecast $350.00 (the forecast saved on 2026-09-01); actual $375.00, off by 7%" in check
+    assert "forecast $350.00 (the forecast saved on 2026-09-01); actual $375.00, $25.00 (7%) over it" in check
     assert "The forecast did better than doing nothing." in check
 
 

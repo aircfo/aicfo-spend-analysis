@@ -206,7 +206,8 @@ def describe_score(forecast: Forecast, actual: MonthSpend, tools: OtherAiSpend |
     zeros = {product: ZERO for product in PRODUCTS}
     teams = team_order({team: actual_by_team.get(team, zeros) for team in {*forecast.by_team, *actual_by_team}})
 
-    table = [["Team", "Forecast", "Actual", "Off by", "Off by %"]]
+    # Over or under is the actual against the forecast, as a share of the forecast: the way the page and `report` say it.
+    table = [["Team", "Forecast", "Actual", "Over (+) or under (-)", "% of forecast"]]
     for team in teams:
         table.append(_score_row(team, total(forecast.by_team.get(team, zeros)), total(actual_by_team.get(team, zeros))))
     forecast_total = sum((total(amounts) for amounts in forecast.by_team.values()), ZERO)
@@ -224,11 +225,12 @@ def describe_score(forecast: Forecast, actual: MonthSpend, tools: OtherAiSpend |
         without = ", without company-wide tools,"
     table.append(_score_row("Total", forecast_total, actual_total))
 
-    error = forecast_total - actual_total
+    gap = actual_total - forecast_total
     headline = (f"The forecast for {forecast.month.label}{without} was {dollars(forecast_total)}; "
                 f"actual spend{without} was {dollars(actual_total)}.")
-    if actual_total:
-        headline += f" It was off by {_signed(error)} ({_percent(error, actual_total)})."
+    if forecast_total > 0:
+        headline += (f" Spend came in {dollars(abs(gap))} ({_percent(abs(gap), forecast_total).lstrip('+')}) "
+                     f"{'over' if gap >= 0 else 'under'} the forecast.")
     lines = [headline, "", *aligned(table)]
 
     notes = [
@@ -273,8 +275,8 @@ def _has_whole_month(spend: MonthSpend, product: str) -> bool:
 
 
 def _score_row(team: str, forecast: Decimal, actual: Decimal) -> list[str]:
-    error = forecast - actual
-    return [team, dollars(forecast), dollars(actual), _signed(error), _percent(error, actual) if actual else "n/a"]
+    gap = actual - forecast
+    return [team, dollars(forecast), dollars(actual), _signed(gap), _percent(gap, forecast) if forecast > 0 else "n/a"]
 
 
 def _signed(amount: Decimal) -> str:

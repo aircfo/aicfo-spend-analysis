@@ -633,6 +633,10 @@ class ForecastScore:
     partial: bool
     # Saved with its month already under way, so it isn't a forecast to be scored as one.
     late: bool
+    # The tools in both numbers: the ones the forecast has an amount for under the billing it was made with.
+    tools_compared: tuple[str, ...] = ()
+    # Whether every tool that counted in the month is among them.
+    all_tools: bool = True
 
 
 def score_saved_forecast(workspace: Path, settings: Settings, plan: Plan, actual: MonthSpend) -> ForecastScore:
@@ -654,7 +658,10 @@ def score_saved_forecast(workspace: Path, settings: Settings, plan: Plan, actual
     partial = any(row.amount_usd for row in actual.rows if row.product not in covers)
     tools = tools_pace(workspace, month, settings, plan.other_tools, closed=True, forecast_yearly=plan.other_tools_yearly)
     tools_in_time = late or plan.other_tools_added_on is None or plan.other_tools_added_on <= by_day
-    with_tools = bool(plan.other_tools) and tools_in_time and tools is not None and tools.through == month.last_day
+    # A tool whose billing was changed after the forecast was saved has no amount to compare, so it's in neither number.
+    compared = tuple(tool.vendor for tool in tools.vendors if tool.forecast is not None) if tools is not None else ()
+    with_tools = (bool(plan.other_tools) and tools_in_time and tools is not None and tools.through == month.last_day
+                  and bool(compared))
     tools_actual = ZERO
     if tools is not None and with_tools:
         forecast += tools.forecast or ZERO
@@ -662,7 +669,10 @@ def score_saved_forecast(workspace: Path, settings: Settings, plan: Plan, actual
         partial = partial or any(tool.so_far for tool in tools.vendors if tool.forecast is None)
     elif tools is not None:
         partial = partial or bool(tools.so_far)
-    return ForecastScore(forecast, spent + tools_actual, covers, with_tools, tools_actual, partial, late)
+    return ForecastScore(
+        forecast, spent + tools_actual, covers, with_tools, tools_actual, partial, late,
+        compared if with_tools else (), tools is None or len(compared) == len(tools.vendors),
+    )
 
 
 def saved_forecast(workspace: Path, month: Month) -> Plan | None:
@@ -766,7 +776,8 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
         covered = score.covers
         forecast_total, tools_actual = score.forecast, score.tools_actual
         source = f"the forecast saved on {plan.saved_on}"
-        held = [*(_product_name(product) for product in covered), *(["company-wide tools"] if score.with_tools else [])]
+        tools_name = "company-wide tools" if score.all_tools else "some company-wide tools"
+        held = [*(_product_name(product) for product in covered), *([tools_name] if score.with_tools else [])]
         if set(covered) != set(PRODUCTS) or score.with_tools:
             # Scored on what the forecast held at the month's start, like against like.
             source += f", for {_joined(held)}" if score.with_tools and set(covered) == set(PRODUCTS) else f", which covers {_joined(held)} only"
@@ -774,7 +785,8 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
             source += f"; it was saved with {actual.month.label} already under way, so this isn't a true test of it"
         if score.with_tools:
             before = other_ai_spend(workspace, previous.month, settings)
-            tools_naive = sum((amount for name, amount in before.vendors if name in (plan.other_tools or {})), ZERO) if before else ZERO
+            # Last month's payments to the same tools, so doing nothing is measured on what the forecast is.
+            tools_naive = sum((amount for name, amount in before.vendors if name in score.tools_compared), ZERO) if before else ZERO
     else:
         replay = forecast_after(workspace, settings, previous.month.last_day)
         forecast_total = sum((sum(amounts.values(), ZERO) for amounts in replay.by_team.values()), ZERO)
@@ -785,8 +797,7 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
     naive_total = sum((row.amount_usd for row in previous.rows if row.product in covered), ZERO) + tools_naive
     if not actual_total:
         return None
-    forecast_miss = abs(forecast_total - actual_total) / actual_total
-    naive_miss = abs(naive_total - actual_total) / actual_total
+    forecast_miss, naive_miss = abs(actual_total - forecast_total), abs(actual_total - naive_total)
     if abs(forecast_total - naive_total) < 1:
         verdict = "The forecast was the same as doing nothing, as it is while only one month of history is saved."
     elif forecast_miss < naive_miss:
@@ -795,7 +806,18 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
         verdict = "Doing nothing did better, so the forecast method needs a look."
     return "\n".join([
         f"How the forecast did for {actual.month.label}:",
-        f"  forecast {dollars(forecast_total)} ({source}); actual {dollars(actual_total)}, off by {forecast_miss:.0%}",
-        f"  doing nothing, calling it {previous.month.label}'s {dollars(naive_total)}, would have been off by {naive_miss:.0%}",
+        f"  forecast {dollars(forecast_total)} ({source}); actual {dollars(actual_total)}, {off_forecast(actual_total, forecast_total)}",
+        f"  doing nothing, calling it {previous.month.label}'s {dollars(naive_total)}: actual was {off_forecast(actual_total, naive_total)}",
         f"  {verdict}",
     ])
+
+
+def off_forecast(actual: Decimal, forecast: Decimal) -> str:
+    """How far what was spent came from a forecast, as a share of the forecast: the one way every printout and the page say it."""
+    gap = actual - forecast
+    if not forecast or forecast < 0:
+        return f"{dollars(abs(gap))} {'over' if gap >= 0 else 'under'} it"
+    percent = whole_percent(abs(gap), forecast)
+    if not gap.quantize(CENT, ROUND_HALF_UP):
+        return "on it"
+    return f"{dollars(abs(gap))} ({percent}%) {'over' if gap > 0 else 'under'} it"

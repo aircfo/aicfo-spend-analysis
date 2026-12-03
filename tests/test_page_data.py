@@ -1328,7 +1328,7 @@ def test_report_scores_a_closed_month_on_the_same_numbers_as_the_page(tmp_path: 
     assert check is not None
     assert check.splitlines()[1] == (
         "  forecast $780.00 (the forecast saved on 2026-10-01, which covers API and company-wide tools only); "
-        "actual $860.00, off by 9%"
+        "actual $860.00, $80.00 (10%) over it"
     )
     assert "calling it 2026-09's $780.00" in check
 
@@ -1347,9 +1347,9 @@ def test_scoring_a_forecast_counts_company_wide_tools_or_says_it_leaves_them_out
 
     assert partly.splitlines()[0] == (
         "The forecast for 2026-10, without company-wide tools, was $300.00; actual spend, without company-wide tools, "
-        "was $360.00. It was off by -$60.00 (-16.7%)."
+        "was $360.00. Spend came in $60.00 (20.0%) over the forecast."
     )
-    assert whole.splitlines()[0] == "The forecast for 2026-10 was $780.00; actual spend was $860.00. It was off by -$80.00 (-9.3%)."
+    assert whole.splitlines()[0] == "The forecast for 2026-10 was $780.00; actual spend was $860.00. Spend came in $80.00 (10.3%) over the forecast."
     assert any(line.startswith("Company-wide tools") and "$480.00" in line and "$500.00" in line for line in whole.splitlines())
 
 
@@ -1929,3 +1929,28 @@ def test_the_page_and_the_forecast_command_give_the_same_next_month_with_a_known
     # The change is dated October, so November doesn't count it as new and the later months stay level.
     assert [month["known_changes_cents"] for month in months] == [0, 0, 0]
     assert [number(month, "api_cents") for month in months] == [40000, 40000, 40000]
+
+
+# ---- Scoring a month whose tool billing changed after its forecast ----
+
+
+def test_report_scores_like_with_like_when_a_tools_billing_changed_after_the_forecast_was_saved(tmp_path: Path) -> None:
+    def cursor_goes_yearly(folder: Path) -> None:
+        set_tool(folder, "Cursor", OCTOBER, billing="yearly")
+
+    def tools_to_the_months_end(folder: Path) -> None:
+        save_raw(folder, RAMP_VENDOR_SPEND, OCTOBER.first_day, OCTOBER.last_day, ramp_vendor_spend_answer(("Cursor", "500")), saved_at=LATER)
+
+    folder = started(tmp_path, save_ramp, save_tools, save_the_forecast, cursor_goes_yearly, october_to_its_end, tools_to_the_months_end)
+    settings = load_settings(folder)
+    check = describe_forecast_check(folder, settings, build_month(folder, OCTOBER, settings))
+
+    assert check is not None
+    lines = check.splitlines()
+    # Cursor's forecast was made as a monthly tool, so it's in neither number, the label says only some
+    # tools are (Granola, at $0), and doing nothing is measured without September's $480 too.
+    assert lines[1] == (
+        "  forecast $300.00 (the forecast saved on 2026-10-01, which covers API and some company-wide tools only); "
+        "actual $360.00, $60.00 (20%) over it"
+    )
+    assert lines[2] == "  doing nothing, calling it 2026-09's $300.00: actual was $60.00 (20%) over it"
