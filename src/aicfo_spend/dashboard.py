@@ -25,6 +25,7 @@ from aicfo_spend.daily import SOURCE_OF
 from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import USAGE_PRODUCTS, Forecast, forecast_after, known_change_note
 from aicfo_spend.months import Month
+from aicfo_spend.names import OTHER_SMALL_TEAMS, bounded
 from aicfo_spend.other_vendors import OtherAiSpend, other_ai_spend
 from aicfo_spend.page_data import Context, api_keys, api_keys_summary, page_sections, savings_extras, usage_extras
 from aicfo_spend.pace import Pace, pace_of
@@ -69,7 +70,6 @@ from aicfo_spend.usage import (
 from aicfo_spend.usage import totals_by as usage_totals_by
 
 DASHBOARD_FILE_NAME = "dashboard.json"
-OTHER_SMALL_TEAMS = "Other (small teams)"
 # A product only a person or two used would point at them, so the team view folds it too.
 MIN_PEOPLE_PER_TEAM = 3
 EMAIL = re.compile(r"[^\s@,;:()]+@[^\s@,;:()]+\.[A-Za-z]+")
@@ -88,7 +88,12 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
     previous = build_month(workspace, month.previous_month(), settings)
 
     show_people = settings.visibility == "person"
-    spelled = team_spellings([spend, previous])
+    one_spelling = team_spellings([spend, previous])
+
+    def spelled(team: str) -> str:
+        # Every section names teams through here, so a long name is cut the same way in all of them.
+        return bounded(one_spelling(team))
+
     team_name = spelled if show_people else fold_small_teams([spend, previous], spelled)
     rows = renamed(spend.rows, team_name)
     pace = pace_of(workspace, settings, month, today, team_name)
@@ -104,12 +109,12 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
     # A known change's note is the operator's own words and its team may be one that folds, so
     # the team view says only the folded team and the amount.
     change_notes = [
-        known_change_note(team, change) if show_people else known_change_note(team_name(team), change, with_note=False)
+        known_change_note(team_name(team), change, with_note=show_people)
         for team, change in forecast.known_changes
     ]
     notes = list(dict.fromkeys([*notes, *pace.notes, *forecast.notes, *change_notes]))
     people_names = _people_names(workspace, month)
-    forecast_by_team = _plan_split(workspace, settings, pace, team_name)[1]
+    forecast_by_team = _plan_split(pace, team_name)[1]
     context = Context(
         workspace=workspace, settings=settings, month=month, today=today, spend=spend, previous=previous,
         rows=rows, previous_rows=renamed(previous.rows, team_name), pace=pace, forecast=forecast, usage=usage,
@@ -136,7 +141,7 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
         },
         "spend": spend_section,
         "change_from_last_month": change,
-        "pace": _pace_section(pace, *_plan_split(workspace, settings, pace, team_name)),
+        "pace": _pace_section(pace, *_plan_split(pace, team_name)),
         "forecast": _forecast_section(forecast, team_name, usage.seat_holders),
         "history": _history_section(workspace, settings, month, previous),
         "alerts": pace.alerts,
@@ -267,7 +272,7 @@ def _other_ai_section(spend: OtherAiSpend | None) -> Json | None:
         return None
     return {
         "through": spend.through.isoformat() if spend.through else None,
-        "vendors": [{"vendor": name, "total_cents": cents(amount)} for name, amount in spend.vendors],
+        "vendors": [{"vendor": bounded(name), "total_cents": cents(amount)} for name, amount in spend.vendors],
     }
 
 
@@ -326,18 +331,11 @@ def _change_section(
     return section
 
 
-def _plan_split(
-    workspace: Path, settings: Settings, pace: Pace, team_name: Callable[[str], str]
-) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
-    """The plan by product and by team, teams named as the page shows them. A plan saved before
-    plans kept the product split gets it from the same forecast replayed, which matches unless
-    downloads were revised since."""
+def _plan_split(pace: Pace, team_name: Callable[[str], str]) -> tuple[dict[str, Decimal], dict[str, Decimal]]:
+    """The plan by product and by team, teams named as the page shows them."""
     if pace.plan is None:
         return {}, {}
     by_product = pace.plan.by_product
-    if not by_product:
-        replay = forecast_after(workspace, settings, pace.plan.made_as_of)
-        by_product = {product: sum((amounts[product] for amounts in replay.by_team.values()), ZERO) for product in PRODUCTS}
     by_team: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for team, amount in pace.plan.by_team.items():
         by_team[team_name(team)] += amount
@@ -537,8 +535,8 @@ def _history_section(workspace: Path, settings: Settings, month: Month, previous
 def _people_names(workspace: Path, month: Month) -> dict[str, str]:
     """Each person's name for the person view: from Ramp's people list, or people.csv where it names them."""
     snapshot = snapshot_for(saved_files(workspace, RAMP_PEOPLE), month)
-    names = {email: person.name for email, person in (read_people(snapshot.path) if snapshot else {}).items() if person.name}
-    names.update({row.email: row.name for row in read_people_file(workspace) if row.name})
+    names = {email: bounded(person.name) for email, person in (read_people(snapshot.path) if snapshot else {}).items() if person.name}
+    names.update({row.email: bounded(row.name) for row in read_people_file(workspace) if row.name})
     return dict(sorted(names.items()))
 
 

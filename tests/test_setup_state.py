@@ -433,7 +433,7 @@ def test_a_true_over_pace_alert_stays_when_a_stage_is_completed_mid_month(tmp_pa
     assert after.plan is not None and (after.plan.total, after.plan.covers, after.plan.saved_on) == (Decimal("300.00"), ("api",), TODAY)
     assert after.alerts == [
         "Over pace: 2026-10 is on pace for $1,427.14 of API, 376% above the $300.00 forecast for it made as of 2026-09-30. "
-        "The forecast doesn't cover extra usage yet, so that isn't counted on either side."
+        "The forecast doesn't cover extra usage, so the $7.05 on pace there isn't counted on either side."
     ]
     assert (
         "the forecast for 2026-10 doesn't cover extra usage: no complete month of it is saved from before 2026-10. "
@@ -549,23 +549,39 @@ def test_a_closed_month_with_no_plan_gets_none_by_checking_its_pace_later(tmp_pa
     assert not (folder / "out/2026-09/plan.json").exists()
 
 
-def test_a_plan_saved_before_plans_were_kept_in_parts_is_never_added_to(tmp_path: Path) -> None:
+@pytest.mark.parametrize("missing", ["parts", "saved_on"])
+@pytest.mark.parametrize("command", ["pace", "dashboard", "report"])
+def test_a_saved_forecast_of_another_shape_is_refused_in_plain_words_by_every_command_that_reads_it(
+    tmp_path: Path, command: str, missing: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     folder = empty_folder(tmp_path)
     save_ramp(folder)
+    save_raw(folder, RAMP_API_KEYS, OCTOBER.first_day, OCTOBER.last_day, ramp_keys_answer(ramp_key("backend", 36000, "sam.cho@example.com")),
+             saved_at=SAVED_AT + timedelta(days=30))
     pace_of(folder, load_settings(folder), OCTOBER, TODAY)
     path = folder / "out/2026-10/plan.json"
     plan = json.loads(path.read_text(encoding="utf-8"))
-    del plan["parts"]
+    del plan[missing]
     path.write_text(json.dumps(plan), encoding="utf-8")
-    old = path.read_text(encoding="utf-8")
-    price_seats(folder)
-    save_export(folder)
 
-    later = pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 24))
+    # `report` still prints the month and says its forecast check isn't available; the others stop.
+    assert main([command, str(folder), "2026-10"]) == (0 if command == "report" else 1)
 
-    assert path.read_text(encoding="utf-8") == old
-    assert later.plan is not None and (later.plan.total, later.plan.saved_on, later.plan.parts) == (Decimal("300.00"), TODAY, None)
-    assert later.plan.covers == ("seats", "extra usage", "api")
+    said = capsys.readouterr()
+    assert "plan.json isn't a saved forecast the tool wrote. Removing it lets the next check save a new one" in (
+        said.out if command == "report" else said.err)
+    assert "Traceback" not in said.out + said.err
+
+
+def test_a_past_months_forecast_of_another_shape_doesnt_stop_this_months_dashboard(tmp_path: Path) -> None:
+    folder = empty_folder(tmp_path)
+    save_ramp(folder)
+    old = folder / "out/2026-09/plan.json"
+    old.parent.mkdir(parents=True, exist_ok=True)
+    old.write_text(json.dumps({"month": "2026-09", "made_as_of": "2026-08-31", "saved_on": "2026-09-01", "total_usd": "300.00"}),
+                   encoding="utf-8")
+
+    assert main(["dashboard", str(folder), "2026-10"]) == 0
 
 
 @pytest.mark.parametrize("parts", [

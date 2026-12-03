@@ -21,8 +21,8 @@ from pathlib import Path
 from aicfo_spend.errors import UserError
 from aicfo_spend.forecast import USAGE_PRODUCTS, Forecast
 from aicfo_spend.months import Month
-from aicfo_spend.other_vendors import other_ai_spend, tools_pace
-from aicfo_spend.pace import saved_forecast
+from aicfo_spend.other_vendors import other_ai_spend
+from aicfo_spend.pace import saved_forecast, score_saved_forecast
 from aicfo_spend.report import ZERO, MonthSpend
 from aicfo_spend.settings import Settings
 from aicfo_spend.spend_table import PRODUCTS
@@ -102,7 +102,8 @@ def spent_to_date(
         except UserError:
             # An old month that can't be read is left out here; the report for it says what's wrong.
             break
-        if not spend.coverage:
+        # Only a month saved to its last day counts: part of a month isn't a month's spend.
+        if not spend.coverage or any(end != earlier.last_day for _, end in spend.coverage.values()):
             break
         tools = other_ai_spend(workspace, earlier, settings)
         total += sum((row.amount_usd for row in spend.rows), ZERO) + (tools.total if tools else ZERO)
@@ -112,7 +113,10 @@ def spent_to_date(
 
 
 def forecast_accuracy(workspace: Path, settings: Settings, month: Month, build: MonthBuilder) -> list[Scored]:
-    """The months before `month`, oldest first, that ended with a forecast saved for them.
+    """The months before `month`, oldest first, that ended with a forecast saved at their start.
+
+    A forecast first saved once its month was under way is never scored, and neither is a part
+    added to one late: see `score_saved_forecast`.
 
     A saved forecast may cover only some spend types, because setup is staged. Each is scored
     like against like: its amount for the types it covers, against what was spent on those
@@ -130,18 +134,11 @@ def forecast_accuracy(workspace: Path, settings: Settings, month: Month, build: 
             spend = build(earlier)
         except UserError:
             continue
-        covers = plan.covers
+        score = score_saved_forecast(workspace, settings, plan, spend)
+        covers = score.covers
         usage_covered = [product for product in covers if product in USAGE_PRODUCTS]
         whole = all(product in spend.coverage and spend.coverage[product][1] == earlier.last_day for product in usage_covered)
-        if not covers or not whole or plan.total <= 0:
+        if score.late or not covers or not whole or score.forecast <= 0:
             continue
-        forecast = plan.total
-        actual = sum((row.amount_usd for row in spend.rows if row.product in covers), ZERO)
-        partial = any(row.amount_usd for row in spend.rows if row.product not in covers)
-        tools = tools_pace(workspace, earlier, settings, plan.other_tools)
-        with_tools = bool(plan.other_tools) and tools is not None and tools.through == earlier.last_day
-        if with_tools and tools is not None:
-            forecast += tools.forecast or ZERO
-            actual += sum((tool.so_far for tool in tools.vendors if tool.forecast is not None), ZERO)
-        scored.append(Scored(earlier, forecast, actual, plan.made_as_of.isoformat(), with_tools, covers, partial))
+        scored.append(Scored(earlier, score.forecast, score.actual, plan.made_as_of.isoformat(), score.with_tools, covers, score.partial))
     return list(reversed(scored))

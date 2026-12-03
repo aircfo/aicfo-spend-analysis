@@ -5,8 +5,10 @@ from pathlib import Path
 import pytest
 
 from aicfo_spend.cli import main
-from aicfo_spend.dashboard import OTHER_SMALL_TEAMS, build_dashboard, without_emails
+from aicfo_spend.dashboard import build_dashboard, without_emails
+from aicfo_spend.names import OTHER_SMALL_TEAMS
 from aicfo_spend.months import Month
+from aicfo_spend.pace import pace_of
 from aicfo_spend.raw_store import RAMP_API_KEYS, RAMP_PEOPLE, save_raw
 from aicfo_spend.settings import SETTINGS_FILE_NAME, load_settings
 from aicfo_spend.spend_table import UNASSIGNED
@@ -258,6 +260,8 @@ def test_the_pace_and_plan_are_split_by_product_so_the_page_can_say_what_moved(t
     folder = new_workspace(tmp_path)
     save_month(folder, Month(2026, 8), backend_cents=15000, extra_usage=(("pat.lee@example.com", "claude-opus", "60"),))
     fill_september(folder)
+    # The forecast is saved by a check while the month runs; a month that has ended never gets one.
+    pace_of(folder, load_settings(folder), SEPTEMBER, date(2026, 9, 1))
 
     dashboard = build_dashboard(folder, load_settings(folder), SEPTEMBER, EARLY_OCTOBER)
 

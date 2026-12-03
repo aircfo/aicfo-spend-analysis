@@ -45,7 +45,7 @@ FOLDER_STAGES = (RAMP, USAGE_EXPORT, SEAT_PRICES, ROSTER)
 
 # The daily refresh is a task in Claude's scheduler, which the engine can't see. The skill says
 # where it runs, and it's kept in the skill's own roster.json, which is already packed with the
-# folder, so a cloud run and an older engine both read the folder as before.
+# folder, so a cloud run reads it too.
 ROSTER_FILE_NAME = "roster.json"
 SCHEDULE_KEY = "daily_refresh"
 ON_THIS_COMPUTER = "computer"
