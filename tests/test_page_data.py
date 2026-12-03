@@ -1062,10 +1062,12 @@ def test_pace_says_which_tool_the_forecast_leaves_out_and_gives_one_number_to_ho
     dashboard = build(folder)
 
     assert printed[0] == "2026-10 through 2026-10-21: $1,127.00 so far, on pace for $1,347.00"
+    # One tool has no forecast, so the printout says "some company-wide tools", as the page does.
+    assert printed[1].startswith("Forecast: $915.00 for seats, extra usage, API and some company-wide tools (")
     assert printed[2] == "On pace for what the forecast covers: $1,257.00"
     assert printed[3] == "Not in the forecast: Perplexity, on pace for $90.00"
     assert pace.alerts == [
-        "Over pace: 2026-10 is on pace for $1,257.00 of seats, extra usage, API and company-wide tools, 37% above the "
+        "Over pace: 2026-10 is on pace for $1,257.00 of seats, extra usage, API and some company-wide tools, 37% above the "
         "$915.00 forecast for it made as of 2026-09-30. The forecast doesn't cover Perplexity, so the $90.00 on pace "
         "there isn't counted on either side."
     ]

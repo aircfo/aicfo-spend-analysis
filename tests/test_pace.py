@@ -10,7 +10,7 @@ from aicfo_spend.cli import main
 from aicfo_spend.daily import daily_usage
 from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
-from aicfo_spend.pace import describe_forecast_check, pace_of
+from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
 from aicfo_spend.raw_store import RAMP_API_KEYS, RAMP_PROVIDER_TOTALS, save_raw
 from aicfo_spend.report import build_month
 from aicfo_spend.settings import load_settings
@@ -61,6 +61,19 @@ def test_spreads_the_change_between_downloads_over_the_days_between(tmp_path: Pa
     assert series.days[date(2026, 10, 11)] == {UNASSIGNED: Decimal(30)}
     assert series.observed == frozenset()
     assert series.latest == {UNASSIGNED: Decimal("160")}
+
+
+def test_downloads_that_shrink_on_several_days_are_one_note_for_the_run(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    for day, cents in ((9, 10000), (10, 8000), (11, 7000), (12, 6500)):
+        save_october_api(folder, day, cents)
+    notes: list[str] = []
+
+    daily_usage(folder, OCTOBER, Directory.build({}, []), notes)
+
+    about_shrinking = [note for note in notes if "less than the download before it" in note]
+    assert len(about_shrinking) == 1
+    assert about_shrinking[0] == "3 downloads each show less than the download before it for Unassigned, so those days count as $0"
 
 
 def test_a_download_showing_less_than_the_one_before_counts_as_zero(tmp_path: Path) -> None:
@@ -297,3 +310,27 @@ def test_a_month_saved_only_in_part_isnt_scored(tmp_path: Path) -> None:
 
     assert check == ("How the forecast did for 2026-09: not scored, because api for 2026-09 is saved only through "
                      "2026-09-10. Save those months whole to score it.")
+
+
+def test_a_month_that_has_ended_is_printed_and_alerted_in_the_past_tense(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    save_month(folder, SEPTEMBER, backend_cents=30000)
+    settings = load_settings(folder)
+    pace_of(folder, settings, OCTOBER, date(2026, 10, 1))
+    save_october_api(folder, 31, 90000)
+
+    pace = pace_of(folder, settings, OCTOBER, date(2026, 11, 1))
+    printed = describe_pace(pace)
+
+    assert pace.ended
+    assert printed.startswith("2026-10 through 2026-10-31: ended at $")
+    assert "on pace for" not in printed.lower() and "so far" not in printed.lower()
+    over = [alert for alert in pace.alerts if alert.startswith("Over forecast: 2026-10 ended at $")]
+    assert over and "is on pace for" not in over[0]
+
+
+def test_a_month_still_running_keeps_on_pace_for(workspace: Path) -> None:
+    pace = pace_of(workspace, load_settings(workspace), OCTOBER, TODAY)
+
+    assert not pace.ended
+    assert "so far, on pace for" in describe_pace(pace)

@@ -451,7 +451,8 @@ def _row_choice(settings: Settings, row: object, month: Month, owner: str | None
 def _write(workspace: Path, settings: Settings, name: str, wanted: ToolChoice) -> None:
     """Put the choice first for its tool, keeping the ones before it so earlier months read as they did."""
     path = workspace / SETTINGS_FILE_NAME
-    document: object = json.loads(path.read_text(encoding="utf-8"), parse_float=_KeptNumber)
+    original = path.read_text(encoding="utf-8")
+    document: object = json.loads(original, parse_float=_KeptNumber)
     if not isinstance(document, dict):
         raise SettingsError(f"{path} must be a JSON object, like {{ ... }}")
     earlier = [choice for choice in settings.tool_choices.get(name, ()) if choice.start != wanted.start]
@@ -463,7 +464,9 @@ def _write(workspace: Path, settings: Settings, name: str, wanted: ToolChoice) -
     vendors = document.get("other_ai_vendors", [])
     assert isinstance(vendors, list)
     document["other_ai_vendors"] = [item if _entry_name(entry) == name else entry for entry in vendors]
-    text = json.dumps(document, indent=2, default=_keep_number) + "\n"
+    # Written the way the file was: its own indent, and its accented letters as letters when it has any.
+    indented = re.search(r"^\{\s*\n([ \t]+)\S", original)
+    text = json.dumps(document, indent=indented.group(1) if indented else 2, ensure_ascii=original.isascii(), default=_keep_number) + "\n"
     text = _KEPT_NUMBER.sub(lambda match: match.group(1), text)
     # Written beside the final name, then renamed, so a crash can't leave half a settings file.
     # Checked before it replaces the file, so a mistake here can never leave settings the next command can't read.

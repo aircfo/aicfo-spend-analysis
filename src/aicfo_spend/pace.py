@@ -154,6 +154,12 @@ class Pace:
     waiting: tuple[str, ...] = ()
 
     @property
+    def ended(self) -> bool:
+        """Whether the month is over and counted to its last day, so it reads in the past tense."""
+        reached = [*self.through.values(), *([self.tools.through] if self.tools and self.tools.through else [])]
+        return bool(reached) and min(reached) >= self.month.last_day
+
+    @property
     def total_so_far(self) -> Decimal:
         return sum(self.so_far.values(), ZERO) + (self.tools.so_far if self.tools else ZERO)
 
@@ -192,7 +198,9 @@ class Pace:
         """What the comparison holds, as a sentence lists it."""
         names = [_product_name(product) for product in self.compares]
         if self.tools is not None and self.tools.forecast is not None:
-            names.append("company-wide tools")
+            # As the page says it: "some" when a tool with spend this month has no forecast.
+            partly = any(tool.forecast is None and tool.on_pace for tool in self.tools.vendors)
+            names.append("some company-wide tools" if partly else "company-wide tools")
         return names
 
     @property
@@ -475,7 +483,10 @@ def whole_percent(part: Decimal, whole: Decimal) -> str:
 def describe_pace(pace: Pace) -> str:
     so_far_total, projected_total = pace.total_so_far, pace.total_projected
     reached = f" through {min(pace.through.values())}" if pace.through else ""
-    lines = [f"{pace.month.label}{reached}: {dollars(so_far_total)} so far, on pace for {dollars(projected_total)}"]
+    # A month counted to its last day has no pace left: it ended at what was spent.
+    ended = pace.ended
+    lines = [f"{pace.month.label}{reached}: ended at {dollars(projected_total)}" if ended
+             else f"{pace.month.label}{reached}: {dollars(so_far_total)} so far, on pace for {dollars(projected_total)}"]
     if not pace.projected:
         lines = [f"{pace.month.label}: nothing is saved for this month yet, so there's no pace to show."]
         if pace.notes:
@@ -491,20 +502,28 @@ def describe_pace(pace: Pace) -> str:
         )
         if not whole:
             # The one number to hold against the forecast, so the total above is never read against it.
-            lines.append(f"On pace for what the forecast covers: {dollars(pace.projected_against_forecast)}")
+            lines.append(f"{'Spent on' if ended else 'On pace for'} what the forecast covers: {dollars(pace.projected_against_forecast)}")
         if left_out:
-            lines.append("Not in the forecast: " + "; ".join(f"{name}, on pace for {dollars(amount)}" for name, amount in left_out))
+            lines.append("Not in the forecast: " + "; ".join(
+                f"{name}, {dollars(amount)}" if ended else f"{name}, on pace for {dollars(amount)}" for name, amount in left_out))
         if pace.waiting:
             lines.append(f"Not compared yet: {_listed(pace.waiting)}, with nothing saved for {pace.month.label}")
     lines.append("")
     teams = sorted((team for team in pace.projected if team != UNASSIGNED), key=lambda team: -pace.projected[team])
     if UNASSIGNED in pace.projected:
         teams.append(UNASSIGNED)
-    table = [["Team", "So far", "On pace for"]]
-    table += [[team, dollars(pace.so_far.get(team, ZERO)), dollars(pace.projected[team])] for team in teams]
-    if pace.tools is not None:
-        table.append([COMPANY_WIDE_TOOLS, dollars(pace.tools.so_far), dollars(pace.tools.on_pace)])
-    table.append(["Total", dollars(so_far_total), dollars(projected_total)])
+    if ended:
+        table = [["Team", "Ended at"]]
+        table += [[team, dollars(pace.projected[team])] for team in teams]
+        if pace.tools is not None:
+            table.append([COMPANY_WIDE_TOOLS, dollars(pace.tools.on_pace)])
+        table.append(["Total", dollars(projected_total)])
+    else:
+        table = [["Team", "So far", "On pace for"]]
+        table += [[team, dollars(pace.so_far.get(team, ZERO)), dollars(pace.projected[team])] for team in teams]
+        if pace.tools is not None:
+            table.append([COMPANY_WIDE_TOOLS, dollars(pace.tools.so_far), dollars(pace.tools.on_pace)])
+        table.append(["Total", dollars(so_far_total), dollars(projected_total)])
     lines += aligned(table)
     lines += ["", "Alerts (drafts, not sent):" if pace.alerts else "No alerts."]
     lines += [f"  - {alert}" for alert in pace.alerts]
@@ -599,19 +618,21 @@ def _over_pace(pace: Pace, thresholds: AlertThresholds) -> list[str]:
         return []
     over = whole_percent(compared - forecast_total, forecast_total)
     left_out = pace.left_out
+    # Once the month is counted to its last day there's no pace: it ended over its forecast.
+    opening = f"Over forecast: {pace.month.label} ended at" if pace.ended else f"Over pace: {pace.month.label} is on pace for"
     if not left_out and not pace.waiting:
         return [
-            f"Over pace: {pace.month.label} is on pace for {dollars(compared)}, {over}% above the "
+            f"{opening} {dollars(compared)}, {over}% above the "
             f"{dollars(forecast_total)} forecast for it made as of {plan.made_as_of}."
         ]
     alert = (
-        f"Over pace: {pace.month.label} is on pace for {dollars(compared)} of {_joined(pace.covered_names)}, {over}% above the "
+        f"{opening} {dollars(compared)} of {_joined(pace.covered_names)}, {over}% above the "
         f"{dollars(forecast_total)} forecast for it made as of {plan.made_as_of}."
     )
     if left_out:
         amount = sum((on_pace for _, on_pace in left_out), ZERO)
         alert += (f" The forecast doesn't cover {_joined([name for name, _ in left_out])}, so the {dollars(amount)} "
-                  "on pace there isn't counted on either side.")
+                  f"{'spent' if pace.ended else 'on pace'} there isn't counted on either side.")
     if pace.waiting:
         alert += f" No {' or '.join(_product_name(product) for product in pace.waiting)} is saved for the month yet, so that isn't compared."
     return [alert]

@@ -607,3 +607,18 @@ def test_a_choice_recorded_for_a_later_month_than_the_page_shows_is_said_on_that
     december = tools_section(folder, load_settings(folder), Month(2026, 12))
     assert december is not None and isinstance(december["rows"], list) and isinstance(december["rows"][0], dict)
     assert december["rows"][0]["later"] is None
+
+
+def test_recording_a_choice_keeps_the_settings_files_own_indent_and_accented_letters(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    path = folder / SETTINGS_FILE_NAME
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    settings["company_name"] = "Acmé Café"
+    path.write_text(json.dumps(settings, indent=4, ensure_ascii=False) + "\n", encoding="utf-8")
+
+    set_tool(folder, "Cursor", NOVEMBER, billing="yearly")
+
+    written = path.read_text(encoding="utf-8")
+    assert '\n    "company_name": "Acmé Café"' in written
+    assert load_settings(folder).tool_choice("Cursor", NOVEMBER).billing == "yearly"

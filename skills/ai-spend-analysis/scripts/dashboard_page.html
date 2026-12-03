@@ -1020,7 +1020,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     if (standing !== "over" && standing !== "under") { box.className = "flat"; box.textContent = STANDING_WORDS[standing]; return box; }
     box.className = standing;
     box.textContent = signed(row.vs_forecast_cents);
-    if (withPercent && isNumber(row.vs_forecast_percent)) box.append(" ", make("span", "pct", "(" + percent(row.vs_forecast_percent) + ")"));
+    if (withPercent && isNumber(row.vs_forecast_percent) && wholePercent(row.vs_forecast_percent) > 0) box.append(" ", make("span", "pct", "(" + percent(row.vs_forecast_percent) + ")"));
     return box;
   }
 
@@ -1754,7 +1754,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         if (row.known_changes_more > 0) name.appendChild(make("span", "under-name", "and " + count(row.known_changes_more) + " more known changes"));
         const tone = !isNumber(row.change_cents) || wholeDollars(row.change_cents) === 0 ? "flat" : row.change_cents > 0 ? "over" : "under";
         const change = tone === "flat" ? make("span", "", "no change") : withMini(Math.abs(row.change_cents), swing, signed(row.change_cents), tone);
-        if (tone !== "flat" && isNumber(row.change_percent)) change.append(" ", make("span", "pct", "(" + percent(row.change_percent) + ")"));
+        if (tone !== "flat" && isNumber(row.change_percent) && wholePercent(row.change_percent) > 0) change.append(" ", make("span", "pct", "(" + percent(row.change_percent) + ")"));
         return [name, money(row.this_month_on_pace_cents), money(row.next_month_cents), { value: change, cls: tone === "flat" ? "flat" : "strong" }];
       }),
       ["Total", money(headline.on_pace_for_cents), money(next.total_cents), changeWords(versusNow.cents, versusNow.percent)]);
