@@ -123,7 +123,7 @@ def test_the_roster_read_is_kept_until_the_step_that_adds_new_people_has_read_it
 
 def test_an_empty_database_alone_never_makes_a_page_this_versions() -> None:
     assert "An empty `workspace` alone proves nothing, because a page an earlier version made has one too" in FLAT
-    assert "this isn't a first store: pin each `set` with the version noted for that document" in FLAT
+    assert "this isn't a first store: pin the index's write with the version step 1 noted" in FLAT
 
 
 def test_a_page_is_known_as_this_versions_by_something_no_earlier_page_has() -> None:
@@ -151,3 +151,147 @@ def test_opening_a_tab_never_scrolls_the_header_out_of_view() -> None:
     open_tab = PAGE.split("function openTab(id) {")[1].split("\n  }")[0]
     assert "history.pushState" in open_tab and "window.scrollTo(0, 0)" in open_tab
     assert PAGE.count("location.hash =") == 1 and "location.hash = id" in open_tab
+
+
+def store_step() -> str:
+    """Daily refresh step 7, from its heading to step 8's."""
+    return SKILL.split("7. **Store the folder.**", 1)[1].split("8. **Update the page**", 1)[0]
+
+
+def hard_rules() -> str:
+    return flat(SKILL.split("## Hard rules", 1)[1].split("## Files", 1)[0])
+
+
+def test_the_new_file_is_published_and_checked_before_the_index_is_switched_and_the_old_one_removed_last() -> None:
+    step = store_step()
+    publish = step.index("**(a) Publish the new file, keeping everything else**")
+    check = step.index("**(b) Check it arrived whole.**")
+    switch = step.index("**(c) Switch the index. This is the moment the folder is stored.**")
+    remove = step.index("**(d) Remove the old data file**")
+    page = step.index("**(e) Publish the refreshed page:**")
+    status = step.index("**(f) Write the status:**")
+    assert publish < check < switch < remove < page < status
+    assert "The order is what makes a run that dies anywhere harmless" in flat(step)
+
+
+def test_the_index_is_switched_in_one_write_pinned_to_the_version_the_run_read() -> None:
+    step = flat(store_step())
+    assert "in **one write, pinned to the version step 1 noted**" in step
+    assert "**note its version**: step 7 pins to it" in FLAT
+
+
+def test_a_refused_switch_removes_only_this_runs_file_and_writes_nothing_else() -> None:
+    step = flat(store_step())
+    assert "**(c) is refused because the version moved:** someone else stored meanwhile." in step
+    assert "Remove the file (a) published, and only that one, and write nothing else: not the index, not the page." in step
+    assert "**The page always wins.**" in step
+
+
+def test_the_new_file_is_proven_by_the_listings_fingerprint_and_never_read_back() -> None:
+    step = flat(store_step())
+    assert "The new file's sha256 must equal the `File sha256` line." in step
+    assert "**Don't read the file back.**" in step
+
+
+def test_only_files_the_run_listed_before_the_switch_are_removed_and_never_one_the_index_names() -> None:
+    step = flat(store_step())
+    assert "only from (b)'s list, never from a newer listing" in step
+    assert "**Never remove a file the index names.**" in step
+
+
+def test_the_data_file_is_fetched_to_disk_and_never_read_inline() -> None:
+    assert "**Fetch that file from `$PAGE` to disk** (the tools table, \"Fetch a file to disk\"), never with an inline read" in FLAT
+    assert "**Never `read_file` with `path`**" in FLAT
+    assert "in Cowork that means `read_file` with `paths`, never with `path`" in hard_rules()
+    # The index is the only thing read from `workspace`: no step lists the collection to rebuild from.
+    assert "`unpack \"$STORE\"`" not in SKILL
+
+
+def test_unpack_is_given_the_documents_first_and_the_fetched_file() -> None:
+    assert 'run_engine.py" "$STORE" unpack "$FOLDER" --file "<the path the fetch reported>"' in SKILL
+
+
+def test_the_data_files_name_is_kept_out_of_everything_a_viewer_or_a_log_could_show() -> None:
+    rules = hard_rules()
+    assert "**The data file's name goes nowhere.**" in rules
+    for place in ("the status", "the page's HTML", "a summary or message to the operator", "a scheduled task's output", "a commit", "a log"):
+        assert place in rules.split("**Never put it in ", 1)[1].split("**", 1)[0], place
+    assert "The page's HTML never refers to anything under `d/`." in rules
+    assert "which must print 0" in FLAT
+
+
+def test_the_page_never_refers_to_the_data_file() -> None:
+    assert re.search(r"\bd/[A-Za-z0-9_-]{43}\.txt", PAGE) is None
+    assert '"d/' not in PAGE and "'d/" not in PAGE
+
+
+def test_every_run_ends_by_deleting_its_scratch_and_what_the_client_saved() -> None:
+    rules = hard_rules()
+    assert "**Leave nothing on the computer.** At the end of every run, whether it worked or not" in rules
+    assert "every file a fetch or a read of the page saved outside `$RUN`, at the path that call reported" in rules
+    assert 'End the summary with "Nothing from this run was left on this computer."' in FLAT
+    assert "name the folder it's in, never the data file's own name" in FLAT
+    for kept in ("**keep `$FOLDER`**", "Keep `$FOLDER` only", "a working copy kept"):
+        assert kept not in FLAT, kept
+
+
+def test_the_scratch_folder_is_never_under_tmp_in_cowork() -> None:
+    assert "**Cowork refuses to publish a file from under `/tmp`**, so never make it there" in FLAT
+
+
+def test_each_operation_is_given_for_claude_code_and_for_cowork() -> None:
+    table = [line for line in SKILL.split("## The page's tools", 1)[1].split("\n- ", 1)[0].splitlines() if line.startswith("| ")]
+    assert table[0] == "| Operation | Claude Code | Cowork (the `claude-artifacts` tools) |"
+    rows = {cells[0]: (cells[1], cells[2]) for cells in ([cell.strip() for cell in line.strip("|").split("|")] for line in table[2:])}
+    expected = {
+        "Publish the page": ("`Artifact` publish", "`publish_files`"),
+        "Add one file to the page, keeping the rest": ("`files`", "`publish_files`"),
+        "Remove a file from the page": ("null", "removing one published file"),
+        "List the page's files with their fingerprints": ("`scope` `files`", "`list_files`"),
+        "Fetch a file to disk": ("`out_dir`", "`read_file` with `paths`"),
+        "Read the database": ("`ArtifactData`", "`db_get`"),
+        "Write the database": ("`ArtifactData`", "`db_write`"),
+        "A write pinned to a version": ("`if_version`", "`ifVersion`"),
+        "Several writes that land together or not at all": ("`batch`", "`db_write`"),
+        "Set the database's rules": ("`capabilities`", "`declare_capabilities`"),
+        "See the rules in force": ("publish result", "`read_declaration`"),
+    }
+    for operation, (claude_code, cowork) in expected.items():
+        assert operation in rows, operation
+        assert claude_code in rows[operation][0] and cowork in rows[operation][1], operation
+    assert all(both[0] and both[1] for both in rows.values())
+    assert "You need the `Artifact` and `ArtifactData` tools" not in SKILL
+
+
+def test_cowork_declares_all_the_rules_together_after_the_first_publish() -> None:
+    assert "`declare_capabilities`, after the first publish, **always all the rules together**; publishing again keeps them" in FLAT
+
+
+def test_a_refusal_that_looks_like_not_found_counts_only_when_the_owner_can_read_the_document() -> None:
+    assert '**In Cowork a refusal can look like "not found".**' in FLAT
+    assert "Count those as refused, but only because your own read finds the document" in FLAT
+
+
+def test_nothing_is_left_of_storing_the_folder_in_parts() -> None:
+    for leftover in ("parts first", "stored part", "in part", "parts than", "parts `pack`", "part-", "five parts", "one `ArtifactData` `batch`: a `set`"):
+        assert leftover not in FLAT, leftover
+
+
+def test_a_page_stored_another_way_is_left_alone_and_nothing_is_moved_over() -> None:
+    assert "**Its `format` is anything but 0 or 2:** an earlier version of this skill stored the folder another way, and nothing is moved over from it." in FLAT
+
+
+def test_the_morning_task_is_made_with_the_downloads_folder_and_only_with_a_yes() -> None:
+    assert "**The folder has to be attached when the task is created; it can't be added to a task afterwards.**" in FLAT
+    assert "**Never create a scheduled task without the operator's yes**" in FLAT
+    assert "don't ask a second time and don't export" in FLAT
+    assert "The morning task can't read the Downloads folder, so nothing was refreshed." in FLAT
+
+
+def test_the_security_overview_says_what_protects_the_stored_folder_and_what_isnt_verified() -> None:
+    overview = flat((SKILL_FOLDER / "references" / "security-overview.md").read_text(encoding="utf-8"))
+    assert "**A published file is served to anyone who can open the page and knows the file's name.**" in overview
+    assert "256 bits, new at every store" in overview
+    assert "protected by an unguessable name, not by a platform access rule" in overview
+    assert "**Not yet verified:** that a view-only person can't list a page's files, and can't open older versions of the page." in overview
+    assert "**Older versions of the page keep older copies.**" in overview
