@@ -240,6 +240,9 @@ th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--li
 th { white-space: normal; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 /* A name wraps between words and only breaks inside one that is longer than the column, which is never narrower than a short word. */
 th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; font-variant-numeric: normal; overflow-wrap: anywhere; min-width: 96px; max-width: 320px; }
+/* The two "Show as table" lists open under a chart: a short first column, and a note that wraps, so neither scrolls sideways on a phone. */
+#daily-table th:first-child, #daily-table td:first-child, #months-table th:first-child, #months-table td:first-child { min-width: 0; }
+#daily-table td:last-child, #months-table td:last-child, #months-table th { white-space: normal; overflow-wrap: anywhere; }
 th.l, td.l { text-align: left; }
 td.l { color: var(--ink-2); white-space: normal; }
 tbody tr:last-child td { border-bottom: none; }
@@ -2284,11 +2287,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const waiting = (row) => stored.has(row.vendor) && !same(stored.get(row.vendor), row);
   const chosen = (row) => edits.get(row.vendor) || saved(row);
 
-  function choose(row, change) {
+  // The row's own fields are marked where they stand, never redrawn, so the keyboard stays on the field in use.
+  function choose(row, change, mark) {
     const next = { ...chosen(row), ...change };
     if (same(next, saved(row))) edits.delete(row.vendor); else edits.set(row.vendor, next);
-    render();
+    mark();
+    buttons();
   }
+  const changedIn = (row, field) => edits.has(row.vendor) && edits.get(row.vendor)[field] !== saved(row)[field];
 
   function buttons() {
     byId("tools-edit").hidden = editing || !loaded;
@@ -2327,15 +2333,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       const last = isCents(row.last_paid_cents) ? money(row.last_paid_cents) + (monthOf(row.last_paid_month) ? " in " + monthOf(row.last_paid_month) : "") : "nothing in the last 12 months";
       tr.append(name, cell("Paid this month", paid), cell("Last paid", last));
       if (editing) {
-        const counted = make("label", "check" + (edits.has(row.vendor) && edits.get(row.vendor).included !== saved(row).included ? " changed" : ""));
+        const counted = make("label", "check");
         const box = make("input");
         box.type = "checkbox";
         box.id = "tool-included-" + id;
         box.checked = now.included;
         box.disabled = saving;
-        box.addEventListener("change", () => choose(row, { included: box.checked === true }));
+        box.setAttribute("aria-label", "Include " + row.vendor + " in the analysis");
         counted.append(box, "Included");
-        counted.setAttribute("aria-label", "Include " + row.vendor + " in the analysis");
         const billing = make("select", "seat-select");
         billing.id = "tool-billing-" + id;
         billing.setAttribute("aria-label", "How " + row.vendor + " is billed");
@@ -2346,9 +2351,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         });
         billing.value = now.billing;
         billing.disabled = saving;
-        billing.classList.toggle("changed", edits.has(row.vendor) && edits.get(row.vendor).billing !== saved(row).billing);
+        const mark = () => {
+          counted.classList.toggle("changed", changedIn(row, "included"));
+          billing.classList.toggle("changed", changedIn(row, "billing"));
+        };
+        mark();
+        box.addEventListener("change", () => choose(row, { included: box.checked === true }, mark));
         // Only one of the choices offered is ever taken, whatever the field is made to hold.
-        billing.addEventListener("change", () => { if (billings.includes(billing.value)) choose(row, { billing: billing.value }); else render(); });
+        billing.addEventListener("change", () => { if (billings.includes(billing.value)) choose(row, { billing: billing.value }, mark); else billing.value = chosen(row).billing; });
         const counts = make("td", "l");
         counts.appendChild(counted);
         const how = make("td", "l");
