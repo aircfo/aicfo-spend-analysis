@@ -42,7 +42,7 @@ THROUGH = date(2026, 10, 21)
 TODAY = date(2026, 10, 22)
 LATER = SAVED_AT + timedelta(hours=1)
 SEATS = {"anthropic": {"standard": {"price_usd": 25, "bought": 3}}}
-PEOPLE = ("pat.lee@example.com", "sam.cho@example.com", "ana.ruiz@example.com", "kofi.mensah@example.com")
+PEOPLE = ("pat.lee@example.com", "sam.cho@example.com", "noor.ruiz@example.com", "kofi.mensah@example.com")
 PRODUCT_KEYS = ("seats_cents", "extra_usage_cents", "api_cents", "company_wide_tools_cents")
 
 Json = dict[str, object]

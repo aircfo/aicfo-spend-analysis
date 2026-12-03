@@ -82,7 +82,7 @@ class PeopleRowsTest(unittest.TestCase):
         self.assertNotIn("Ignore", said)
 
     def test_a_name_with_markup_a_link_or_too_many_words_is_left_blank_and_the_seat_is_kept(self) -> None:
-        for name in ("<img src=x onerror=alert(1)>", "see https://evil.example/login", "Jo\nPark", "J" * 61, "Dr Jo Anne Marie Park Senior"):
+        for name in ("<img src=x onerror=alert(1)>", "see https://evil.example/login", "Jo\nPark", "J" * 61, "Dr Jo Anne Lou Park Senior"):
             rows, summary = roster.people_rows({"rows": [person("jo.park@example.com", "Sales", name=name)]}, PRICED, RAMP)
 
             self.assertEqual([(row["email"], row["name"], row["team"], row["seat_type"]) for row in rows], [("jo.park@example.com", "", "Sales", "standard")])

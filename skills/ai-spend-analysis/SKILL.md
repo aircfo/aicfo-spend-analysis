@@ -164,7 +164,10 @@ Setup runs in stages. **Every stage after the first starts the same way: rebuild
 from the page** (Daily refresh steps 1 to 3). **Every stage ends the same way: run the
 numbers, store the folder, update the page and write the status** (Daily refresh steps 6 to
 9), then give the operator the link and say in a line or two what changed on it. No stage
-leaves data only on the computer. Only stage 1 is needed, and it takes one sitting with
+leaves data only on the computer. **If Ramp's numbers for this month aren't saved through
+yesterday** (the newest `ramp-api-keys_<first>_…` file under `$FOLDER/raw/<month>/` ends
+earlier, or there is none, as on a month's first days before any refresh), do Daily refresh
+step 4 before step 6, so the stage doesn't publish the new month from seats alone. Only stage 1 is needed, and it takes one sitting with
 nothing but Ramp. Each later stage adds one thing to the page, and until it's done the page
 says "not set up yet" where its numbers would go, never $0 or a finding.
 
@@ -647,8 +650,10 @@ watching never starts a stage. With someone there, finish by offering the next s
      `save ramp-provider-totals --start <first> --end <yesterday> --file "$FOLDER/inbox/ramp-provider-totals.json"`.
      Spend this total has beyond the keys shows as Unassigned, "API spend not tied to a
      current key". The usual cause is a key deleted or rotated during the month.
-   - **People:** only on the 1st, on Mondays, and at setup, because teams change slowly and
-     the list is the longest answer. Call `ramp_list_users` (page size 100), write
+   - **People:** only on the 1st, on Mondays, at setup, and whenever one of those was missed,
+     because teams change slowly and the list is the longest answer. It was missed when no
+     `ramp-people_…` file under `$FOLDER/raw/` was saved since the last Monday or the 1st,
+     whichever came later (the day is in each file's name; read the names, never the files). Call `ramp_list_users` (page size 100), write
      `{"users": [ … ]}` with each user's `email`, `first_name`, `last_name`,
      `department_name` and `is_inactive` to `$FOLDER/inbox/ramp-people.json`, then run
      `save ramp-people --start <today> --file "$FOLDER/inbox/ramp-people.json"`.
