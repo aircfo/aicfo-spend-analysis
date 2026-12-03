@@ -130,28 +130,38 @@ def record_schedule(workspace: Path, where: str, today: date) -> str:
     """Record where the daily refresh runs, or that none does, keeping everything else roster.json holds."""
     if where not in (*SCHEDULE_PLACES, NOT_SCHEDULED):
         raise InputError(f"say where the daily refresh runs: {ON_THIS_COMPUTER}, {IN_THE_CLOUD} or {NOT_SCHEDULED}, not {where!r}")
-    path = workspace / ROSTER_FILE_NAME
-    document: object = {}
-    if path.exists():
-        try:
-            document = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            document = None
-        if not isinstance(document, dict):
-            raise InputError(f"{path} can't be read as the skill wrote it, so nothing was recorded. Fix or remove it, then run this again.")
-    assert isinstance(document, dict)
+    document = read_roster_record(workspace)
     if where == NOT_SCHEDULED:
         document.pop(SCHEDULE_KEY, None)
     else:
         document[SCHEDULE_KEY] = {"runs": where, "recorded_on": today.isoformat()}
-    # Written beside the final name, then renamed, so a crash can't leave half a file.
-    partial = path.with_suffix(".json.partial")
-    partial.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
-    os.replace(partial, path)
+    write_roster_record(workspace, document)
     if where == NOT_SCHEDULED:
         return "Recorded: no daily refresh is scheduled. Setup and the dashboard show that stage as not done."
     place = "on this computer" if where == ON_THIS_COMPUTER else "in the cloud"
     return f"Recorded: a daily refresh runs {place}. Setup and the dashboard show that stage as done."
+
+
+def read_roster_record(workspace: Path) -> dict[str, object]:
+    """Everything roster.json holds, to change one part of and write back. Empty when there is no file yet."""
+    path = workspace / ROSTER_FILE_NAME
+    if not path.exists():
+        return {}
+    try:
+        document: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        document = None
+    if not isinstance(document, dict):
+        raise InputError(f"{path} can't be read as the skill wrote it, so nothing was recorded. Fix or remove it, then run this again.")
+    return document
+
+
+def write_roster_record(workspace: Path, document: dict[str, object]) -> None:
+    # Written beside the final name, then renamed, so a crash can't leave half a file.
+    path = workspace / ROSTER_FILE_NAME
+    partial = path.with_suffix(".json.partial")
+    partial.write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+    os.replace(partial, path)
 
 
 def describe_setup(stages: Sequence[Stage], problems: Sequence[str] = ()) -> str:

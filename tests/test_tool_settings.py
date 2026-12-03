@@ -16,7 +16,9 @@ from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend
 from aicfo_spend.raw_store import RAMP_VENDOR_SPEND, save_raw
 from aicfo_spend.settings import SETTINGS_FILE_NAME, SettingsError, ToolChoice, load_settings, parse_settings
-from aicfo_spend.tool_settings import Applied, apply_rows, describe_applied, set_tool
+from aicfo_spend import tool_settings
+from aicfo_spend.tool_settings import Applied, apply_rows, describe_applied, document_ids, set_tool, take_from_page, tools_section
+from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME
 from tests.factories import ramp_vendor_spend_answer
 from tests.workspaces import SAVED_AT, SEPTEMBER, new_workspace
 
@@ -245,7 +247,7 @@ def test_stored_choices_are_recorded_and_every_document_read_is_listed_for_delet
     settings = load_settings(folder)
     assert settings.tool_choice("Cursor", this_month).billing == "yearly"
     assert settings.tool_choice("Granola", this_month).included is False
-    assert "2 tool choices recorded." in said
+    assert "2 tool choices recorded, from " in said
     batch = folder / "inbox" / "tools" / "batch-1.json"
     assert str(batch) in said and "Once the folder is stored" in said
     assert json.loads(batch.read_text(encoding="utf-8")) == [
@@ -330,3 +332,250 @@ def test_tools_from_page_says_in_plain_words_when_the_folder_isnt_there(tmp_path
     assert main(["tools-from-page", str(folder), str(tmp_path / "nowhere")]) == 1
 
     assert "isn't a folder" in capsys.readouterr().err
+
+
+def kept_with_a_page(folder: Path) -> None:
+    (folder / DASHBOARD_URL_FILE_NAME).write_text("https://claude.ai/artifact/made-up-page\n", encoding="utf-8")
+
+
+def test_a_row_whose_delete_failed_is_not_read_again_so_it_cant_undo_a_later_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    kept_with_a_page(folder)
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": True, "billing": "yearly"}})
+    this_month = Month.of(date.today())
+
+    assert main(["tools-from-page", str(folder), str(documents), "--version", "tool-cursor=7"]) == 0
+    assert load_settings(folder).tool_choice("Cursor", this_month).billing == "yearly"
+    assert main(["tool", str(folder), "Cursor", "--billing", "monthly"]) == 0
+    capsys.readouterr()
+    # The delete batch failed, so the next refresh reads the same document at the same version.
+    assert main(["tools-from-page", str(folder), str(documents), "--version", "tool-cursor=7"]) == 0
+
+    said = capsys.readouterr().out
+    assert load_settings(folder).tool_choice("Cursor", this_month).billing == "monthly"
+    assert "0 tool choices recorded" in said and "read by an earlier refresh" in said
+    # It is still listed for deleting, so the page stops showing it.
+    assert json.loads((folder / "inbox/tools/batch-1.json").read_text(encoding="utf-8")) == [
+        {"op": "delete", "collection": "tools", "doc_id": "tool-cursor"}
+    ]
+
+
+def test_without_versions_an_unchanged_document_is_still_known_by_its_contents(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+
+    assert take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24)).applied == Applied(1, 0)
+    set_tool(folder, "Cursor", NOVEMBER, included=True)
+    again = take_from_page(folder, documents, NOVEMBER, date(2026, 11, 26))
+
+    assert (again.applied, again.already_read) == (Applied(0, 0), 1)
+    assert load_settings(folder).tool_choice("Cursor", NOVEMBER).included is True
+
+
+def test_a_document_changed_on_the_page_since_it_was_read_is_a_new_choice(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+    take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24), {"tool-cursor": "7"})
+    set_tool(folder, "Cursor", NOVEMBER, included=True)
+
+    # The same choice saved again on the page gets a new version: it's the newer wish, and it wins.
+    again = take_from_page(folder, documents, NOVEMBER, date(2026, 11, 26), {"tool-cursor": "8"})
+
+    assert again.applied == Applied(1, 0)
+    assert load_settings(folder).tool_choice("Cursor", NOVEMBER).included is False
+
+
+def test_a_document_that_was_deleted_is_forgotten_so_the_same_choice_made_again_counts(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+    take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    take_from_page(folder, empty, NOVEMBER, date(2026, 11, 25))
+    set_tool(folder, "Cursor", NOVEMBER, included=True)
+
+    assert take_from_page(folder, documents, NOVEMBER, date(2026, 11, 26)).applied == Applied(1, 0)
+
+
+def test_the_tool_command_refuses_until_the_page_has_been_read_today_so_an_older_page_choice_cant_replace_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    kept_with_a_page(folder)
+    before = (folder / SETTINGS_FILE_NAME).read_text(encoding="utf-8")
+
+    assert main(["tool", str(folder), "Cursor", "--include", "--billing", "yearly"]) == 1
+
+    refusal = capsys.readouterr().err
+    assert "tools-from-page" in refusal and "first" in refusal
+    assert (folder / SETTINGS_FILE_NAME).read_text(encoding="utf-8") == before
+
+    # Read first, as the refusal says: the waiting row is recorded, then the command, which is newer, stands.
+    waiting = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False, "billing": "monthly"}})
+    assert main(["tools-from-page", str(folder), str(waiting), "--version", "tool-cursor=3"]) == 0
+    assert main(["tool", str(folder), "Cursor", "--include", "--billing", "yearly"]) == 0
+    assert "`tool-cursor`" in capsys.readouterr().out
+    assert main(["tools-from-page", str(folder), str(waiting), "--version", "tool-cursor=3"]) == 0
+
+    choice = load_settings(folder).tool_choice("Cursor", Month.of(date.today()))
+    assert (choice.included, choice.billing) == (True, "yearly")
+
+
+def test_a_folder_with_no_page_takes_the_tool_command_without_a_read(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+
+    assert main(["tool", str(folder), "Cursor", "--exclude"]) == 0
+
+
+def test_brackets_nested_past_what_python_can_parse_are_skipped_and_dont_block_a_good_choice(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor", "Granola")
+    documents = stored(tmp_path / "tools", {"tool-granola": {"vendor": "Granola", "included": False, "billing": "monthly"}})
+    # Under the size limit, and deeper than Python 3.10 and 3.11 can decode.
+    (documents / "tool-cursor.json").write_text("[" * 1900, encoding="utf-8")
+
+    assert main(["tools-from-page", str(folder), str(documents)]) == 0
+
+    said = capsys.readouterr()
+    assert "Traceback" not in said.err
+    assert "1 tool choice recorded" in said.out and "1 skipped" in said.out
+    assert load_settings(folder).tool_choice("Granola", Month.of(date.today())).included is False
+    deleted = [write["doc_id"] for write in json.loads((folder / "inbox/tools/batch-1.json").read_text(encoding="utf-8"))]
+    assert deleted == ["tool-cursor", "tool-granola"]
+
+
+def test_a_parse_that_runs_out_of_stack_reads_as_no_choice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"tool-cursor": {"vendor": "Cursor", "included": False}})
+
+    def too_deep(text: str) -> object:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(tool_settings.json, "loads", too_deep)
+
+    assert tool_settings._stored_row(documents / "tool-cursor.json") is None
+
+
+def test_a_choice_sitting_in_another_tools_document_is_never_used(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor", "Perplexity")
+    documents = stored(tmp_path / "tools", {
+        "tool-cursor": {"vendor": "Perplexity", "included": False, "billing": "monthly"},
+        "tool-anything": {"vendor": "Perplexity", "included": False, "billing": "monthly"},
+    })
+
+    taken = take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24))
+
+    assert taken.applied == Applied(0, 2)
+    assert load_settings(folder).tool_choice("Perplexity", NOVEMBER) == ToolChoice()
+
+
+def test_a_tool_with_a_very_long_name_keeps_its_choice_because_the_document_names_it(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    long_name = "Northwind Assistant " + "Platform " * 12 + "Suite"
+    name_tools(folder, long_name, "Cursor")
+    section = tools_section(folder, load_settings(folder), NOVEMBER)
+    assert section is not None
+    rows = section["rows"]
+    assert isinstance(rows, list) and isinstance(rows[0], dict)
+    shown, identifier = rows[0]["vendor"], rows[0]["id"]
+    assert isinstance(shown, str) and shown != long_name and isinstance(identifier, str)
+    assert re.fullmatch(r"tool-[a-z0-9-]{1,70}", identifier)
+    # The page writes the name as it was shown, cut short, into the document the row names.
+    documents = stored(tmp_path / "tools", {identifier: {"vendor": shown, "included": False, "billing": "monthly"}})
+
+    assert take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24)).applied == Applied(1, 0)
+    assert load_settings(folder).tool_choice(long_name, NOVEMBER).included is False
+
+
+def test_two_tools_never_share_a_document_and_a_name_with_no_plain_characters_still_gets_one() -> None:
+    assert document_ids(["Cursor", "cursor!", "C.U.R.S.O.R", "…"]) == {
+        "Cursor": "tool-cursor", "cursor!": "tool-cursor-2", "C.U.R.S.O.R": "tool-c-u-r-s-o-r", "…": "tool-unnamed",
+    }
+    assert len(document_ids(["x" * 200])["x" * 200]) == len("tool-") + 60
+
+
+def test_the_runs_own_rule_check_document_is_not_a_choice_and_is_not_deleted(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {"rule-check": {"check": True}})
+
+    taken = take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24))
+
+    assert (taken.waiting, taken.applied, taken.batch) == (0, Applied(0, 0), None)
+
+
+def test_a_document_too_big_to_be_a_choice_is_skipped_even_when_it_reads_as_one(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {})
+    padded = json.dumps({"vendor": "Cursor", "included": False, "billing": "monthly"}) + " " * 3000
+    (documents / "tool-cursor.json").write_text(padded, encoding="utf-8")
+
+    assert take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24)).applied == Applied(0, 1)
+    assert load_settings(folder).tool_choice("Cursor", NOVEMBER).included is True
+
+
+def test_documents_past_the_most_a_page_could_hold_are_counted_as_skipped(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    documents = stored(tmp_path / "tools", {f"tool-extra-{number:03d}": {"vendor": "Nobody"} for number in range(205)})
+
+    taken = take_from_page(folder, documents, NOVEMBER, date(2026, 11, 24))
+
+    assert (taken.waiting, taken.applied) == (205, Applied(0, 205))
+    assert len(json.loads((folder / "inbox/tools/batch-1.json").read_text(encoding="utf-8"))) == 200
+
+
+@pytest.mark.parametrize("included", ["yes", 1, 0, None, "false"])
+def test_included_must_be_true_or_false_and_nothing_else_counts_as_either(tmp_path: Path, included: object) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+
+    assert apply_rows(folder, [{"vendor": "Cursor", "included": included, "billing": "yearly"}], NOVEMBER) == Applied(0, 1)
+    assert load_settings(folder).tool_choice("Cursor", NOVEMBER) == ToolChoice()
+
+
+def test_settings_the_next_command_couldnt_read_are_never_written(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Cursor")
+    before = (folder / SETTINGS_FILE_NAME).read_text(encoding="utf-8")
+    monkeypatch.setattr(tool_settings, "_choice_fields", lambda choice: {"included": "sometimes"})
+
+    with pytest.raises(SettingsError):
+        set_tool(folder, "Cursor", NOVEMBER, included=False)
+
+    assert (folder / SETTINGS_FILE_NAME).read_text(encoding="utf-8") == before
+    assert not list(folder.glob("*.partial"))
+
+
+def test_a_choice_recorded_for_a_later_month_than_the_page_shows_is_said_on_that_page(tmp_path: Path) -> None:
+    folder = new_workspace(tmp_path)
+    name_tools(folder, "Granola")
+    # The refresh on December 1 still shows November, and the choice made that morning starts in December.
+    set_tool(folder, "Granola", Month(2026, 12), included=False)
+
+    section = tools_section(folder, load_settings(folder), NOVEMBER)
+
+    assert section is not None
+    rows = section["rows"]
+    assert isinstance(rows, list) and isinstance(rows[0], dict)
+    assert rows[0]["included"] is True
+    assert rows[0]["later"] == {
+        "included": False, "billing": "monthly", "from": "2026-12",
+        "text": "From December: left out of the analysis and billed monthly.",
+    }
+    december = tools_section(folder, load_settings(folder), Month(2026, 12))
+    assert december is not None and isinstance(december["rows"], list) and isinstance(december["rows"][0], dict)
+    assert december["rows"][0]["later"] is None

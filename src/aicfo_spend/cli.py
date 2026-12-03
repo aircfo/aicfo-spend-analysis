@@ -23,7 +23,7 @@ from aicfo_spend.report import build_month, describe_change, summarize
 from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Settings, load_settings
 from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_schedule, describe_setup, record_schedule, setup_problems, setup_stages
 from aicfo_spend.spend_table import write_spend_csv
-from aicfo_spend.tool_settings import describe_from_page, set_tool, take_from_page
+from aicfo_spend.tool_settings import check_page_was_read, describe_from_page, set_tool, take_from_page, waiting_document
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
 from aicfo_spend.workspace import create_workspace
 
@@ -128,6 +128,10 @@ def _parser() -> argparse.ArgumentParser:
     )
     from_page.add_argument("folder", help="the workspace folder")
     from_page.add_argument("documents", help="the folder the page's `tools` collection was read into")
+    from_page.add_argument(
+        "--version", action="append", default=[], metavar="DOCUMENT=VERSION",
+        help="the version the database gave a document when it was read, like tool-cursor=12; give one for each document",
+    )
 
     save = commands.add_parser("save", help="save a download into the workspace, once and read-only")
     save.add_argument("folder", help="the workspace folder")
@@ -241,13 +245,30 @@ def _run_schedule(args: argparse.Namespace) -> int:
 
 
 def _run_tools_from_page(args: argparse.Namespace) -> int:
-    print(describe_from_page(take_from_page(Path(args.folder), Path(args.documents), Month.of(date.today()))))
+    versions: dict[str, str] = {}
+    for pair in args.version:
+        name, equals, version = pair.partition("=")
+        if not equals or not name or not version:
+            raise InputError("a --version is a document's name, an equals sign and its version, like tool-cursor=12")
+        versions[name] = version
+    today = date.today()
+    print(describe_from_page(take_from_page(Path(args.folder), Path(args.documents), Month.of(today), today, versions)))
     return 0
 
 
 def _run_tool(args: argparse.Namespace) -> int:
+    workspace = Path(args.folder).expanduser()
+    today = date.today()
+    load_settings(workspace)
+    check_page_was_read(workspace, today)
     included = False if args.exclude else True if args.include else None
-    print(set_tool(Path(args.folder).expanduser(), args.vendor, Month.of(date.today()), included, args.billing))
+    print(set_tool(workspace, args.vendor, Month.of(today), included, args.billing))
+    document = waiting_document(workspace, args.vendor)
+    if document is not None:
+        print(
+            f"If the page's `tools` collection held `{document}` when it was read, delete that document once the "
+            "folder is stored, pinned with the version it had, so the page stops showing an older choice as pending."
+        )
     return 0
 
 
