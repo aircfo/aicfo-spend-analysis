@@ -173,7 +173,7 @@ def describe_forecast(forecast: Forecast) -> str:
         lines.append("")
     if forecast.other_tools:
         lines.append(f"{COMPANY_WIDE_TOOLS}: what each was paid in the last whole month saved, or this month so far if that's more; "
-                     "a charge not repeated in the whole month after it is taken as yearly and counted at a twelfth a month.")
+                     "a tool marked as billed yearly counts a twelfth of its charge a month.")
     for product in USAGE_PRODUCTS:
         months = forecast.history[product]
         if months:

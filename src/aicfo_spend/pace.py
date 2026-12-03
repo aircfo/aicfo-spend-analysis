@@ -38,7 +38,7 @@ from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import USAGE_PRODUCTS, forecast_after
 from aicfo_spend.months import Month
 from aicfo_spend.names import bounded
-from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, ToolsPace, other_ai_spend, tools_pace
+from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, ToolsPace, forecast_as_yearly, other_ai_spend, tools_pace
 from aicfo_spend.raw_store import saved_files
 from aicfo_spend.report import (
     PRODUCT_HEADINGS,
@@ -91,6 +91,9 @@ class Plan:
     # saved forecast holds none yet: it was saved before any could be made.
     other_tools: dict[str, Decimal] | None = None
     other_tools_added_on: date | None = None
+    # The tools the forecast took as billed yearly, so each amount is a twelfth of a charge. A
+    # tool whose billing is changed after this isn't compared with the amount saved here.
+    other_tools_yearly: tuple[str, ...] = ()
 
     @property
     def covers(self) -> tuple[str, ...]:
@@ -110,6 +113,7 @@ class Spike:
 def _plan_of(
     parts: dict[str, PlanPart], made_as_of: date, saved_on: date,
     other_tools: dict[str, Decimal] | None = None, other_tools_added_on: date | None = None,
+    other_tools_yearly: tuple[str, ...] = (),
 ) -> Plan:
     by_team: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for part in parts.values():
@@ -117,7 +121,7 @@ def _plan_of(
             by_team[team] += amount
     by_product = {product: sum(parts[product].by_team.values(), ZERO) for product in PRODUCTS if product in parts}
     return Plan(sum(by_product.values(), ZERO), made_as_of, saved_on, by_product, dict(by_team), parts,
-                other_tools, other_tools_added_on)
+                other_tools, other_tools_added_on, other_tools_yearly)
 
 
 @dataclass(frozen=True)
@@ -286,6 +290,7 @@ def pace_of(
     compared: dict[str, Decimal] = {}
     waiting: tuple[str, ...] = ()
     tools_forecast_by_vendor: dict[str, Decimal] | None = None
+    tools_forecast_yearly: tuple[str, ...] = ()
     if plan is not None:
         waiting = tuple(
             product for product in USAGE_PRODUCTS
@@ -301,6 +306,7 @@ def pace_of(
         compared = {team: sum((amount for product, amount in cells.items() if product in compares), ZERO)
                     for team, cells in rounded_projected.items()}
         tools_forecast_by_vendor = plan.other_tools
+        tools_forecast_yearly = plan.other_tools_yearly
     daily: dict[date, Decimal] = defaultdict(lambda: ZERO)
     for series in this_month.values():
         for day, by_team in series.days.items():
@@ -309,7 +315,8 @@ def pace_of(
         month, through, _by_team(rounded_so_far), _by_team(rounded_projected), plan,
         [_spike_alert(spike) for spike in spikes], notes,
         _by_product(rounded_so_far), _by_product(rounded_projected), compared, rounded_so_far, rounded_projected,
-        tools_pace(workspace, month, settings, tools_forecast_by_vendor, closed=month.last_day < today),
+        tools_pace(workspace, month, settings, tools_forecast_by_vendor, closed=month.last_day < today,
+                   forecast_yearly=tools_forecast_yearly),
         spikes, dict(sorted(daily.items())), waiting,
     )
     pace.alerts.extend(_over_pace(pace, settings.alerts))
@@ -371,14 +378,17 @@ def plan_for(
     # The tools are added once too, the first time any of them has something to forecast from.
     other_tools = saved.other_tools if saved is not None else None
     other_tools_added_on = saved.other_tools_added_on if saved is not None else None
+    other_tools_yearly = saved.other_tools_yearly if saved is not None else ()
     tools_added = False
     if other_tools is None and forecast.other_tools:
         other_tools, other_tools_added_on, tools_added = dict(forecast.other_tools), today, True
+        other_tools_yearly = tuple(forecast_as_yearly(settings, month, other_tools))
     if not added and not tools_added:
         assert saved is not None
         return saved, _plan_notes(saved, month, needed, without_history)
     parts.update(added)
-    plan = _plan_of(parts, made_as_of, saved.saved_on if saved is not None else today, other_tools, other_tools_added_on)
+    plan = _plan_of(parts, made_as_of, saved.saved_on if saved is not None else today, other_tools, other_tools_added_on,
+                    other_tools_yearly)
     document: dict[str, object] = {
         "month": month.label,
         "made_as_of": made_as_of.isoformat(),
@@ -397,6 +407,8 @@ def plan_for(
         document["other_ai_tools"] = {
             "added_on": other_tools_added_on.isoformat(),
             "by_vendor": {vendor: f"{amount:f}" for vendor, amount in sorted(other_tools.items())},
+            # The vendors whose amount is a twelfth of a charge billed yearly.
+            "yearly": list(other_tools_yearly),
         }
     path.parent.mkdir(parents=True, exist_ok=True)
     # Written beside the final name, then renamed, so a crash can't leave half a plan.
@@ -640,7 +652,7 @@ def score_saved_forecast(workspace: Path, settings: Settings, plan: Plan, actual
         forecast = sum((plan.by_product[product] for product in covers), ZERO)
     spent = sum((row.amount_usd for row in actual.rows if row.product in covers), ZERO)
     partial = any(row.amount_usd for row in actual.rows if row.product not in covers)
-    tools = tools_pace(workspace, month, settings, plan.other_tools, closed=True)
+    tools = tools_pace(workspace, month, settings, plan.other_tools, closed=True, forecast_yearly=plan.other_tools_yearly)
     tools_in_time = late or plan.other_tools_added_on is None or plan.other_tools_added_on <= by_day
     with_tools = bool(plan.other_tools) and tools_in_time and tools is not None and tools.through == month.last_day
     tools_actual = ZERO
@@ -706,7 +718,10 @@ def read_plan(path: Path) -> Plan:
                 raise InputError(problem)
             parts[product] = PlanPart(date.fromisoformat(added_on), {str(team): Decimal(value) for team, value in by_team.items()})
         # The totals are worked out from the parts, so the file can't say one thing in two places.
-        return _plan_of(parts, made_as_of, saved_on, other_tools, other_tools_added_on)
+        yearly = tools.get("yearly", []) if isinstance(tools, dict) else []
+        if not isinstance(yearly, list) or not all(isinstance(vendor, str) and vendor in (other_tools or {}) for vendor in yearly):
+            raise InputError(problem)
+        return _plan_of(parts, made_as_of, saved_on, other_tools, other_tools_added_on, tuple(str(vendor) for vendor in yearly))
     except (InvalidOperation, ValueError):
         raise InputError(problem) from None
 
