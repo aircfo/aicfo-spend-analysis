@@ -23,7 +23,7 @@ from aicfo_spend.months import Month
 from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, fullest_in_month, saved_files
 from aicfo_spend.report import month_directory
 from aicfo_spend.sources.people import read_people_file
-from aicfo_spend.vendors.anthropic.spend_export import read_export_usage
+from aicfo_spend.vendors.anthropic.spend_export import OTHER_NAME, read_export_usage
 
 USAGE_FILE_NAME = "usage.csv"
 # The share of fresh tokens the busiest tenth of people use; below 10 people a tenth is no one.
@@ -127,6 +127,15 @@ def top_share(usage: MonthUsage) -> Decimal | None:
     return Decimal(sum(by_person[:top])) / Decimal(sum(by_person))
 
 
+def other_name_share(usage: MonthUsage) -> Decimal | None:
+    """The share of the month's fresh tokens on rows whose product or model name was replaced; None with no tokens."""
+    fresh = sum(row.fresh_tokens for row in usage.rows)
+    if not fresh:
+        return None
+    replaced = sum(row.fresh_tokens for row in usage.rows if OTHER_NAME in (row.product, row.model))
+    return Decimal(replaced) / Decimal(fresh)
+
+
 def people(count: int) -> str:
     return f"{count} {'person' if count == 1 else 'people'}"
 
@@ -144,6 +153,8 @@ def write_usage_csv(usage: MonthUsage, path: Path) -> None:
 # An agent reads this summary, and an export chooses its own product and model names, so
 # the lists stop at the busiest few however many the file brings. usage.csv holds them all.
 MOST_LINES = 8
+# Above this share of the month's fresh tokens, the report says what the "(other)" rows are.
+OTHER_NAME_SHARE_TO_SAY = Decimal("0.05")
 
 
 def _busiest(totals: dict[str, Totals], line: Callable[[str, Totals], str]) -> list[str]:
@@ -179,4 +190,12 @@ def summarize_usage(usage: MonthUsage) -> str:
         totals_by(usage.rows, lambda row: row.model),
         lambda model, totals: f"    {model}: {totals.fresh_tokens / fresh:.0%} of fresh tokens, ${totals.extra_usd:,.2f} extra usage",
     )
+    other = other_name_share(usage)
+    if other is not None and other > OTHER_NAME_SHARE_TO_SAY:
+        # The names themselves were replaced when the export was saved, and are never printed.
+        lines += [
+            "",
+            f"  {other:.0%} of fresh tokens are on rows named {OTHER_NAME}: product or model names the tool couldn't keep "
+            "when the export was saved are grouped there. The usage is counted; only the names are missing.",
+        ]
     return "\n".join(lines)

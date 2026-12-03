@@ -87,6 +87,33 @@ def test_save_refuses_an_export_named_for_other_days(tmp_path: Path, capsys: pyt
     assert not list((workspace / "raw").glob("*/*"))
 
 
+@pytest.mark.parametrize("suffix", [" (1)", " (12)", "(3)"])
+def test_save_takes_a_download_the_browser_numbered_and_saves_it_without_the_number(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], suffix: str
+) -> None:
+    """Chrome names a second download of the same export "<name> (1).csv" while the first is still in the folder."""
+    workspace = a_workspace(tmp_path)
+    export = an_export(tmp_path / "Downloads", f"spend-report-acme-2026-10-01-to-2026-10-28{suffix}.csv")
+
+    status = main(["save", str(workspace), "claude-spend-export", "--start", "2026-10-01", "--end", "2026-10-28",
+                   "--file", str(export)])
+
+    assert status == 0
+    (saved,) = (workspace / "raw").glob("*/*")
+    assert saved.name.startswith("claude-spend-export_2026-10-01_2026-10-28_saved-") and "(" not in saved.name and " " not in saved.name
+
+
+def test_save_still_refuses_a_numbered_download_named_for_other_days(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    workspace = a_workspace(tmp_path)
+    export = an_export(tmp_path / "Downloads", "spend-report-acme-2026-10-01-to-2026-10-27 (1).csv")
+
+    status = main(["save", str(workspace), "claude-spend-export", "--start", "2026-10-01", "--end", "2026-10-28",
+                   "--file", str(export)])
+
+    assert status == 1
+    assert "is named for 2026-10-01 to 2026-10-27" in capsys.readouterr().err
+
+
 def test_save_can_remove_the_downloaded_copy_once_it_is_saved(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     workspace = a_workspace(tmp_path)
     export = an_export(tmp_path / "Downloads", "spend-report-acme-2026-10-01-to-2026-10-28.csv")

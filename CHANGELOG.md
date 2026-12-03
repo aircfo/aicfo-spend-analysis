@@ -2,6 +2,14 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semantic versioning](https://semver.org/). Each release's wheel is attached to its GitHub Release. The `ai-spend-analysis` skill ships in the same release; a copy of its folder on its own pins that wheel by SHA-256.
 
+## Unreleased
+
+### Fixed
+
+- A product name of four to six words is kept. claude.ai names a product "Chat and Cowork unified", and a name of more than three words was saved as `(other)`, which hid a large share of a company's use behind one row. A product or model name may now be up to six plain words; the 40 characters overall and the plain alphabet, which are what keep a sentence out of a report, are unchanged. An export already saved with `(other)` in it is mended by saving the original export again for the same days: every reader takes the later save.
+- `report` says what `(other)` is when it matters: one line when rows named `(other)` carry more than 5% of the month's fresh tokens, giving the share and saying that names the tool couldn't keep are grouped there. The original names are never printed.
+- A spend export the browser numbered is taken as it is. Chrome names a second download of the same export `<name> (1).csv` while the first is still in the folder; `save --file` and a file dropped on the page read the days from such a name as before, and the saved copy's own name never carries the number. Tests now hold that.
+
 ## [1.0.0rc2] — 2026-12-03
 
 ### Changed
