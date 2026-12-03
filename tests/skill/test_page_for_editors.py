@@ -423,3 +423,59 @@ def test_with_no_tools_named_in_settings_there_is_no_tools_section_and_nothing_i
 
     assert shown_in(did)["tools-body"] == ""
     assert "tools" not in [op["collection"] for op in ops(did, "read")]
+
+
+def with_tools(acme: Json, rows: list[Json]) -> Json:
+    section = acme["tools_settings"]
+    assert isinstance(section, dict)
+    return {**acme, "tools_settings": {**section, "rows": rows}}
+
+
+def tool_row(vendor: str, identifier: object, **more: object) -> Json:
+    return {"vendor": vendor, "id": identifier, "included": True, "billing": "monthly", "paid_this_month_cents": 100,
+            "last_paid_cents": 100, "last_paid_month": "2026-11", "yearly_charge_cents": None, "later": None, **more}
+
+
+@needs_node
+def test_a_tool_is_saved_to_the_document_the_engine_named_even_when_its_name_was_cut_short(acme: Json, tmp_path: Path) -> None:
+    shown_name = "Northwind Assistant Platform Platform Platform Platform Platform Platform Pla…"
+    data = with_tools(acme, [tool_row(shown_name, "tool-northwind-assistant-platform")])
+    did = run_page(page_of(tmp_path, data, drop_offs=True), editor(steps=[
+        {"click": "tools-edit"},
+        {"tick": "tool-included-tool-northwind-assistant-platform", "on": False},
+        {"click": "tools-save"},
+    ]))
+
+    assert [(op["path"], op["data"]) for op in writes(did)] == [
+        ("tools/tool-northwind-assistant-platform", {"vendor": shown_name, "included": False, "billing": "monthly"}),
+    ]
+
+
+@needs_node
+def test_a_tool_row_without_a_plain_document_name_of_its_own_is_left_out(acme: Json, tmp_path: Path) -> None:
+    data = with_tools(acme, [
+        tool_row("Cursor", "tool-cursor"),
+        tool_row("Granola", "tool-cursor"),  # another tool's document
+        tool_row("Perplexity", "tools/../workspace/index"),
+        tool_row("Wispr", "tool-" + "w" * 90),
+        tool_row("Unnamed", None),
+    ])
+    did = run_page(page_of(tmp_path, data, drop_offs=True), editor(steps=[{"click": "tools-edit"}]))
+
+    lines = shown_in(did)["tools-body"].splitlines()[1:]
+    assert len(lines) == 1 and lines[0].startswith("Cursor")
+    assert [field for field in open_fields(did) if field.startswith("tool-")] == ["tool-included-tool-cursor", "tool-billing-tool-cursor"]
+
+
+@needs_node
+def test_a_choice_recorded_for_next_month_is_said_and_is_not_pending(acme: Json, tmp_path: Path) -> None:
+    later: Json = {"included": False, "billing": "monthly", "from": "2026-12", "text": "From December: left out of the analysis and billed monthly."}
+    data = with_tools(acme, [tool_row("Granola", "tool-granola", later=later)])
+    did = run_page(page_of(tmp_path, data, drop_offs=True), editor(steps=[{"click": "tools-edit"}]))
+    shown = shown_in(did)
+
+    line = shown["tools-body"].splitlines()[1]
+    assert line.startswith("GranolaFrom December: left out of the analysis and billed monthly.")
+    assert "Pending" not in line
+    # Edit opens on what the next refresh will use, so saving unchanged writes nothing.
+    assert writes(did) == []

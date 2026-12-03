@@ -2262,16 +2262,21 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
   const section = data && data.tools_settings && typeof data.tools_settings === "object" ? data.tools_settings : null;
   const billings = (section && Array.isArray(section.billings) ? section.billings : []).filter((each) => typeof each === "string" && /^[a-z]{1,20}$/.test(each));
-  // One row per tool, each with the name of its document: only letters, digits and dashes, and never shared by two tools.
+  // One row per tool, each with the name of its document, which the engine gives: the refresh
+  // takes a choice only from the document it named for that tool. A row without a plain name
+  // of its own, or sharing one, is left out: its choice could never be read.
   const ids = new Map();
   const tools = (section && Array.isArray(section.rows) ? section.rows : []).filter((row) => {
     if (!row || typeof row.vendor !== "string" || !row.vendor || typeof row.included !== "boolean" || !billings.includes(row.billing) || ids.has(row.vendor)) return false;
-    const base = "tool-" + (row.vendor.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "unnamed");
-    let id = base;
-    for (let copy = 2; [...ids.values()].includes(id); copy += 1) id = base + "-" + copy;
-    ids.set(row.vendor, id);
+    if (typeof row.id !== "string" || !/^tool-[a-z0-9-]{1,70}$/.test(row.id) || [...ids.values()].includes(row.id)) return false;
+    ids.set(row.vendor, row.id);
     return true;
   });
+  // A choice the refresh recorded for a later month than this page shows, in the engine's words.
+  const later = (row) => {
+    const next = row.later;
+    return next && typeof next === "object" && typeof next.included === "boolean" && billings.includes(next.billing) ? next : null;
+  };
   const body = byId("tools-body");
   const status = byId("tools-status");
   const stored = new Map();
@@ -2289,8 +2294,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
   const same = (one, other) => one.included === other.included && one.billing === other.billing;
   // What the next refresh will use: a stored choice when there is one, or what the engine used this time.
-  const saved = (row) => stored.get(row.vendor) || { included: row.included, billing: row.billing };
-  const waiting = (row) => stored.has(row.vendor) && !same(stored.get(row.vendor), row);
+  const recorded = (row) => { const next = later(row) || row; return { included: next.included, billing: next.billing }; };
+  const saved = (row) => stored.get(row.vendor) || recorded(row);
+  const waiting = (row) => stored.has(row.vendor) && !same(stored.get(row.vendor), recorded(row));
   const chosen = (row) => edits.get(row.vendor) || saved(row);
 
   // The row's own fields are marked where they stand, never redrawn, so the keyboard stays on the field in use.
@@ -2330,6 +2336,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       const tr = rows.insertRow();
       const name = make("td", "", row.vendor);
       if (isCents(row.yearly_charge_cents)) name.appendChild(make("span", "under-name", money(row.yearly_charge_cents) + " in yearly charges, counted a twelfth a month"));
+      if (later(row) && typeof later(row).text === "string") name.appendChild(make("span", "under-name", later(row).text.slice(0, 200)));
       if (waiting(row)) {
         const pending = make("span", "under-name");
         pending.appendChild(make("span", "tag warn", "Pending until the next refresh"));
