@@ -96,8 +96,8 @@ up yet. Nothing ticks a stage off by hand, with one exception the engine can't s
 itself: whether a daily refresh is scheduled, which you record with `schedule` (stage 6).
 **A run nobody is watching never starts a stage**: setup needs the operator's answers. It
 can still complete one, when an export someone dropped on the page is saved, or a seat is
-set on the page's Seats tab. Say so in that run's summary: which stage is now done, and
-that the month's plan gained that part or doesn't cover it yet (`pace` says which). It
+set on the seat roster in the page's Settings. Say so in that run's summary: which stage is now done, and
+that the month's forecast gained that part or doesn't cover it yet (`pace` says which). It
 never asks a question either: where a step says "ask", a run nobody is watching puts what it
 would have asked about in its summary and changes nothing.
 
@@ -186,7 +186,7 @@ Ask the operator only for the company's name. Everything else comes from Ramp.
    operator can forward, and carry on with what is connected.
 3. **Save Ramp's numbers.** Do Daily refresh step 4's first three items: API spend by key,
    Ramp's total for each vendor, and People. Then save the first two again for the whole
-   month before the one being refreshed, so the forecast, the plan and the change from last
+   month before the one being refreshed, so the forecast and the change from last
    month have something to stand on. Ramp's `to_date` is exclusive, so a whole month is
    `from_date` = its 1st and `to_date` = the 1st of the month after (September is
    `2026-09-01` to `2026-10-01`), and it's saved with `--start` its 1st and `--end` its last
@@ -305,9 +305,10 @@ Adds who holds which seat, so seat costs land on the right team and unused seats
 **It needs stage 3 first**: a seat on the roster must be one settings price. If stage 3
 isn't done, do it first.
 
-The roster is the dashboard page's **Seats** tab, where anyone who can edit the page changes
-a seat or a team from a dropdown, and the engine reads `people.csv`, which is written from
-it. The tab's rows live in the page's shared database, which you read and write with the
+The roster is the **Seat Roster** on the dashboard page's **Settings**, which only people who
+can edit the page see: behind "Edit roster" they correct a seat from a dropdown, and the
+engine reads `people.csv`, which is written from it. It changes nobody's real seat. The
+roster's rows live in the page's shared database, which you read and write with the
 `ArtifactData` tool.
 
 1. **Defaults first.** Ask two questions with your multiple-choice question tool if you have
@@ -317,7 +318,7 @@ it. The tab's rows live in the page's shared database, which you read and write 
    - "And on ChatGPT?" Offer each OpenAI seat type, plus **No account**.
 
    Recommend nothing; the operator knows their company.
-2. **Fill the tab.**
+2. **Fill the roster.**
    - Write `$FOLDER/roster.json` as `{"kept_in": "dashboard", "defaults": {"anthropic":
      "<type or none>", "openai": "<type or none>"}}`, keeping anything else the file holds.
    - If you read the members pages in stage 3, write what they show to
@@ -334,13 +335,14 @@ it. The tab's rows live in the page's shared database, which you read and write 
      `members.json`.
    - Show the operator the teams `report` lists and ask whether they're right. A team that's
      wrong for everyone is fixed in Ramp; one person's is changed on their row.
-   - Tell the operator the roster is the Seats tab, and that **only people they give edit
-     access can see it or change it**: names, emails, teams and seat types, but no spend.
-     Everyone else who opens the page sees the seat counts from the last refresh.
+   - Tell the operator the roster is the Seat Roster in the page's Settings, and that
+     **only people they give edit access can see it or change it**: names, emails, teams and
+     seat types, but no spend. Everyone else who opens the page sees no Settings, and the
+     seat counts from the last refresh.
 3. **Check against the export**, if stage 2 is done, and only with the operator there: a
    run nobody is watching skips this step. The claude.ai spend export lists
    everyone who used Claude in its period, $0 included. With a whole month's export saved,
-   read the Seats tab as in step 4 and run:
+   read the seat roster as in step 4 and run:
 
    ```
    python3 "$SKILL/scripts/roster_to_people.py" "$FOLDER" "$FOLDER/inbox/seats-read" \
@@ -356,7 +358,7 @@ it. The tab's rows live in the page's shared database, which you read and write 
 
    Built from the member lists, the roster already has everyone's real seat. Built from the
    defaults alone, what's left is premium seats and anyone whose ChatGPT seat differs: the
-   operator changes those few in the Seats tab, or you change them with `ArtifactData`
+   operator corrects those few in Settings, under Seat Roster, or you change them with `ArtifactData`
    `update`, pinned with the `version` you read, and say what changed. Never guess a seat
    type or a team, because a wrong guess files someone's spend under the wrong team.
 4. **Write `people.csv`.** Read the whole `seats` collection with `ArtifactData` `list`
@@ -446,8 +448,31 @@ would help, and run the numbers and publish after any of them.
   Ramp names the payee, and check it with `settings`. For each one, say whether Ramp's AI
   spend settings can connect it, as `ramp_get_ai_token_spend_connections` shows for the
   providers already there; if so, the Ramp admin adds its key the same way. Until the
-  tool reads a vendor's own usage, its spend shows on the Spend tab as "Other AI tools",
-  kept out of the teams, totals and forecast.
+  tool reads a vendor's own usage, its spend counts in the totals, the pace and the forecast
+  as one group on no team, "Company-wide tools". See "Tools" just below for leaving one out
+  or marking one as billed yearly.
+- **Tools: which count, and how each is billed.** The operator decides both; the engine
+  guesses neither. A tool counts and is billed monthly until they say otherwise. People who
+  can edit the dashboard page can also choose both in its Settings, under **Tools**
+  ("Edit tools", then "Save changes"); a choice made there reads "Pending until the next
+  refresh" on the page. From the command line:
+  - `aicfo-spend tool <folder> <vendor> --exclude` leaves its spend out of every total and
+    forecast from this month on; `--include` counts it again.
+  - `aicfo-spend tool <folder> <vendor> --billing yearly` spreads each of its charges over
+    twelve months, a twelfth a month, so one yearly bill isn't expected again next month;
+    `--billing monthly` puts it back.
+  The command prints one sentence saying what it recorded. If it adds that no charge to
+  the tool is saved in the last twelve months, the yearly bill was paid before the saved
+  history begins and the tool counts $0 until it's saved: ask which month it was charged
+  in, call `ramp_reporting_query` for that whole month as the daily refresh does for spend
+  by vendor, and `save` it as `ramp-vendor-spend`. A choice starts this month:
+  months that have ended keep their numbers, and a billing change made after the month's
+  forecast was saved shows as "not in forecast" for that tool until next month's forecast.
+  Ask about a tool once, and only while the operator is there, when either is true: it was
+  paid in a whole month and nothing in the whole month after ("Did you cancel it, or is it
+  billed once a year?"), or one charge is several times what its usual month is. Until they
+  answer, a tool that stopped being paid counts as cancelled, at $0. An unattended run never
+  asks and never runs `tool`.
 - **What each API key is for.** The report splits API spend by cost category, such as R&D,
   go-to-market or cost of revenue, which is how a finance team books it. A key with a
   `Cost category` tag in Ramp uses that tag. For the rest, call `ramp_api_key_spend` for
@@ -614,7 +639,7 @@ watching never starts a stage. With someone there, finish by offering the next s
      `department_name` and `is_inactive` to `$FOLDER/inbox/ramp-people.json`, then run
      `save ramp-people --start <today> --file "$FOLDER/inbox/ramp-people.json"`.
      Then, **only when `roster.json` says `"kept_in": "dashboard"`** (Setup stage 4 filled
-     the Seats tab), add anyone new: read the Seats tab as in
+     the seat roster), add anyone new: read the seat roster as in
      Setup stage 4 step 4, and run
      `python3 "$SKILL/scripts/seat_rows.py" "$FOLDER" "$FOLDER/inbox/seat-rows" --existing
      "$FOLDER/inbox/seats-read"`, which leaves out everyone already on it. Write its batches as in
@@ -639,8 +664,8 @@ watching never starts a stage. With someone there, finish by offering the next s
    - Delete each inbox file once its save succeeds.
    - **The roster,** only when `roster.json` says `"kept_in": "dashboard"`, whether or not
      `setup` shows Teams and seats done yet, since that stage is done only once someone on
-     the tab holds a seat: redo Setup stage 4 step 4 every run, which writes `people.csv` from the Seats
-     tab, so a seat changed there counts from this refresh on. Name in the summary anyone
+     the roster holds a seat: redo Setup stage 4 step 4 every run, which writes `people.csv` from the seat
+     roster, so a seat changed there counts from this refresh on. Name in the summary anyone
      whose seats differ from the last `people.csv`. Without that line in `roster.json`, leave
      `people.csv` alone.
 5. **Save the spend export**, only when the Claude usage export is done; before that, skip
@@ -777,13 +802,13 @@ watching never starts a stage. With someone there, finish by offering the next s
    The capabilities, always all of them together, because passing any replaces the whole set:
    `{"db": {"rules": [{"path": "workspace", "read": "admin", "write": "admin"}, {"path":
    "inbox", "read": "admin", "write": "admin"}, {"path": "seats", "read": "admin", "write":
-   "admin"}, {"path": "status", "read": "view", "write": "admin"}]}, "user": {}}`. The Seats
-   tab needs `db` and `user`. The rules keep the folder's copy, dropped files (see
+   "admin"}, {"path": "status", "read": "view", "write": "admin"}]}, "user": {}}`. Settings,
+   with the seat roster, the tools and the drop panel, needs `db` and `user`. The rules keep the folder's copy, dropped files (see
    Drop-offs) and the roster to people who can edit the page, and let only them write the
-   refresh status. Republishing never touches the Seats tab's rows. The page is private
+   refresh status. Republishing never touches the seat roster's rows. The page is private
    until the operator shares it from its Share menu. Never share it yourself. Its spend
-   shows exactly what the `visibility` setting allows; its Seats tab shows the roster only
-   to people who can edit the page, and the seat counts from the last refresh to the rest.
+   shows exactly what the `visibility` setting allows; Settings, with the roster, shows only
+   to people who can edit the page; the rest see the seat counts from the last refresh.
 9. **Write the status**, whether the run worked or not. Use the `through` of the status
    step 2 read, and its version, or the version step 3's `refuse_drops` update returned
    when this run made one. `set` `status`/`latest` to `{"ok": true or false,
@@ -852,7 +877,7 @@ re-adds the right organization's Admin key in Ramp.
 
 **Drop-offs are optional, and off until someone asks for them.** The morning run fetches the
 claude.ai export itself, so nobody needs to drop it daily. Turned on, they let someone who
-can edit the page drop a file on its Overview tab, under "Files for the Next Refresh": a
+can edit the page drop a file in its Settings, under "Files for the Next Refresh": a
 **vendor's invoice or receipt** (a PDF, up to 3 MB), which waits for a refresh a person
 started, or the **claude.ai spend export** (the CSV, under the name claude.ai gave it), for
 a day Chrome couldn't fetch it or a page refreshed in the cloud; the next refresh of any
@@ -1012,7 +1037,7 @@ unless someone exports it by hand and drops it on the page. Recommend the mornin
   with a person there, stop and tell them; in the morning run, skip the export, say so in
   the summary and the status, and carry on with the rest.
 - **Visibility is the operator's call**, as Setup stage 1 step 5 says. Anyone who can open a shared
-  output can download its rows; the Seats tab's rows only if they can edit the page.
+  output can download its rows; the seat roster's rows only if they can edit the page.
 - **A run nobody is watching only reads Ramp.** The Ramp connector also offers tools that
   create, change, approve, pay and send. The morning run and the cloud run call only the
   Ramp tools Daily refresh step 4 names. Nothing but this rule stops the others, so it holds
@@ -1067,9 +1092,9 @@ unless someone exports it by hand and drops it on the page. Recommend the mornin
 | --- | --- |
 | `scripts/run_engine.py` | The launcher: runs the engine beside this skill, or else downloads the pinned release into the run's working folder, checks its fingerprint and runs it |
 | `scripts/fetch_spend_export.py` | The claude.ai spend export on a Mac, by a fixed script (`--login` once, then daily) |
-| `scripts/seat_rows.py` | Builds the Seats tab's rows from Ramp's people list, the defaults and the member lists read in Chrome, as ready-to-write batches |
-| `scripts/roster_to_people.py` | Writes the engine's `people.csv` from the Seats tab's rows as ArtifactData saves them, leaving out and counting any row without a plain email, blanking a name or team that isn't plain words, and refusing a seat type settings don't price; `--compare` checks them against a spend export |
+| `scripts/seat_rows.py` | Builds the seat roster's rows from Ramp's people list, the defaults and the member lists read in Chrome, as ready-to-write batches |
+| `scripts/roster_to_people.py` | Writes the engine's `people.csv` from the seat roster's rows as ArtifactData saves them, leaving out and counting any row without a plain email, blanking a name or team that isn't plain words, and refusing a seat type settings don't price; `--compare` checks them against a spend export |
 | `scripts/build_dashboard_page.py` | Puts the engine's `dashboard.json` into `dashboard_page.html`, giving one page to publish that carries its own data, with the logo beside it |
-| `scripts/dashboard_page.html` | The page, in tabs: Overview (the month's verdict and why, four numbers, spend vs. plan by team, savings opportunities, top spenders and, for people who can edit the page, files for the next refresh), Spend (every team against plan, vendors, API by purpose, other AI tools, everyone, API keys, what isn't on a team, the bill check), Usage (who uses Claude, by team, product and model, top users), Forecast (monthly spend and next month by team, with a what-if), Seats (seat use and, for people who can edit the page, the editable roster) and Savings (opportunities and what done ones saved) |
+| `scripts/dashboard_page.html` | The page, in tabs: Overview (what the month is on pace for against its forecast and why, each spend type, four numbers, the month day by day, actions, every team against its forecast, savings opportunities, and the setup steps while any is left), Spend (teams, API keys, people, API by purpose, vendors), Forecast (one sentence on next month, monthly spend, a what-if, next month by team), Savings (opportunities, check-ins, seat use, savings already made) and Usage (Claude use by team, product and model); and Settings, only for people who can edit the page (what the last refresh read, the setup steps, "Files for the Next Refresh", which is the drop panel, and "Seat Roster", which is corrections to the seat roster). The page reads the `seats`, `tools` and `inbox` collections only after the runtime says the viewer can edit, and the database's rules refuse everyone else; viewers get seat counts from the data inside the page |
 | `scripts/aircfo-logo.png` | The airCFO wordmark in the page's masthead, published beside the page |
 | `references/security-overview.md` | One page for an IT or security reviewer: what data goes where, and who can see it |

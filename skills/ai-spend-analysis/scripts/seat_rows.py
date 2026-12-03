@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Build the Seats tab's rows: everyone on the roster, each at the seat they really hold.
+"""Build the seat roster's rows: everyone on the roster, each at the seat they really hold.
 
 Usage:
-  python3 seat_rows.py <folder> <out folder> [--members <member lists file>] [--existing <Seats tab rows>]
+  python3 seat_rows.py <folder> <out folder> [--members <member lists file>] [--existing <seat roster rows>]
 
 Reads Ramp's newest saved people list, the settings' seat types and the defaults in
 <folder>/roster.json. Writes one file per person into <out folder>/seats/, laid out like the
-Seats tab's own download, and beside it batch-1.json, batch-2.json and so on: lists of up to
+seat roster's own download, and beside it batch-1.json, batch-2.json and so on: lists of up to
 50 writes, each ready to pass as `writes` to one ArtifactData `batch` call on the dashboard page.
 
 --members is a JSON file of the member lists read from claude.ai's and ChatGPT's admin
@@ -19,7 +19,7 @@ anyone not on it holds none. A vendor without a list uses the default for everyo
 Someone on a member list who isn't an active Ramp user still gets a row, with no team, and
 is named so the operator can say which team they're on.
 
---existing is the Seats tab as ArtifactData saved it with `out_dir`. Anyone already on it is
+--existing is the seat roster as ArtifactData saved it with `out_dir`. Anyone already on it is
 left out, so a refresh adds only people new to Ramp and never overwrites a seat someone set.
 """
 from __future__ import annotations

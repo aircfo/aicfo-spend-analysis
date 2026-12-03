@@ -33,12 +33,11 @@ def test_every_run_proves_all_three_private_collections() -> None:
     assert "prove all three every run,\n   whichever fails first: `workspace`, `inbox` and `seats`" in SKILL
 
 
-def test_the_page_reads_the_roster_only_for_someone_who_can_edit_it() -> None:
-    start = PAGE.index("async function startSeats()")
-    body = PAGE[start : PAGE.index("startSeats();", start)]
-
-    assert body.index("viewer.canEdit()") < body.index("if (canWrite !== true)") < body.index("listen();")
-    assert PAGE.count('collection("seats")') == 1
+def test_the_page_asks_for_the_roster_the_tools_and_the_drops_in_one_place_each() -> None:
+    """Who gets them is checked by running the page (test_page_for_editors); this keeps a second, ungated read from creeping in."""
+    for collection in ("seats", "tools"):
+        assert PAGE.count(f'collection("{collection}")') == 1, collection
+    assert PAGE.count("collection(DROP_COLLECTION)") == 1
 
 
 def test_nothing_is_left_of_the_steps_that_moved_an_earlier_versions_folder() -> None:

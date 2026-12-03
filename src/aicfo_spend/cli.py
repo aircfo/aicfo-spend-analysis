@@ -6,6 +6,7 @@ import argparse
 import sys
 from collections.abc import Callable, Sequence
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from aicfo_spend import __version__
@@ -19,9 +20,10 @@ from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
 from aicfo_spend.raw_store import DATES_IN_NAME, REPLACED_NOTE, SOURCES, save_raw
 from aicfo_spend import inbox, page_store, recommendations
 from aicfo_spend.report import build_month, describe_change, summarize
-from aicfo_spend.settings import SETTINGS_FILE_NAME, Settings, load_settings
+from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Settings, load_settings
 from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_schedule, describe_setup, record_schedule, setup_problems, setup_stages
 from aicfo_spend.spend_table import write_spend_csv
+from aicfo_spend.tool_settings import set_tool
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
 from aicfo_spend.workspace import create_workspace
 
@@ -33,6 +35,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "settings": _run_settings,
         "setup": _run_setup,
         "schedule": _run_schedule,
+        "tool": _run_tool,
         "save": _run_save,
         "report": _run_report,
         "forecast": _run_forecast,
@@ -103,6 +106,19 @@ def _parser() -> argparse.ArgumentParser:
         "where", nargs="?", choices=(ON_THIS_COMPUTER, IN_THE_CLOUD, NOT_SCHEDULED),
         help="computer: a scheduled task on this computer; cloud: a cloud scheduled task; none: no task, or it was removed. "
         "Leave it out to see what's recorded",
+    )
+
+    tool = commands.add_parser(
+        "tool", help="leave one of the other AI tools out of the analysis, count it again, or say how it's billed"
+    )
+    tool.add_argument("folder", help="the workspace folder")
+    tool.add_argument("vendor", help="the tool, as settings name it, like Cursor")
+    counting = tool.add_mutually_exclusive_group()
+    counting.add_argument("--exclude", action="store_true", help="leave its spend out of every total and forecast from this month on")
+    counting.add_argument("--include", action="store_true", help="count its spend again from this month on")
+    tool.add_argument(
+        "--billing", choices=BILLINGS,
+        help="monthly: each month counts what was paid; yearly: each charge counts a twelfth a month for twelve months",
     )
 
     save = commands.add_parser("save", help="save a download into the workspace, once and read-only")
@@ -216,6 +232,12 @@ def _run_schedule(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_tool(args: argparse.Namespace) -> int:
+    included = False if args.exclude else True if args.include else None
+    print(set_tool(Path(args.folder).expanduser(), args.vendor, Month.of(date.today()), included, args.billing))
+    return 0
+
+
 def _run_save(args: argparse.Namespace) -> int:
     workspace = Path(args.folder).expanduser()
     if not (workspace / SETTINGS_FILE_NAME).exists():
@@ -259,7 +281,7 @@ def _run_report(args: argparse.Namespace) -> int:
     if args.compare:
         raise InputError(
             "report has no --compare. Comparing the roster with a claude.ai spend export is the skill's "
-            "roster_to_people.py: python3 <skill>/scripts/roster_to_people.py <folder> <Seats tab rows> --compare <export>"
+            "roster_to_people.py: python3 <skill>/scripts/roster_to_people.py <folder> <seat roster rows> --compare <export>"
         )
     workspace = Path(args.folder).expanduser()
     settings = load_settings(workspace)
@@ -286,7 +308,7 @@ def _run_report(args: argparse.Namespace) -> int:
         print("\n" + summarize_bills(month, check_bills(spend, read_bills(workspace, settings), settings)))
     other = other_ai_spend(workspace, month, settings)
     if other is not None:
-        print("\n" + summarize_other_ai_spend(month, other))
+        print("\n" + summarize_other_ai_spend(month, other, sum((row.amount_usd for row in spend.rows), Decimal(0))))
     usage = build_usage(workspace, month)
     print("\n" + summarize_usage(usage))
     usage_output = output.with_name(USAGE_FILE_NAME)
@@ -309,7 +331,7 @@ def _run_forecast(args: argparse.Namespace) -> int:
             raise InputError(
                 f"a forecast made as of {as_of} is for {forecast.month.label}; score it against that month"
             )
-        print("\n" + describe_score(forecast, build_month(workspace, month, settings)))
+        print("\n" + describe_score(forecast, build_month(workspace, month, settings), other_ai_spend(workspace, month, settings)))
     return 0
 
 

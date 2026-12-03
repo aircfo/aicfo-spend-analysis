@@ -24,6 +24,7 @@ DATA_SLOT = "__DASHBOARD_JSON__"
 TITLE_SLOT = "__TITLE__"
 DROP_OFFS_SLOT = "__DROP_OFFS__"
 ROSTER_FILE_NAME = "roster.json"
+RUN_AGAIN = "Run the engine's `dashboard` again, then this."
 
 
 def drop_offs_on(folder: Path) -> bool:
@@ -45,13 +46,29 @@ def build_page(dashboard: object, template: str, drop_offs: bool = False) -> str
     head, slot, tail = template.partition(DATA_SLOT)
     if not slot or DATA_SLOT in tail:
         raise SystemExit(f"build_dashboard_page: the template needs exactly one {DATA_SLOT}")
-    about = dashboard.get("about") if isinstance(dashboard, dict) else None
+    if not isinstance(dashboard, dict):
+        raise SystemExit(f"build_dashboard_page: the dashboard data isn't what the engine writes. {RUN_AGAIN}")
+    about = dashboard.get("about")
     company = about.get("company") if isinstance(about, dict) else ""
-    title = html.escape(f"{company} AI spend" if company else "AI spend")
-    # Every "<" in the data becomes <, which JSON reads back as "<", so no value can
-    # close the <script> that holds it.
-    payload = json.dumps(dashboard, ensure_ascii=False).replace("<", "\\u003c")
+    title = html.escape(f"{company} AI spend" if isinstance(company, str) and company else "AI spend")
+    try:
+        # Every "<" in the data becomes <, which JSON reads back as "<", so no value can
+        # close the <script> that holds it. A number that isn't one (NaN, Infinity) isn't JSON
+        # a browser reads, and half a character can't be written to a file, so both stop here.
+        payload = json.dumps(dashboard, ensure_ascii=False, allow_nan=False).replace("<", "\\u003c")
+        payload.encode("utf-8")
+    except ValueError:
+        raise SystemExit(f"build_dashboard_page: the dashboard data holds a number or a character a page can't show. {RUN_AGAIN}") from None
     return head.replace(TITLE_SLOT, title, 1) + payload + tail
+
+
+def read_dashboard(source: Path) -> object:
+    """The engine's data as it wrote it; anything else stops with what to do about it."""
+    try:
+        loaded: object = json.loads(source.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise SystemExit(f"build_dashboard_page: couldn't read {source}. {RUN_AGAIN}") from None
+    return loaded
 
 
 def dashboard_data(folder: Path, month: str | None) -> Path:
@@ -71,7 +88,7 @@ def main(argv: Sequence[str]) -> int:
         raise SystemExit(__doc__)
     folder = Path(argv[0]).expanduser()
     source = dashboard_data(folder, argv[1] if len(argv) == 2 else None)
-    page = build_page(json.loads(source.read_text(encoding="utf-8")), TEMPLATE.read_text(encoding="utf-8"), drop_offs_on(folder))
+    page = build_page(read_dashboard(source), TEMPLATE.read_text(encoding="utf-8"), drop_offs_on(folder))
     target = source.with_name("dashboard.html")
     target.write_text(page, encoding="utf-8")
     # A file of its own rather than inside the page: Claude reads the whole page before each

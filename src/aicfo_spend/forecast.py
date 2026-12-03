@@ -21,6 +21,8 @@ from pathlib import Path
 
 from aicfo_spend.assign import REASON_NOT_TIED_TO_A_KEY, seat_rows
 from aicfo_spend.months import Month
+from aicfo_spend.names import bounded
+from aicfo_spend.other_vendors import COMPANY_WIDE_TOOLS, OtherAiSpend, tools_forecast
 from aicfo_spend.report import (
     PRODUCT_HEADINGS,
     ZERO,
@@ -65,6 +67,8 @@ class Forecast:
     run_rate: dict[str, date] = field(default_factory=dict)
     # The spend types whose setup stage isn't done: left out, and shown as a dash, never as $0.
     not_set_up: frozenset[str] = frozenset()
+    # What each company-wide tool is forecast to cost; a vendor with nothing saved to go on is absent.
+    other_tools: dict[str, Decimal] = field(default_factory=dict)
 
     @property
     def ready(self) -> bool:
@@ -72,12 +76,17 @@ class Forecast:
         with nothing in them and no seats, every amount is $0, which means "not yet", not "no spend"."""
         return any(self.history.values()) and any(amount for amounts in self.by_team.values() for amount in amounts.values())
 
+    @property
+    def total(self) -> Decimal:
+        """Every team and the company-wide tools."""
+        return sum((total(amounts) for amounts in self.by_team.values()), ZERO) + sum(self.other_tools.values(), ZERO)
+
 
 def known_change_note(team: str, change: KnownChange, with_note: bool = True) -> str:
     sign = "+" if change.amount_usd >= 0 else "-"
     return (
         f"includes a known change: {sign}{dollars(abs(change.amount_usd))} of {change.product} for {team}"
-        + (f" ({change.note})" if change.note and with_note else "")
+        + (f" ({bounded(change.note)})" if change.note and with_note else "")
     )
 
 
@@ -141,7 +150,7 @@ def forecast_after(workspace: Path, settings: Settings, as_of: date) -> Forecast
                for team, amounts in by_team.items()}
     return Forecast(target, as_of, rounded, history, notes, applied, {
         product: through for product, through in run_rate.items() if current in history[product]
-    }, not_set_up)
+    }, not_set_up, tools_forecast(workspace, settings, as_of))
 
 
 def describe_forecast(forecast: Forecast) -> str:
@@ -155,10 +164,16 @@ def describe_forecast(forecast: Forecast) -> str:
         lines += [f"No forecast yet: {why}", ""]
         return "\n".join(lines + ["Notes:", *(f"  - {note}" for note in forecast.notes)])
     lines += breakdown("Team", team_order(forecast.by_team), forecast.by_team, with_total=True, not_set_up=forecast.not_set_up)
+    if forecast.other_tools:
+        tools = sum(forecast.other_tools.values(), ZERO)
+        lines += ["", f"{COMPANY_WIDE_TOOLS}: {dollars(tools)}", f"Forecast with them: {dollars(forecast.total)}"]
     if PRODUCT_SEATS not in forecast.not_set_up:
         lines += ["", f"Seats: today's people.csv and seat prices for {forecast.month.label}."]
     else:
         lines.append("")
+    if forecast.other_tools:
+        lines.append(f"{COMPANY_WIDE_TOOLS}: what each was paid in the last whole month saved, or this month so far if that's more; "
+                     "a tool marked as billed yearly counts a twelfth of its charge a month.")
     for product in USAGE_PRODUCTS:
         months = forecast.history[product]
         if months:
@@ -175,8 +190,14 @@ def describe_forecast(forecast: Forecast) -> str:
     return "\n".join(lines)
 
 
-def describe_score(forecast: Forecast, actual: MonthSpend) -> str:
-    """How far the forecast was from what happened, by team and in total."""
+def describe_score(forecast: Forecast, actual: MonthSpend, tools: OtherAiSpend | None = None) -> str:
+    """How far the forecast was from what happened, by team and in total.
+
+    `tools` is what the company-wide tools were paid in the month. They're scored, as a row of
+    their own, when the forecast holds them and that spend is saved to the month's last day;
+    otherwise both totals leave them out and the headline says so, so the total here is never
+    read against the forecast's "with them" line.
+    """
     actual_by_team = totals_by(actual.rows, lambda row: row.team)
     zeros = {product: ZERO for product in PRODUCTS}
     teams = team_order({team: actual_by_team.get(team, zeros) for team in {*forecast.by_team, *actual_by_team}})
@@ -186,10 +207,22 @@ def describe_score(forecast: Forecast, actual: MonthSpend) -> str:
         table.append(_score_row(team, total(forecast.by_team.get(team, zeros)), total(actual_by_team.get(team, zeros))))
     forecast_total = sum((total(amounts) for amounts in forecast.by_team.values()), ZERO)
     actual_total = sum((row.amount_usd for row in actual.rows), ZERO)
+    with_tools = bool(forecast.other_tools) and tools is not None and tools.through == actual.month.last_day
+    without = ""
+    if with_tools and tools is not None:
+        # Like against like: only the vendors the forecast has an amount for.
+        tools_forecast_total = sum(forecast.other_tools.values(), ZERO)
+        tools_actual = sum((amount for name, amount in tools.vendors if name in forecast.other_tools), ZERO)
+        table.append(_score_row(COMPANY_WIDE_TOOLS, tools_forecast_total, tools_actual))
+        forecast_total += tools_forecast_total
+        actual_total += tools_actual
+    elif forecast.other_tools or tools is not None:
+        without = ", without company-wide tools,"
     table.append(_score_row("Total", forecast_total, actual_total))
 
     error = forecast_total - actual_total
-    headline = f"The forecast for {forecast.month.label} was {dollars(forecast_total)}; actual spend was {dollars(actual_total)}."
+    headline = (f"The forecast for {forecast.month.label}{without} was {dollars(forecast_total)}; "
+                f"actual spend{without} was {dollars(actual_total)}.")
     if actual_total:
         headline += f" It was off by {_signed(error)} ({_percent(error, actual_total)})."
     lines = [headline, "", *aligned(table)]
@@ -213,6 +246,11 @@ def describe_score(forecast: Forecast, actual: MonthSpend) -> str:
             notes.append(f"no {product} is saved for {actual.month.label}, so its actual shows $0")
         elif covered[1] != actual.month.last_day:
             notes.append(f"{actual.month.label}'s {product} only runs through {covered[1]}, so its actual is partial")
+    if without:
+        notes.append(
+            f"company-wide tools are left out of both numbers: {actual.month.label}'s spend by vendor isn't saved to the month's last day"
+            if forecast.other_tools else "company-wide tools are left out of both numbers: the forecast has no amount for them"
+        )
     lines += ["", "Notes:", *(f"  - {note}" for note in notes)]
     return "\n".join(lines)
 

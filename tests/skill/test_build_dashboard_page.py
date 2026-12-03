@@ -44,6 +44,25 @@ class BuildPageTest(unittest.TestCase):
 
         self.assertIn("<title>Smith &amp; Sons &lt;West&gt; AI spend</title>", page)
 
+    def test_data_that_isnt_the_engines_is_refused_in_plain_words(self) -> None:
+        for not_a_dashboard in ([], [dashboard()], "text", 7, None):
+            with self.subTest(data=not_a_dashboard), self.assertRaises(SystemExit) as stopped:
+                builder.build_page(not_a_dashboard, TEMPLATE)
+            self.assertIn("isn't what the engine writes. Run the engine's `dashboard` again", str(stopped.exception))
+
+    def test_a_number_that_isnt_one_or_half_a_character_is_refused_in_plain_words(self) -> None:
+        for bad in (float("nan"), float("inf"), "half a character: \ud83d"):
+            data = dashboard()
+            data["notes"] = [bad]
+            with self.subTest(value=bad), self.assertRaises(SystemExit) as stopped:
+                builder.build_page(data, TEMPLATE)
+            self.assertIn("a number or a character a page can't show", str(stopped.exception))
+
+    def test_a_company_name_that_isnt_text_gets_the_plain_title(self) -> None:
+        page = builder.build_page({"about": {"company": ["Acme"]}}, TEMPLATE)
+
+        self.assertIn("<title>AI spend</title>", page)
+
     def test_the_shipped_template_has_one_place_for_the_data(self) -> None:
         page = builder.build_page(dashboard(), builder.TEMPLATE.read_text(encoding="utf-8"))
 
@@ -135,6 +154,16 @@ class FolderTest(unittest.TestCase):
             builder.main([str(self.folder), "2026-10"])
 
         self.assertIn("run the engine's `dashboard 2026-10` first", str(refused.exception))
+
+    def test_says_what_to_run_when_the_data_cant_be_read_and_writes_no_page(self) -> None:
+        for content in ("{half a file", "[1, 2]", '{"notes": [NaN]}'):
+            path = self.folder / "out" / "2026-10" / "dashboard.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+            with self.subTest(content=content), self.assertRaises(SystemExit) as refused:
+                builder.main([str(self.folder), "2026-10"])
+            self.assertIn("Run the engine's `dashboard` again, then this.", str(refused.exception))
+            self.assertFalse(path.with_name("dashboard.html").exists())
 
 
 if __name__ == "__main__":
