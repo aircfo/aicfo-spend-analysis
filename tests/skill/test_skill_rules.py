@@ -313,13 +313,46 @@ def test_the_operator_is_told_that_anyone_the_page_is_shared_with_may_read_the_f
     assert "$DATA" not in SKILL
 
 
-def test_a_public_page_stores_nothing() -> None:
+def test_a_store_stops_on_a_public_page_where_the_tools_can_tell() -> None:
     step = flat(store_step())
-    assert step.index("**First check who the page is open to**, before every store.") < step.index("**(a) Publish the new file")
+    assert step.index("**First check who the page is open to**, before every store, where the tools can tell you.") < step.index("**(a) Publish the new file")
     assert "`owner`, `users` and `org` carry on; **`public` stops the store.**" in step
-    assert "This page is open to anyone with the link, and the company's data stored with it would be too. Nothing was stored." in step
+    assert "**A run nobody is watching can't check**: it carries on, and says in its summary that it couldn't check whether the page is public." in step
     assert "needs `shared_live` with that value on every `publish_files` and `declare_capabilities`" in step
-    assert "**A public page stores nothing.**" in hard_rules()
+    rules = hard_rules()
+    assert "**Nothing is stored on a page known to be public.**" in rules
+    assert "a run nobody is watching can't check and says so in its summary" in rules
+    assert "A public page stores nothing" not in SKILL
+
+
+def test_a_public_page_that_already_holds_a_folder_is_said_to_be_open_now() -> None:
+    step = flat(store_step())
+    assert "so the copy of the company's data already stored with it is open to them now. Nothing new was stored and nothing was removed." in step
+    assert "Making the page private again, in its Share menu, is what closes it" in step
+    assert '"The page is open to anyone with the link, and so is the company data stored with it. Nothing new was stored.' in step
+    assert "**On a public page,** store nothing, remove nothing and don't update the page." in step
+
+
+def test_only_a_person_may_drop_months_to_make_the_folder_fit() -> None:
+    step = flat(store_step())
+    assert "**A run nobody is watching** changes nothing and stores nothing." in step
+    assert "The stored folder has grown past what can be stored with the page." in step
+    assert "**Only on their yes,** naming the months, move those months' folders out of `$FOLDER/raw/`" in step
+    assert "those months would leave the dashboard's history" in step
+    assert '**This is the one exception to "never delete a download".**' in step
+    assert "where it says to report it" not in step
+    assert "**Never delete a download.** The one exception is a person's yes" in hard_rules()
+
+
+def test_a_rebuild_that_fails_reads_the_index_again_before_calling_the_folder_unreadable() -> None:
+    assert "**First read the index once more.**" in FLAT
+    assert "**Its version or its `file` changed:** start again from step 1 with new, empty folders, once." in FLAT
+    assert "**if it is refused because the version moved, don't write it again**" in FLAT
+
+
+def test_the_data_file_is_republished_only_by_a_run_that_packed_it() -> None:
+    assert "**After this step's publish, in a run that stored** (step 7): if it's gone, publish it again at once from that store's `$STORE-new/files`" in FLAT
+    assert "**After step 2's publish that put the rules back,** nothing is packed yet" in FLAT
 
 
 def test_the_security_overview_says_who_may_read_the_stored_folder() -> None:
@@ -328,6 +361,7 @@ def test_the_security_overview_says_who_may_read_the_stored_folder() -> None:
     assert "has not been tested with a second account" in overview
     assert "**So share the page only with people who may see all of that.**" in overview
     assert "**The file's name does not keep it private.**" in overview
-    assert "**A page open to anyone with the link stores nothing.**" in overview
+    assert "**Nothing is stored on a page the refresh knows is public, but it can't always know.**" in overview
+    assert "making the page private again is what closes it" in overview
     for claim in ("unguessable", "protected by", "Not yet verified", "being settled"):
         assert claim not in overview, claim

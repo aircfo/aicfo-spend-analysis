@@ -721,15 +721,23 @@ watching never starts a stage. With someone there, finish by offering the next s
    against both fingerprints in the index and refuses anything that isn't a workspace file.
    **Delete the fetched file as soon as `unpack` has answered**, whatever it said. Never
    refresh from a folder you made up.
-   - **It refuses, the file isn't on the page, or the fetch is refused** (in Cowork, a file
-     too big for one `read_file` call, or `paths` refused on an artifact someone else has
-     published to): nothing is changed. Go to step 9 with
-     "The stored folder couldn't be read", and stop; a scheduled run can do no more. With a
-     person there, say plainly that the page's copy can't be rebuilt and that there is no
-     other copy. The choice is theirs: start again from
-     Setup stage 1 on this page, which replaces the stored copy and loses what only it held
-     (bills, seat prices, the recommendations' history, exports older than 90 days). Never
-     do it unasked, and never write over the stored copy on your own.
+   - **It refuses, the file isn't on the page, or the fetch fails or is refused** (in
+     Cowork, a file too big for one `read_file` call, or `paths` refused on an artifact
+     someone else has published to): nothing is changed. **First read the index once
+     more.** Another run may have stored between step 1 and the fetch, and removed the
+     file this run was about to fetch.
+     - **Its version or its `file` changed:** start again from step 1 with new, empty
+       folders, once. If the second try ends here too and the index has moved again, write
+       no status, since another run's stands, say so in the summary and stop.
+     - **It is unchanged:** go to step 9 with "The stored folder couldn't be read", and
+       stop; a scheduled run can do no more. Pin that status write to the version step 2
+       read, and **if it is refused because the version moved, don't write it again**:
+       another run has written a newer status, and this one must not replace it. With a
+       person there, say plainly that the page's copy can't be rebuilt and that there is
+       no other copy. The choice is theirs: start again from
+       Setup stage 1 on this page, which replaces the stored copy and loses what only it held
+       (bills, seat prices, the recommendations' history, exports older than 90 days). Never
+       do it unasked, and never write over the stored copy on your own.
    - **`$FOLDER/dashboard-url.txt` names another page than `$PAGE`** (compare the ids, as
      at the top), **or is missing:** stop, and go to step 9 with "This page's link doesn't
      match the folder stored with it". Never publish a folder to a page it doesn't belong
@@ -966,20 +974,32 @@ watching never starts a stage. With someone there, finish by offering the next s
 7. **Store the folder.** The folder goes to the page as one new file, and then the index
    is switched to name it.
 
-   **First check who the page is open to**, before every store. The data file is published
-   with the page, so whoever can open the page may be able to read it. In Cowork,
-   `read_declaration` gives the page's `read` value: `owner`, `users` and `org` carry on;
-   **`public` stops the store.** Store nothing, don't update the page, and tell the person
-   in plain words: "This page is open to anyone with the link, and the company's data
-   stored with it would be too. Nothing was stored. Turn off public sharing in the page's
-   Share menu, then run this again." A scheduled run goes to step 9 with `ok` false and
-   "The page is open to anyone with the link, so nothing was stored. Turn off public
-   sharing, then ask Claude to refresh the AI spend dashboard." Claude Code's tools don't
-   report who a page is shared with: with a person there, ask them whether the page is
-   public, and stop the same way on a yes; a scheduled run there can't check, and says so
-   in its summary. In Cowork, a page whose `read` is `users` or `org` needs `shared_live`
-   with that value on every `publish_files` and `declare_capabilities`, and
-   `artifact_title` wherever a tool's description asks for it.
+   **First check who the page is open to**, before every store, where the tools can
+   tell you. The data file is published with the page, so whoever can open the page may be
+   able to read it.
+   - **Cowork:** `read_declaration` gives the page's `read` value. `owner`, `users` and
+     `org` carry on; **`public` stops the store.**
+   - **Claude Code:** its tools don't report who a page is shared with. With a person
+     there, ask them whether the page is open to anyone with the link, and stop the same
+     way on a yes. **A run nobody is watching can't check**: it carries on, and says in its
+     summary that it couldn't check whether the page is public.
+
+   **On a public page,** store nothing, remove nothing and don't update the page. Say
+   which of these is true, in these words:
+   - **The page already holds a folder** (every store but the first): "This page is open
+     to anyone with the link, so the copy of the company's data already stored with it is
+     open to them now. Nothing new was stored and nothing was removed. Making the page
+     private again, in its Share menu, is what closes it; then run this again." A scheduled
+     run goes to step 9 with `ok` false and "The page is open to anyone with the link, and
+     so is the company data stored with it. Nothing new was stored. Make the page private
+     again, then ask Claude to refresh the AI spend dashboard."
+   - **The first store:** "This page is open to anyone with the link, and the company's
+     data stored with it would be too. Nothing was stored. Turn off public sharing in the
+     page's Share menu, then run this again."
+
+   In Cowork, a page whose `read` is `users` or `org` needs `shared_live` with that value
+   on every `publish_files` and `declare_capabilities`, and `artifact_title` wherever a
+   tool's description asks for it.
 
    Then run `pack "$STORE-new"`. Among what it prints are these lines:
 
@@ -1076,12 +1096,25 @@ watching never starts a stage. With someone there, finish by offering the next s
    new `$PROOF` for each store, pins (c) to the version its last proof noted, and treats
    the index that proof read back as the one it replaces; the old file for (d) is then the
    one the store before it published.
-   - **`pack` refuses** (the folder has outgrown what one file may hold): the stored copy
-     stays as it was. Don't update the page; go to step 9 with "The folder has grown too
-     big to store with the page". What this run saved isn't kept, and each run will meet
-     the same refusal, so say plainly in the summary that the dashboard has stopped
-     updating, and pass on `pack`'s own sentence, with where it says to report it. Change
-     nothing to make it fit: never delete a download.
+   - **`pack` refuses because the folder has outgrown what one file may hold** (over
+     4,000,000 bytes packed): the stored copy stays as it was.
+     - **A run nobody is watching** changes nothing and stores nothing. Don't update the
+       page; go to step 9 with `ok` false and "The stored folder has grown past what can be
+       stored with the page. Ask Claude to refresh the AI spend dashboard, so a person can
+       decide what to keep." What this run saved isn't kept, and each run meets the same
+       refusal until a person has, so say plainly in the summary that the dashboard has
+       stopped updating.
+     - **With a person there,** show them `pack`'s sentence as printed. The only way to
+       make it fit is to keep fewer months: name the oldest months under `$FOLDER/raw/`,
+       and say that those months would leave the dashboard's history, the forecast's
+       past and the stored copy for good (claude.ai offers an export for only 90 days).
+       **Only on their yes,** naming the months, move those months' folders out of
+       `$FOLDER/raw/` to a folder beside it in `$RUN`, run the numbers again (step 6) and
+       `pack` again into a new folder. On a no, store nothing and go to step 9 with the
+       sentence above.
+     - **This is the one exception to "never delete a download".** Nothing else ever
+       removes one, a run nobody is watching never does, and no file in `raw/` is ever
+       edited to make the folder fit.
    - **A step before (c) fails** (the publish is refused, or the new file doesn't arrive
      whole): the folder wasn't stored, and the stored copy is as it was. Remove the new
      file if it's on the page, don't update the page, and go to step 9 with "The folder
@@ -1120,12 +1153,16 @@ watching never starts a stage. With someone there, finish by offering the next s
      the page's; pass or declare them only when a step here says to: putting the rules
      back (step 2) or setting up drop-offs.
    - **After any publish to a page that holds a folder, but step 7's (a), check the data
-     file is still there:** list the page's files, and the file the index names must be listed. A publish
-     that names only the page and the logo keeps every other file, in both tools; this
-     check is there because that file is the only copy. If it's gone, publish it again at
-     once from `$STORE-new/files`, under the same name, and check its sha256 as step 7 (b)
-     does. If that can't be done, go to step 9 with "The stored folder couldn't be read",
-     and make it the summary's first line.
+     file is still there:** list the page's files, and the file the index names must be
+     listed. A publish that names only the page and the logo keeps every other file, in
+     both tools; this check is there because that file is the only copy.
+     - **After this step's publish, in a run that stored** (step 7): if it's gone, publish
+       it again at once from that store's `$STORE-new/files`, under the same name, and
+       check its sha256 as step 7 (b) does.
+     - **After step 2's publish that put the rules back,** nothing is packed yet, so there
+       is nothing to publish it from: if it's gone, the stored folder can't be read.
+     - If it's gone and can't be put back, go to step 9 with "The stored folder couldn't
+       be read", and make it the summary's first line.
    - **The publish fails:** the folder is already stored, so nothing is lost. Try once
      more. If it fails again, go to step 9 with `ok` false, `through` as the stored folder
      has it, and "The data was refreshed but the page didn't update". The next refresh
@@ -1411,9 +1448,13 @@ unless someone exports it by hand and drops it on the page. Recommend the mornin
   page's HTML never refers to anything under `d/`. The name is not what keeps the folder
   private, and never say it is: it is new at each store only so the old file can stay
   until the new one is checked.
-- **A public page stores nothing.** Before every store, check who the page is open to
-  (Daily refresh step 7). If anyone with the link can open it, store nothing and say so.
-  Never make the page public yourself, and never share it.
+- **Nothing is stored on a page known to be public.** Before every store, check who the
+  page is open to (Daily refresh step 7): Cowork reads the page's `read` value and stops
+  on `public`; in Claude Code, where the tools don't report it, a person is asked, and a
+  run nobody is watching can't check and says so in its summary. On a public page that
+  already holds a folder, say that the copy already stored is open to anyone with the link
+  now, and that making the page private again is what closes it; remove nothing. Never
+  make the page public yourself, and never share it.
 - **The data file is never read into the conversation.** It is fetched to disk and
   published from disk; in Cowork that means `read_file` with `paths`, never with `path`,
   and never a database write holding the folder.
@@ -1461,6 +1502,7 @@ unless someone exports it by hand and drops it on the page. Recommend the mornin
 - **Company data stays with the published page (its data file and its database) and, for the length of one run, in `$RUN`.** Never delete a folder the run didn't make. The one folder that outlives a run is the Mac script's own, if the operator uses it, which holds only the exports it fetched. Never copy company data into a repo or anywhere else.
 - **Never create or delete a scheduled task without the operator's yes.** The morning task is created with the folder Chrome downloads to attached, because it can't be added afterwards.
 - **Run only the engine the launcher picks.** Never edit files in `raw/` or `.engine/`.
+- **Never delete a download.** The one exception is a person's yes, in a session they started, to move named months out of the run's copy when `pack` refuses the folder for its size (Daily refresh step 7). A run nobody is watching never does.
 
 ## Files
 
