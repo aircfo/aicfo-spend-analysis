@@ -1226,7 +1226,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       + (lastMonth && isNumber(perEmployee.last_month_cents) ? " · " + money(perEmployee.last_month_cents) + " in " + shortMonth(lastMonth.month) : "") : "No people list saved");
   if (lastMonth && headline.vs_last_month) {
     const moved = part(headline.vs_last_month);
-    kpi(kpis, (ended ? "" : "On pace ") + "vs. " + monthName(lastMonth.month), signed(moved.cents), (isNumber(moved.percent) ? percent(moved.percent) + " on " : "") + money(lastMonth.total_cents));
+    kpi(kpis, (ended ? "" : "On pace ") + "vs. " + monthName(lastMonth.month), signed(moved.cents), (isNumber(moved.percent) ? percent(moved.percent) + " on " : "")
+      + money(isNumber(moved.last_month_cents) ? moved.last_month_cents : lastMonth.total_cents) + (moved.without_text ? " · " + words(moved.without_text) : ""));
   } else {
     kpi(kpis, (ended ? "" : "On pace ") + "vs. last month", DASH, "No earlier month saved");
   }

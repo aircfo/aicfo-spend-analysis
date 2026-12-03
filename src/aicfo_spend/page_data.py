@@ -359,6 +359,12 @@ def _headline(context: Context, types: list[Json], teams: list[Json]) -> Json:
     tools_now = sum(_amount(row, "on_pace_for_cents") for row in types if row["type"] == TOOLS)
     without_tools = last_month is not None and last_month["company_wide_tools_cents"] is None and pace.tools is not None
     against = on_pace - tools_now if without_tools else on_pace
+    # A spend type with nothing saved this month yet stays out of last month's side too:
+    # a download that hasn't arrived isn't spend going down.
+    waiting_types = [row for row in types if row["standing"] == NO_DATA_YET]
+    last_compared = 0 if last_month is None else _amount(last_month, "total_cents") - sum(
+        _amount(last_month, f"{str(row['type']).replace(' ', '_')}_cents") for row in waiting_types)
+    left_out_of_both = [str(row["type"]) for row in waiting_types] + ([TOOLS] if without_tools else [])
     return {
         "month": month.label,
         "month_name": month_name(month),
@@ -375,9 +381,14 @@ def _headline(context: Context, types: list[Json], teams: list[Json]) -> Json:
         "by_type": types,
         "last_month": last_month,
         "vs_last_month": None if last_month is None else {
-            "cents": against - _amount(last_month, "total_cents"),
-            "percent": percent_of(against - _amount(last_month, "total_cents"), _amount(last_month, "total_cents")),
+            "cents": against - last_compared,
+            "percent": percent_of(against - last_compared, last_compared),
+            # Last month's side of the comparison: its total, less any type left out of both sides.
+            "last_month_cents": last_compared,
             "without_company_wide_tools": without_tools,
+            # Every type left out of both sides, as the page says it beside the change.
+            "without": left_out_of_both,
+            "without_text": f"without {_listed(left_out_of_both)}" if left_out_of_both else None,
         },
         "per_employee": None if not employees else {
             "employees": employees,
@@ -1038,7 +1049,9 @@ def _people_section(context: Context) -> Json:
             "seats": [{"vendor": held.vendor, "seat_type": held.seat_type, "label": seat_label(held.vendor, held.seat_type)}
                       for held in seats.get(person, [])],
             "employee": None if employees is None else person in employees,
-            **{f"{product.replace(' ', '_')}_cents": None if product in context.not_set_up else amounts[product] for product in PRODUCTS},
+            # None, not $0, for a type that isn't set up or has nothing saved for the month yet.
+            **{f"{product.replace(' ', '_')}_cents": None if product in context.not_set_up or product in context.pace.waiting
+               else amounts[product] for product in PRODUCTS},
             "total_cents": sum(amounts.values()),
             "requests": None if requests is None else requests.get(person, 0),
         }
@@ -1331,7 +1344,9 @@ def _forecast_ahead(context: Context, headline: Json, teams: list[Json]) -> Json
         amounts = {kind: cents(amount) for kind, amount in ahead.by_type.items()}
         months.append({
             "month": ahead.month.label,
-            **{f"{product.replace(' ', '_')}_cents": None if product in context.not_set_up else amounts[product] for product in PRODUCTS},
+            # None, not $0, for a type that isn't set up or has nothing saved for the month yet.
+            **{f"{product.replace(' ', '_')}_cents": None if product in context.not_set_up or product in context.pace.waiting
+               else amounts[product] for product in PRODUCTS},
             "company_wide_tools_cents": amounts.get(TOOLS),
             "total_cents": sum(amounts.values()),
             "known_changes_cents": cents(ahead.known_changes),
@@ -1354,7 +1369,8 @@ def _forecast_ahead(context: Context, headline: Json, teams: list[Json]) -> Json
         "months": months,
         "three_month_total_cents": sum(_amount(row, "total_cents") for row in months) if months else None,
         "yearly_rate_cents": None if next_total is None else next_total * 12,
-        "vs_this_month": None if next_total is None else {
+        # None too while a spend type has nothing saved this month: the pace then holds less than the forecast does.
+        "vs_this_month": None if next_total is None or any(row["standing"] == NO_DATA_YET for row in _rows(headline.get("by_type"))) else {
             "cents": next_total - on_pace, "percent": percent_of(next_total - on_pace, on_pace),
         },
         "lead_text": None if next_total is None else _ahead_lead(context, headline, next_total),
@@ -1396,6 +1412,11 @@ def _ahead_lead(context: Context, headline: Json, next_total: int) -> str:
     move = next_total - on_pace
     share = percent_of(move, on_pace)
     paced = f"what {this} ended at" if context.closed and context.whole else f"{this}'s pace"
+    waiting = [row for row in _rows(headline.get("by_type")) if row["standing"] == NO_DATA_YET]
+    if waiting:
+        # This month's pace is missing a type the forecast holds, so the two aren't set side by side.
+        return (f"{following} is forecast at {cents_as_dollars(next_total)}. No {_type_names(waiting, first_capital=False)} "
+                f"is saved for {this} yet, so that isn't compared with {paced}.")
     if abs(move) < ON_FORECAST_WITHIN_CENTS or share == 0:
         against_pace = f"level with {paced}"
     else:

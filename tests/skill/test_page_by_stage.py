@@ -579,3 +579,14 @@ def test_any_one_section_holding_junk_never_stops_the_page_or_blanks_the_tabs(
     if section != "headline":
         assert shown["on-pace"].startswith("$")
         assert shown.get("not-drawn", "") == "", shown.get("not-drawn")
+
+
+@needs_node
+def test_with_no_export_saved_yet_extra_usage_is_a_dash_for_each_person_and_last_month_is_compared_without_it(tmp_path: Path) -> None:
+    shown = shown_by(page_of(tmp_path / "page", workspaces.built(tmp_path, *workspaces.NO_EXPORT_YET)))
+
+    assert "On pace vs. September\n+$10\n+3% on $375 · without extra usage" in shown["kpis"]
+    people = shown["people-table"].splitlines()
+    assert people[1].split(" | ")[4] == "—", people
+    assert "November is forecast at" in shown["forecast-lead"] and "isn't compared with October's pace" in shown["forecast-lead"]
+    assert shown["next-table"].splitlines()[-1].endswith(" | —")

@@ -1250,7 +1250,9 @@ def test_spent_so_far_and_last_month_count_company_wide_tools(tmp_path: Path) ->
     assert number(dashboard, "headline", "last_month", "total_cents") == 78000
     assert number(dashboard, "headline", "last_month", "company_wide_tools_cents") == 48000
     assert number(dashboard, "forecast_ahead", "to_date", "year", "total_cents") == 149000
-    assert part(dashboard, "headline", "vs_last_month") == {"cents": 3000, "percent": 4, "without_company_wide_tools": False}
+    assert part(dashboard, "headline", "vs_last_month") == {
+        "cents": 3000, "percent": 4, "last_month_cents": 78000, "without_company_wide_tools": False, "without": [], "without_text": None,
+    }
 
 
 def test_last_months_tools_are_unknown_not_zero_when_its_spend_by_vendor_isnt_saved(tmp_path: Path) -> None:
@@ -1263,7 +1265,10 @@ def test_last_months_tools_are_unknown_not_zero_when_its_spend_by_vendor_isnt_sa
     assert part(dashboard, "headline", "last_month", "company_wide_tools_cents") is None
     assert number(dashboard, "headline", "on_pace_for_cents") == 81000
     # Tools appearing isn't spend going up: with last month's unknown, the change leaves them out.
-    assert part(dashboard, "headline", "vs_last_month") == {"cents": 1000, "percent": 3, "without_company_wide_tools": True}
+    assert part(dashboard, "headline", "vs_last_month") == {
+        "cents": 1000, "percent": 3, "last_month_cents": 30000, "without_company_wide_tools": True,
+        "without": ["company-wide tools"], "without_text": "without company-wide tools",
+    }
 
 
 def test_a_forecast_first_saved_late_in_its_month_says_so_and_is_never_scored(tmp_path: Path) -> None:
@@ -2013,3 +2018,44 @@ def test_a_forecast_that_covers_every_tool_but_not_another_spend_type_says_compa
 
     assert part(dashboard, "headline", "forecast", "not_covered") == ["extra usage"]
     assert part(dashboard, "headline", "forecast", "covers_text") == "API and company-wide tools"
+
+
+def september_export_only(folder: Path) -> None:
+    september = usage_rows((PEOPLE[0], "Chat", "claude-sonnet-5-5", 40, "60.00"))
+    save_raw(folder, CLAUDE_SPEND_EXPORT, SEPTEMBER.first_day, SEPTEMBER.last_day, september, saved_at=SAVED_AT)
+
+
+NO_EXPORT_YET: tuple[Step, ...] = (save_ramp, september_export_only, price_seats, fill_roster, save_the_forecast)
+
+
+def test_with_no_export_saved_for_the_month_each_persons_extra_usage_is_unknown_not_zero(tmp_path: Path) -> None:
+    people = rows(built(tmp_path, *NO_EXPORT_YET), "people", "rows")
+
+    assert people and {row["extra_usage_cents"] for row in people} == {None}
+    assert all(row["seats_cents"] is not None for row in people)
+
+
+def test_with_no_export_saved_for_the_month_last_month_is_compared_without_extra_usage_too(tmp_path: Path) -> None:
+    headline = part(built(tmp_path, *NO_EXPORT_YET), "headline")
+
+    # September was $435 with its $60 of extra usage; October's pace of $385 has none saved yet.
+    assert number(headline, "last_month", "total_cents") == 43500
+    assert part(headline, "vs_last_month") == {
+        "cents": 1000, "percent": 3, "last_month_cents": 37500, "without_company_wide_tools": False,
+        "without": ["extra usage"], "without_text": "without extra usage",
+    }
+
+
+def test_once_the_export_is_saved_last_month_is_compared_whole(tmp_path: Path) -> None:
+    moved = part(built(tmp_path, save_ramp, save_export, price_seats, fill_roster, save_the_forecast), "headline", "vs_last_month")
+
+    assert (part(moved, "without"), part(moved, "without_text")) == ([], None)
+    assert number(moved, "last_month_cents") == 43500
+
+
+def test_with_no_export_saved_for_the_month_next_months_forecast_isnt_set_against_a_pace_missing_it(tmp_path: Path) -> None:
+    ahead = part(built(tmp_path, *NO_EXPORT_YET), "forecast_ahead")
+
+    assert part(ahead, "vs_this_month") is None
+    assert str(part(ahead, "lead_text")).endswith(
+        "No extra usage is saved for October yet, so that isn't compared with October's pace.")
