@@ -23,7 +23,7 @@ from aicfo_spend.report import build_month, describe_change, summarize
 from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Settings, load_settings
 from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_schedule, describe_setup, record_schedule, setup_problems, setup_stages
 from aicfo_spend.spend_table import write_spend_csv
-from aicfo_spend.tool_settings import set_tool
+from aicfo_spend.tool_settings import describe_from_page, set_tool, take_from_page
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
 from aicfo_spend.workspace import create_workspace
 
@@ -36,6 +36,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "setup": _run_setup,
         "schedule": _run_schedule,
         "tool": _run_tool,
+        "tools-from-page": _run_tools_from_page,
         "save": _run_save,
         "report": _run_report,
         "forecast": _run_forecast,
@@ -120,6 +121,13 @@ def _parser() -> argparse.ArgumentParser:
         "--billing", choices=BILLINGS,
         help="monthly: each month counts what was paid; yearly: each charge counts a twelfth a month for twelve months",
     )
+
+    from_page = commands.add_parser(
+        "tools-from-page",
+        help="record the tool choices people who can edit the dashboard page stored on it, and write the batch that deletes them",
+    )
+    from_page.add_argument("folder", help="the workspace folder")
+    from_page.add_argument("documents", help="the folder the page's `tools` collection was read into")
 
     save = commands.add_parser("save", help="save a download into the workspace, once and read-only")
     save.add_argument("folder", help="the workspace folder")
@@ -229,6 +237,11 @@ def _run_schedule(args: argparse.Namespace) -> int:
     workspace = Path(args.folder).expanduser()
     load_settings(workspace)
     print(record_schedule(workspace, args.where, date.today()) if args.where else describe_schedule(workspace))
+    return 0
+
+
+def _run_tools_from_page(args: argparse.Namespace) -> int:
+    print(describe_from_page(take_from_page(Path(args.folder), Path(args.documents), Month.of(date.today()))))
     return 0
 
 

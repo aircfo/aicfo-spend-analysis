@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
@@ -31,6 +32,14 @@ NO_CHARGE_SAVED = (
     "vendor for the month it was charged in."
 )
 ROW_KEYS = ("vendor", "included", "billing")
+# The page's database collection the choices wait in, and where the batch that deletes them is written.
+COLLECTION = "tools"
+BATCH_FOLDER = "inbox/tools"
+RULE_CHECK = "rule-check"
+# The page names a document "tool-" and a few plain characters. A name that isn't like that can't be put in a write.
+DOCUMENT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+# A choice is a name and two short values. Anything much bigger isn't one.
+MOST_DOCUMENT_BYTES = 2000
 # A page can't hold more tools than this, so a longer list isn't one the page wrote.
 MOST_ROWS = 200
 # A dollar amount in the settings file stays as it was written, digit for digit.
@@ -97,6 +106,93 @@ def apply_rows(workspace: Path, rows: object, month: Month) -> Applied:
             settings = load_settings(workspace)
             changed += 1
     return Applied(changed, skipped)
+
+
+@dataclass(frozen=True)
+class FromPage:
+    """What a read of the page's `tools` collection came to: the choices recorded, and the deletes to write."""
+
+    applied: Applied
+    waiting: int
+    batch: Path | None
+
+
+def take_from_page(workspace: Path, documents: Path, month: Month) -> FromPage:
+    """Record the tool choices stored on the dashboard page, and write the batch that deletes them.
+
+    `documents` is the page's `tools` collection read into a folder, one JSON file per
+    document. Every document is a stranger's input: only a small one holding a choice for a
+    named tool is used, and nothing from any of them is shown. Each document read is listed
+    for deleting once the folder is stored, used or not, so a choice is applied once and an
+    old one can't undo a later change made another way. A document whose own name isn't
+    plain can't be named in a write, so it is counted and left.
+    """
+    workspace = workspace.expanduser()
+    load_settings(workspace)
+    source = documents.expanduser()
+    if (source / COLLECTION).is_dir():
+        source = source / COLLECTION
+    if not source.is_dir():
+        raise SettingsError(
+            f"{source} isn't a folder. Read the page's `{COLLECTION}` collection into one first; "
+            "an empty folder is right when nobody has changed a tool on the page."
+        )
+    target = workspace / BATCH_FOLDER
+    if target.resolve() in (source.resolve(), *source.resolve().parents):
+        raise SettingsError(f"{source} is inside {target}, which this command clears; read the collection into another folder")
+    if target.is_symlink() or (target.exists() and not target.is_dir()):
+        raise SettingsError(f"{target} should be a plain folder this command can clear, and it's a link or a file; remove it and run this again")
+    if target.exists():
+        # Only an earlier read's batch: written again now, it could delete a choice made since.
+        shutil.rmtree(target)
+    # The run's own proof that viewers can't write here leaves a document for a moment; it is no choice.
+    names = sorted(path.name[: -len(".json")] for path in source.glob("*.json") if path.is_file() and path.name != f"{RULE_CHECK}.json")
+    if not names:
+        return FromPage(Applied(0, 0), 0, None)
+    rows: list[object] = []
+    deletes: list[Json] = []
+    unusable = 0
+    for name in names[:MOST_ROWS]:
+        if DOCUMENT_NAME.fullmatch(name) is None:
+            unusable += 1
+            continue
+        deletes.append({"op": "delete", "collection": COLLECTION, "doc_id": name})
+        row = _stored_row(source / f"{name}.json")
+        if row is None:
+            unusable += 1
+        else:
+            rows.append(row)
+    unusable += max(0, len(names) - MOST_ROWS)
+    applied = apply_rows(workspace, rows, month)
+    batch: Path | None = None
+    if deletes:
+        target.mkdir(parents=True)
+        batch = target / "batch-1.json"
+        batch.write_text(json.dumps(deletes, indent=1) + "\n", encoding="utf-8")
+    return FromPage(Applied(applied.changed, applied.skipped + unusable), len(names), batch)
+
+
+def describe_from_page(taken: FromPage) -> str:
+    if not taken.waiting:
+        return "No tool choices are waiting on the page."
+    lines = [describe_applied(taken.applied)]
+    if taken.batch is not None:
+        lines.append(
+            "Once the folder is stored, write this batch to the page's database, each delete with the version "
+            f"its document had when it was read, so a choice changed since is kept for the next refresh:\n  {taken.batch}"
+        )
+    return "\n".join(lines)
+
+
+def _stored_row(path: Path) -> object | None:
+    """A stored document's body, or None when it's too big to be a choice or isn't JSON."""
+    try:
+        if path.stat().st_size > MOST_DOCUMENT_BYTES:
+            return None
+        row: object = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return row
 
 
 def describe_applied(applied: Applied) -> str:

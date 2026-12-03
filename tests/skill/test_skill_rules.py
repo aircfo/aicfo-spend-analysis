@@ -25,12 +25,27 @@ def test_the_folder_the_drops_and_the_roster_are_kept_to_people_who_can_edit_the
         "workspace": ("admin", "admin"),
         "inbox": ("admin", "admin"),
         "seats": ("admin", "admin"),
+        "tools": ("admin", "admin"),
         "status": ("view", "admin"),
     }
 
 
-def test_every_run_proves_all_three_private_collections() -> None:
-    assert "prove all three every run,\n   whichever fails first: `workspace`, `inbox` and `seats`" in SKILL
+def test_every_run_proves_all_four_private_collections() -> None:
+    assert "prove all four every run,\n   whichever fails first: `workspace`, `inbox`, `seats` and `tools`" in SKILL
+
+
+def test_tool_choices_are_deleted_only_after_the_folder_is_stored_and_pinned_to_what_was_read() -> None:
+    read = SKILL.index("**Then record the tool choices stored on the page**")
+    store = SKILL.index("7. **Store the folder.**")
+    delete = SKILL.index("then delete the tool choices step 5 recorded")
+    assert read < store < delete
+    assert "Never write\n   this batch when the folder wasn't stored." in SKILL
+    assert "adding to every entry `if_version` with the version step 5 noted" in SKILL
+
+
+def test_a_missing_tools_rule_drops_what_was_waiting_unread() -> None:
+    assert '`tools`: `"refuse_tools": true`' in SKILL
+    assert "so drop them all, unread" in SKILL
 
 
 def test_the_page_asks_for_the_roster_the_tools_and_the_drops_in_one_place_each() -> None:
