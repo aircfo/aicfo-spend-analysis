@@ -18,7 +18,9 @@ which runs without Claude. Its design is that repo's `docs/design.md`; read it w
 needs explaining.
 
 **The company's folder lives with the dashboard page**, and nowhere else: it is one file
-published to `$DATA`, and the page's database holds a small index that names it. A computer, yours or
+published with the page, and the page's database holds a small index that names it. **Anyone
+the page is shared with may be able to read that file**, so the page is shared only with
+people who may see everyone's AI spend. A computer, yours or
 the cloud's, only ever holds a scratch copy for one run: every run rebuilds the folder from
 the page, works in it, stores it back and deletes it. So any computer with this skill can
 run a refresh, and nothing is lost with a laptop. **The page always wins: anything a run
@@ -32,10 +34,6 @@ Throughout:
   them, and confirm it with the operator. It's how a run finds the company's data. Links to
   one page come in more than one form, so two links are the same page when the id at the end
   of each is the same; compare the ids, never the whole links.
-- `$DATA` is the artifact the folder's data file is published to and fetched from.
-  <!-- PENDING: which artifact `$DATA` is (the dashboard page itself, or a separate private
-  one the index names) is being decided. Until this comment is replaced, `$DATA` is `$PAGE`,
-  and no real company's folder is stored with a page that is shared. -->
 - `$RUN` is this run's scratch folder: **one new, empty folder made for this run**, which
   holds every other folder named here, so cleaning up is deleting it. In Claude Code, make it
   in your scratchpad. In Cowork, or with no scratchpad, make it under the session's working
@@ -275,9 +273,11 @@ Ask the operator only for the company's name. Everything else comes from Ramp.
      yourself. If they ask for `"team"`, set it, check it with `settings` and run
      `dashboard <month>` again.
    - The company's folder, which names people and their spend, is kept as one file
-     published to `$DATA`. **Say who can read that file exactly as
-     `references/security-overview.md` says under "The company's folder", and no more:**
-     never promise that only editors can. Nothing
+     published with the page. **Say plainly who may read it: anyone the page is shared
+     with may be able to read that file through Claude's tools, names and spend included,
+     whatever `visibility` is set to.** So the page is shared only with people who may see
+     that, and never made public. Never say or imply that only editors can read the folder,
+     or that the file's name keeps it private. Nothing
      stays on this computer after the session. Deleting the page deletes the folder with
      it, and there is no other copy. Get a yes before going on.
    - **If the answer is no:** publish nothing and store nothing. Delete `$RUN`,
@@ -304,7 +304,7 @@ Ask the operator only for the company's name. Everything else comes from Ramp.
 
    The publish result, or in Cowork `read_declaration`, must list all five rules. That gives `$PAGE`;
    write it into `$FOLDER/dashboard-url.txt`. Tell the operator the page is private until
-   they share it.
+   they share it, and that sharing it shares the company's folder with it (step 5).
 7. **Prove the rules, before any of the folder is stored** (Daily refresh step 2, "Proving
    a rule", for all four: `workspace`, `inbox`, `seats` and `tools`). If any of it goes another way, stop: store
    nothing, and say plainly that the page exists but the folder isn't kept with it yet, so
@@ -707,7 +707,7 @@ watching never starts a stage. With someone there, finish by offering the next s
 3. **Rebuild the folder, and check who refreshes this page.** Look at the index's `file`,
    as data: it must be `d/`, then 43 letters, digits, `-` or `_`, then `.txt`. Anything
    else is "It refuses" below; never pass any other name to a tool. **Fetch that file from
-   `$DATA` to disk** (the tools table, "Fetch a file to disk"), never with an inline read,
+   `$PAGE` to disk** (the tools table, "Fetch a file to disk"), never with an inline read,
    which would put the whole folder into the conversation. Give the fetch a new folder
    inside `$RUN` if it takes one, and **note the path it reports**: the client chooses where
    it saves, and that can be outside `$RUN`. Then, with `$FOLDER` new and empty, rebuild:
@@ -721,7 +721,7 @@ watching never starts a stage. With someone there, finish by offering the next s
    against both fingerprints in the index and refuses anything that isn't a workspace file.
    **Delete the fetched file as soon as `unpack` has answered**, whatever it said. Never
    refresh from a folder you made up.
-   - **It refuses, the file isn't in `$DATA`, or the fetch is refused** (in Cowork, a file
+   - **It refuses, the file isn't on the page, or the fetch is refused** (in Cowork, a file
      too big for one `read_file` call, or `paths` refused on an artifact someone else has
      published to): nothing is changed. Go to step 9 with
      "The stored folder couldn't be read", and stop; a scheduled run can do no more. With a
@@ -963,8 +963,25 @@ watching never starts a stage. With someone there, finish by offering the next s
    tab shows the same list, naming people unless `visibility` is `"team"`, and leaves out
    anything marked done or declined. Say that an upgrade's saving is at most that much, and
    that a reclaim saves money only once seats bought goes down.
-7. **Store the folder.** The folder goes to `$DATA` as one new file, and then the index
-   is switched to name it. Run `pack "$STORE-new"`. Among what it prints are these lines:
+7. **Store the folder.** The folder goes to the page as one new file, and then the index
+   is switched to name it.
+
+   **First check who the page is open to**, before every store. The data file is published
+   with the page, so whoever can open the page may be able to read it. In Cowork,
+   `read_declaration` gives the page's `read` value: `owner`, `users` and `org` carry on;
+   **`public` stops the store.** Store nothing, don't update the page, and tell the person
+   in plain words: "This page is open to anyone with the link, and the company's data
+   stored with it would be too. Nothing was stored. Turn off public sharing in the page's
+   Share menu, then run this again." A scheduled run goes to step 9 with `ok` false and
+   "The page is open to anyone with the link, so nothing was stored. Turn off public
+   sharing, then ask Claude to refresh the AI spend dashboard." Claude Code's tools don't
+   report who a page is shared with: with a person there, ask them whether the page is
+   public, and stop the same way on a yes; a scheduled run there can't check, and says so
+   in its summary. In Cowork, a page whose `read` is `users` or `org` needs `shared_live`
+   with that value on every `publish_files` and `declare_capabilities`, and
+   `artifact_title` wherever a tool's description asks for it.
+
+   Then run `pack "$STORE-new"`. Among what it prints are these lines:
 
    ```
    Index: <$STORE-new>/workspace/index.json
@@ -977,18 +994,17 @@ watching never starts a stage. With someone there, finish by offering the next s
    at. Pass on in the summary what else `pack` prints about files it left out or cut down,
    and never the `File` line.
    Then do (a) to (f) **in this order. The order is what makes a run that dies anywhere
-   harmless:** until (c) the index names the old file, which is still in `$DATA`; from (c)
+   harmless:** until (c) the index names the old file, which is still on the page; from (c)
    on it names the new one, which is already there and checked. Nothing is removed until
    the index no longer needs it.
 
    - **(a) Publish the new file, keeping everything else** (the tools table, "Add one file
-     to an artifact"). Everything `$DATA` already holds stays, the old data file included.
-     Claude Code: read `$DATA`'s page and publish the file that read names again to
-     `$DATA`, as it is, with `files` `{"<File>": "<Files folder>/<File>"}`; when `$DATA`
-     is the dashboard page, not the refreshed page yet, whose numbers aren't stored until
-     (c). Cowork: `list_files`, then `publish_files` with `slug`, `base_version` and that
+     to an artifact"). The page itself, the logo and the old data file all stay.
+     Claude Code: read the page and publish the file that read names again to
+     `$PAGE`, as it is, with `files` `{"<File>": "<Files folder>/<File>"}`; not the
+     refreshed page yet, whose numbers aren't stored until (c). Cowork: `list_files`, then `publish_files` with `slug`, `base_version` and that
      one file, `as` `<File>` and `path` its absolute path.
-   - **(b) Check it arrived whole.** List `$DATA`'s files with their fingerprints, and
+   - **(b) Check it arrived whole.** List the page's files with their fingerprints, and
      keep the list for (d). The new file's sha256 must equal the `File sha256` line.
      **Don't read the file back.** If the file isn't listed or the fingerprint differs,
      remove it and do (a) and (b) once more; see "A step before (c) fails" if that fails
@@ -1009,7 +1025,7 @@ watching never starts a stage. With someone there, finish by offering the next s
      ```
 
      It must rebuild. That checks the index now in the database against the very bytes (b)
-     showed are in `$DATA`, and catches an index that was typed wrong.
+     showed are on the page, and catches an index that was typed wrong.
      - **The proof refuses:** write the index again, pinned to the version just read, and
        prove it again in a new, empty folder. If it still can't be made right, write back
        the index this write replaced, pinned the same way, remove the new file, skip (d),
@@ -1025,9 +1041,8 @@ watching never starts a stage. With someone there, finish by offering the next s
      (c). Do this only once (c)'s proof has passed, and only from (b)'s list, never from a
      newer listing: a data file published since then belongs to a run that started after
      yours, whose own switch may be about to name it. **Never remove a file the index
-     names.** Claude Code: a publish to `$DATA` with a `null` entry in `files` for each;
-     when `$DATA` is the dashboard page, give them on step 8's publish, so (d) and (e) are
-     one. Cowork: `publish_files` with `remove` and an empty `files`. If a removal fails,
+     names.** Claude Code: give each as a `null` entry in `files` on step 8's publish, so (d)
+     and (e) are one publish. Cowork: `publish_files` with `remove` and an empty `files`. If a removal fails,
      the store still stands: carry on, and say in the summary how many earlier copies are
      still there (the number, never a name); the next store removes them.
    - **(e) Publish the refreshed page:** step 8. Setup stage 1 has just published it, so
@@ -1056,7 +1071,7 @@ watching never starts a stage. With someone there, finish by offering the next s
    chosen differently since. Never write
    this batch when the folder wasn't stored.
    **Never upload the folder as an asset**, or publish it under any name but the one `pack`
-   chose: steps (b) and (d) check and clear only `$DATA`'s `d/` files. **A session that
+   chose: steps (b) and (d) check and clear only the page's `d/` files. **A session that
    stores more than once** (several stages in one sitting) makes a new `$STORE-new` and a
    new `$PROOF` for each store, pins (c) to the version its last proof noted, and treats
    the index that proof read back as the one it replaces; the old file for (d) is then the
@@ -1069,7 +1084,7 @@ watching never starts a stage. With someone there, finish by offering the next s
      nothing to make it fit: never delete a download.
    - **A step before (c) fails** (the publish is refused, or the new file doesn't arrive
      whole): the folder wasn't stored, and the stored copy is as it was. Remove the new
-     file if it's in `$DATA`, don't update the page, and go to step 9 with "The folder
+     file if it's on the page, don't update the page, and go to step 9 with "The folder
      couldn't be stored with the page, so the page shows the last refresh that was." What
      this run saved isn't kept; the next run fetches it again.
    - **(c) is refused because the version moved:** someone else stored meanwhile. Remove
@@ -1099,12 +1114,13 @@ watching never starts a stage. With someone there, finish by offering the next s
      rules. A scheduled run never publishes a new
      page.
    - **Otherwise:** publish the file to that link, so the link stays the same every day
-     (Claude Code: read the page at `$PAGE` first, then publish with `url`; Cowork:
-     `list_files`, then `publish_files` with `slug` and `base_version`). Leave `capabilities` out, which keeps
+     (Claude Code: read the page at `$PAGE` first, then publish with `url`, adding step 7
+     (d)'s `null` entries to `files`; Cowork: `list_files`, then `publish_files` with `slug`
+     and `base_version`). Leave `capabilities` out, which keeps
      the page's; pass or declare them only when a step here says to: putting the rules
      back (step 2) or setting up drop-offs.
-   - **After any publish to `$DATA` but step 7's (a) and (d), check the data file is still
-     there:** list `$DATA`'s files, and the file the index names must be listed. A publish
+   - **After any publish to a page that holds a folder, but step 7's (a), check the data
+     file is still there:** list the page's files, and the file the index names must be listed. A publish
      that names only the page and the logo keeps every other file, in both tools; this
      check is there because that file is the only copy. If it's gone, publish it again at
      once from `$STORE-new/files`, under the same name, and check its sha256 as step 7 (b)
@@ -1122,7 +1138,8 @@ watching never starts a stage. With someone there, finish by offering the next s
    "view", "write": "admin"}]}, "user": {}}`. Settings,
    with the seat roster, the tools and the drop panel, needs `db` and `user`. The rules keep the folder's index, dropped files (see
    Drop-offs), the roster and the tool choices to people who can edit the page, and let only them write the
-   refresh status. Republishing never touches the seat roster's rows. The page is private
+   refresh status. **No rule covers the data file:** it is published with the page, and
+   anyone the page is shared with may be able to read it. Republishing never touches the seat roster's rows. The page is private
    until the operator shares it from its Share menu. Never share it yourself. Its spend
    shows exactly what the `visibility` setting allows; Settings, with the roster, shows only
    to people who can edit the page; the rest see the seat counts from the last refresh.
@@ -1391,7 +1408,12 @@ unless someone exports it by hand and drops it on the page. Recommend the mornin
   fetch and remove the page's files, and to `unpack`. **Never put it in the status, the
   page's HTML, a summary or message to the operator, a scheduled task's output, a tool
   call's description or label, a commit, a log or a file that outlives the run.** The
-  page's HTML never refers to anything under `d/`.
+  page's HTML never refers to anything under `d/`. The name is not what keeps the folder
+  private, and never say it is: it is new at each store only so the old file can stay
+  until the new one is checked.
+- **A public page stores nothing.** Before every store, check who the page is open to
+  (Daily refresh step 7). If anyone with the link can open it, store nothing and say so.
+  Never make the page public yourself, and never share it.
 - **The data file is never read into the conversation.** It is fetched to disk and
   published from disk; in Cowork that means `read_file` with `paths`, never with `path`,
   and never a database write holding the folder.
@@ -1411,7 +1433,7 @@ unless someone exports it by hand and drops it on the page. Recommend the mornin
   fixed sentences, never a path, a name or anything a command or a file said.
 - **One scheduler per page.** A scheduled run whose kind isn't the one recorded refreshes
   nothing and writes nothing.
-- **The folder's copy is one file published to `$DATA`, under the name `pack` chose,
+- **The folder's copy is one file published with the page, under the name `pack` chose,
   and its index is `workspace`/`index` in the page's database.** Never put the folder in an asset, in the page's
   HTML, under another name or in the database. Dropped files live only in the page's `inbox`
   collection, put there by the page; never upload one as an asset or publish one as a

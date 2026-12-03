@@ -200,7 +200,7 @@ def test_only_files_the_run_listed_before_the_switch_are_removed_and_never_one_t
 
 
 def test_the_data_file_is_fetched_to_disk_and_never_read_inline() -> None:
-    assert "**Fetch that file from `$DATA` to disk** (the tools table, \"Fetch a file to disk\"), never with an inline read" in FLAT
+    assert "**Fetch that file from `$PAGE` to disk** (the tools table, \"Fetch a file to disk\"), never with an inline read" in FLAT
     assert "**Never `read_file` with `path`**" in FLAT
     assert "in Cowork that means `read_file` with `paths`, never with `path`" in hard_rules()
     # The index is the only thing read from `workspace`: no step lists the collection to rebuild from.
@@ -306,8 +306,28 @@ def test_cowork_is_told_what_its_tools_need_that_claude_codes_dont() -> None:
     assert "never read it into the conversation to get past that" in FLAT
 
 
-def test_nothing_says_the_files_name_is_what_protects_it() -> None:
-    overview = (SKILL_FOLDER / "references" / "security-overview.md").read_text(encoding="utf-8")
-    for claim in ("unguessable", "protected by", "knows the name", "knows the file's name", "name is what"):
-        assert claim not in SKILL, claim
+def test_the_operator_is_told_that_anyone_the_page_is_shared_with_may_read_the_folder() -> None:
+    assert "anyone the page is shared with may be able to read that file through Claude's tools, names and spend included" in FLAT
+    assert "Never say or imply that only editors can read the folder, or that the file's name keeps it private." in FLAT
+    assert "where only the page's owner and people they give edit access can read it" not in FLAT
+    assert "$DATA" not in SKILL
+
+
+def test_a_public_page_stores_nothing() -> None:
+    step = flat(store_step())
+    assert step.index("**First check who the page is open to**, before every store.") < step.index("**(a) Publish the new file")
+    assert "`owner`, `users` and `org` carry on; **`public` stops the store.**" in step
+    assert "This page is open to anyone with the link, and the company's data stored with it would be too. Nothing was stored." in step
+    assert "needs `shared_live` with that value on every `publish_files` and `declare_capabilities`" in step
+    assert "**A public page stores nothing.**" in hard_rules()
+
+
+def test_the_security_overview_says_who_may_read_the_stored_folder() -> None:
+    overview = flat((SKILL_FOLDER / "references" / "security-overview.md").read_text(encoding="utf-8"))
+    assert "**Anyone the page is shared with may be able to read that file, names and spend included.**" in overview
+    assert "has not been tested with a second account" in overview
+    assert "**So share the page only with people who may see all of that.**" in overview
+    assert "**The file's name does not keep it private.**" in overview
+    assert "**A page open to anyone with the link stores nothing.**" in overview
+    for claim in ("unguessable", "protected by", "Not yet verified", "being settled"):
         assert claim not in overview, claim
