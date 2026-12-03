@@ -182,7 +182,7 @@ def test_the_switch_turns_the_drop_control_on_only_when_the_builder_says_so(acme
 
 
 def test_the_page_stores_nothing_new_in_the_database() -> None:
-    assert set(re.findall(r'\.collection\(("[a-z]+"|[A-Z_]+)\)', TEMPLATE)) == {'"seats"', "DROP_COLLECTION"}
+    assert set(re.findall(r'\.collection\(("[a-z]+"|[A-Z_]+)\)', TEMPLATE)) == {'"seats"', '"tools"', "DROP_COLLECTION"}
     assert set(re.findall(r'claude\.use\("([a-z]+)"\)', TEMPLATE)) == {"user", "db"}
 
 

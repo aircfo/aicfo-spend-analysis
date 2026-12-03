@@ -432,14 +432,34 @@ def test_a_spend_type_with_nothing_saved_this_month_yet_reads_no_data_yet_and_ne
 
 @needs_node
 def test_a_tool_billed_once_a_year_says_so_beside_the_twelfth_it_counts(tmp_path: Path) -> None:
-    folder = workspaces.started(tmp_path, workspaces.save_ramp, workspaces.october_to_its_end, workspaces.a_yearly_cursor_bill, workspaces.november_so_far)
+    folder = workspaces.started(tmp_path, workspaces.save_ramp, workspaces.october_to_its_end, workspaces.a_yearly_cursor_bill,
+                                workspaces.cursor_is_yearly_from_november, workspaces.november_so_far)
     dashboard = workspaces.build(folder, workspaces.NOVEMBER, workspaces.NOVEMBER_5)
     shown = shown_by(page_of(tmp_path / "page", dashboard))
 
     assert "Company-wide tools$400on forecast" in shown["mix"]
-    assert shown["teams-tools"].endswith("Cursor is billed yearly ($4,800): $400, a twelfth, counts this month.")
-    # Nothing was paid to Cursor this month, and the vendor table is what was paid.
-    assert "CursorCompany-wide tool | $0 | $0" in shown["vendors-table"]
+    assert shown["teams-tools"].endswith(
+        "Cursor is billed yearly: $400, a twelfth of $4,800 in yearly charges, counts this month; nothing was paid this month."
+    )
+    # The vendor table counts the twelfth, so its total still adds up, and says what was paid beside it.
+    assert "CursorCompany-wide tool · billed yearly, $0 paid this month | $400 | $400" in shown["vendors-table"]
+
+
+@needs_node
+def test_a_tool_left_out_by_choice_is_a_note_in_the_data_checks_and_not_a_thing_to_fix(tmp_path: Path) -> None:
+    loaded: object = json.loads(build_acme_demo(tmp_path / "acme").read_text(encoding="utf-8"))
+    assert isinstance(loaded, dict)
+    dashboard = dict(loaded)
+    checks = dashboard["checks"]
+    assert isinstance(checks, dict)
+    to_fix = checks["to_fix"]
+    assert isinstance(to_fix, list)
+    dashboard["checks"] = {**checks, "to_note": [{"id": "tool-left-out", "text": "Cursor is left out by choice."}]}
+    shown = shown_by(page_of(tmp_path / "page", dashboard))
+
+    assert f"{len(to_fix)} things to fix" in shown["data-summary"]
+    assert "Cursor is left out by choice." in shown["data-notes"].splitlines()
+    assert "To fix: Cursor is left out by choice." not in shown["data-notes"]
 
 
 @needs_node

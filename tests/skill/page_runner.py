@@ -30,7 +30,7 @@ def page_of(folder: Path, dashboard: object, drop_offs: bool = False) -> Path:
 
 
 def run_page(page: Path, scenario: Json | None = None) -> Json:
-    """Everything the page's three scripts did: what they said, read, wrote and listen for."""
+    """Everything the page's scripts did: what they said, read, wrote and listen for."""
     assert NODE is not None
     command = [NODE, str(RUN_PAGE), str(page)]
     if scenario is not None:

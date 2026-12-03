@@ -12,11 +12,13 @@
 //           Claude runtime behind it at all
 //   seats   the documents in the page's seats collection, by id
 //   inbox   the documents in its inbox collection, by id
+//   tools   the documents in its tools collection, by id
+//   refuse_reads   the names of collections the database won't let this person read
 //   refuse_writes  true: every write is refused the way the database refuses one
 //   fault   the id of an element that fails when a script asks for it, to see what one panel's
 //           fault does to the rest of the page
 //   steps   what the person does, in order: {"click": id}, {"click": {"within": id, "text": words}},
-//           {"set": id, "value": text, "fire": "input" or "change"},
+//           {"set": id, "value": text, "fire": "input" or "change"}, {"tick": id, "on": true or false},
 //           {"drop": id, "files": [...]} and {"pick": id, "files": [...]}, where a file is
 //           {"name", "text", "size"}; size is what the file claims, when that differs from its text
 //
@@ -194,7 +196,7 @@ const brief = (data) => Object.fromEntries(Object.entries(data).map(([name, valu
   [name, typeof value === "string" && value.length > 300 ? "<" + value.length + " characters>" : value]));
 
 function database() {
-  const collections = { seats: new Map(Object.entries(scenario.seats || {})), inbox: new Map(Object.entries(scenario.inbox || {})) };
+  const collections = Object.fromEntries(["seats", "inbox", "tools"].map((name) => [name, new Map(Object.entries(scenario[name] || {}))]));
   const of = (name) => collections[name] || (collections[name] = new Map());
   const listening = [];
   const snapshot = (name, where) => ({
@@ -204,8 +206,12 @@ function database() {
   const tell = (name) => listening.filter((each) => each.name === name).forEach((each) => each.heard(snapshot(name, each.where)));
   const collection = (name, where) => ({
     where: (field, how, value) => collection(name, [field, value]),
-    onSnapshot(heard) {
+    onSnapshot(heard, failed) {
       ops.push({ op: "read", collection: name });
+      if ((scenario.refuse_reads || []).includes(name)) {
+        Promise.resolve().then(() => failed(Object.assign(new Error("refused"), { code: "permission_denied" })));
+        return () => {};
+      }
       const each = { name, where, heard };
       listening.push(each);
       Promise.resolve().then(() => heard(snapshot(name, where)));
@@ -290,6 +296,11 @@ function take(step) {
     const field = anywhere(step.set);
     field.value = step.value;
     return field.fire(step.fire || "input");
+  }
+  if (step.tick) {
+    const box = anywhere(step.tick);
+    box.checked = step.on;
+    return box.fire("change");
   }
   if (step.drop) return anywhere(step.drop).fire("drop", { dataTransfer: { files: step.files.map(fileOf) } });
   if (step.pick) {

@@ -325,6 +325,9 @@ td.bar-cell { padding-left: 24px; }
 .seat-select.changed { border-color: var(--highlight); border-width: 2px; }
 .roster-email { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .roster-actions { display: inline-flex; flex-wrap: wrap; gap: 10px; }
+.check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; min-width: 44px; cursor: pointer; }
+.check input { width: 20px; height: 20px; margin: 0; accent-color: var(--under); }
+.check.changed { text-decoration: underline; text-decoration-color: var(--highlight); text-decoration-thickness: 2px; text-underline-offset: 4px; }
 .skeleton { display: flex; flex-direction: column; gap: 8px; }
 .skeleton-row { height: 36px; border-radius: 6px; background: var(--line); }
 
@@ -680,6 +683,24 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
           <div class="skeleton" aria-label="Loading the files">
             <div class="skeleton-row"></div><div class="skeleton-row"></div>
           </div>
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="tools-heading" id="tools-panel" hidden>
+        <div class="panel-head">
+          <h2 id="tools-heading">Tools</h2>
+          <span class="aside">Which company-wide tools count, and how each is billed</span>
+        </div>
+        <p class="aside" id="tools-text"></p>
+        <div id="tools-body"></div>
+        <div class="panel-foot" id="tools-foot">
+          <span class="drop-status" id="tools-status" role="status"></span>
+          <span class="roster-actions">
+            <button class="button" type="button" id="tools-retry" hidden>Try again</button>
+            <button class="button" type="button" id="tools-edit" hidden>Edit tools</button>
+            <button class="button" type="button" id="tools-undo" hidden>Undo changes</button>
+            <button class="button primary" type="button" id="tools-save" hidden>Save changes</button>
+          </span>
         </div>
       </section>
 
@@ -1424,8 +1445,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       + (tools.more > 0 ? " and " + count(tools.more) + " more" : "") + ", which aren't split by team."
       + (toolsWaiting ? " Their spend isn't saved yet, so they show no figure." : ""));
     // A tool billed once a year counts at a twelfth a month, in the engine's own figures.
-    toolVendors.filter((row) => isNumber(row.yearly_charge_cents)).forEach((row) => el.append(" " + words(row.vendor) + " is billed yearly ("
-      + money(row.yearly_charge_cents) + "): " + (row.on_pace_for_cents > 0 ? money(row.on_pace_for_cents) + ", a twelfth, counts this month." : "nothing was due this month.")));
+    toolVendors.filter((row) => isNumber(row.yearly_charge_cents)).forEach((row) => el.append(" " + words(row.vendor) + " is billed yearly: "
+      + money(row.on_pace_for_cents) + ", a twelfth of " + money(row.yearly_charge_cents) + " in yearly charges, counts this month; "
+      + (row.paid_cents > 0 ? money(row.paid_cents) + " was paid this month." : "nothing was paid this month.")));
   }
   const loose = isPart(teams.not_on_a_team) ? teams.not_on_a_team : null;
   if (loose && words(loose.text)) {
@@ -1513,7 +1535,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     ...toolCell(""), { value: money(row.total_cents), cls: "strong" }]);
   toolVendors.forEach((row) => {
     const name = make("span", "", words(row.vendor));
-    name.appendChild(make("span", "under-name", "Company-wide tool"));
+    // A yearly tool counts a twelfth here, so the row says what was paid beside it.
+    name.appendChild(make("span", "under-name", "Company-wide tool" + (isNumber(row.yearly_charge_cents) && isNumber(row.paid_cents)
+      ? " · billed yearly, " + money(row.paid_cents) + " paid this month" : "")));
     const paid = toolsWaiting ? { value: "no data yet", cls: "flat" } : money(row.so_far_cents);
     vendorRows.push([name, "", "", "", paid, toolsWaiting ? { value: "no data yet", cls: "flat" } : { value: money(row.so_far_cents), cls: "strong" }]);
   });
@@ -1848,6 +1872,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const note = (bold, rest) => { const li = make("li"); if (bold) li.append(make("b", "", bold), " "); li.append(rest); notes.appendChild(li); };
   toFix.forEach((item) => note("To fix:", words(item.text)));
   if (rowsOf(checks.to_fix).some(tooEarly)) note("", "Spend isn't on teams yet, because Ramp's people list isn't saved yet.");
+  // Choices the operator made, such as a tool left out: said, and never counted as something to fix.
+  rowsOf(checks.to_note).forEach((item) => { if (words(item.text)) note("", words(item.text)); });
   billMonths.forEach((row) => note("", billWords(row) + "."));
   Object.entries(part(checks.through_by_source)).forEach(([source, through]) => note("", words(source) + " is counted through " + dayName(through) + "."));
   [...new Set(wordsOf(data.notes).filter(Boolean))].forEach((each) => note("", plainNote(each)));
@@ -2193,6 +2219,223 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     store = await claude.use("db").catch(() => null);
     if (!store) {
       message("The roster opens when this page is viewed in Claude while signed in.");
+      return;
+    }
+    listen();
+  }
+  start();
+})();
+</script>
+<script>
+// The company-wide tools, in Settings: which ones count, and how each is billed. The engine
+// lists them; someone who can edit the page stores a choice per tool in this page's database,
+// and the next refresh applies it. The page only shows and stores: it changes no number itself.
+// Like the roster, nothing here is read or shown unless the viewer can edit the page.
+// This block stands alone, so a fault here can't take the tabs down with it.
+(function () {
+  "use strict";
+  const data = JSON.parse(document.getElementById("spend-data").textContent);
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const byId = (id) => document.getElementById(id);
+  const make = (tag, cls, value) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (value !== undefined) el.textContent = value;
+    return el;
+  };
+  const isCents = (value) => typeof value === "number" && Number.isFinite(value);
+  const money = (cents) => "$" + Math.abs(Math.round(cents / 100)).toLocaleString("en-US");
+  const monthOf = (label) => {
+    const found = typeof label === "string" ? /^\d{4}-(\d{2})$/.exec(label) : null;
+    return found ? MONTHS[Number(found[1]) - 1] || "" : "";
+  };
+  const titleCase = (value) => value.charAt(0).toUpperCase() + value.slice(1);
+
+  const section = data && data.tools_settings && typeof data.tools_settings === "object" ? data.tools_settings : null;
+  const billings = (section && Array.isArray(section.billings) ? section.billings : []).filter((each) => typeof each === "string" && /^[a-z]{1,20}$/.test(each));
+  // One row per tool, each with the name of its document: only letters, digits and dashes, and never shared by two tools.
+  const ids = new Map();
+  const tools = (section && Array.isArray(section.rows) ? section.rows : []).filter((row) => {
+    if (!row || typeof row.vendor !== "string" || !row.vendor || typeof row.included !== "boolean" || !billings.includes(row.billing) || ids.has(row.vendor)) return false;
+    const base = "tool-" + (row.vendor.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60) || "unnamed");
+    let id = base;
+    for (let copy = 2; [...ids.values()].includes(id); copy += 1) id = base + "-" + copy;
+    ids.set(row.vendor, id);
+    return true;
+  });
+  const body = byId("tools-body");
+  const status = byId("tools-status");
+  const stored = new Map();
+  const edits = new Map();
+  let store = null;
+  let stopListening = null;
+  let loaded = false;
+  let editing = false;
+  let saving = false;
+
+  function say(message, failed) {
+    status.classList.toggle("failed", Boolean(failed));
+    status.textContent = message;
+  }
+
+  const same = (one, other) => one.included === other.included && one.billing === other.billing;
+  // What the next refresh will use: a stored choice when there is one, or what the engine used this time.
+  const saved = (row) => stored.get(row.vendor) || { included: row.included, billing: row.billing };
+  const waiting = (row) => stored.has(row.vendor) && !same(stored.get(row.vendor), row);
+  const chosen = (row) => edits.get(row.vendor) || saved(row);
+
+  function choose(row, change) {
+    const next = { ...chosen(row), ...change };
+    if (same(next, saved(row))) edits.delete(row.vendor); else edits.set(row.vendor, next);
+    render();
+  }
+
+  function buttons() {
+    byId("tools-edit").hidden = editing || !loaded;
+    byId("tools-undo").hidden = !editing;
+    byId("tools-save").hidden = !editing;
+    byId("tools-undo").textContent = edits.size ? "Undo changes" : "Done";
+    byId("tools-save").disabled = saving || !edits.size;
+    byId("tools-undo").disabled = saving;
+  }
+
+  function cell(label, content, cls) {
+    const td = make("td", cls || "");
+    const tag = make("span", "show-sm", label + ": ");
+    td.append(tag, content);
+    return td;
+  }
+
+  function render() {
+    const wrap = make("div", "table-wrap");
+    const tableEl = make("table", "stack-sm");
+    const head = tableEl.createTHead().insertRow();
+    [["Tool", ""], ["Paid this month", ""], ["Last paid", ""], ["Counted", "l"], ["Billing", "l"]].forEach(([heading, cls]) => head.appendChild(make("th", cls, heading)));
+    const rows = tableEl.createTBody();
+    tools.forEach((row) => {
+      const id = ids.get(row.vendor);
+      const now = chosen(row);
+      const tr = rows.insertRow();
+      const name = make("td", "", row.vendor);
+      if (isCents(row.yearly_charge_cents)) name.appendChild(make("span", "under-name", money(row.yearly_charge_cents) + " in yearly charges, counted a twelfth a month"));
+      if (waiting(row)) {
+        const pending = make("span", "under-name");
+        pending.appendChild(make("span", "tag warn", "Pending until the next refresh"));
+        name.appendChild(pending);
+      }
+      const paid = isCents(row.paid_this_month_cents) ? money(row.paid_this_month_cents) : "no data yet";
+      const last = isCents(row.last_paid_cents) ? money(row.last_paid_cents) + (monthOf(row.last_paid_month) ? " in " + monthOf(row.last_paid_month) : "") : "nothing in the last 12 months";
+      tr.append(name, cell("Paid this month", paid), cell("Last paid", last));
+      if (editing) {
+        const counted = make("label", "check" + (edits.has(row.vendor) && edits.get(row.vendor).included !== saved(row).included ? " changed" : ""));
+        const box = make("input");
+        box.type = "checkbox";
+        box.id = "tool-included-" + id;
+        box.checked = now.included;
+        box.disabled = saving;
+        box.addEventListener("change", () => choose(row, { included: box.checked === true }));
+        counted.append(box, "Included");
+        counted.setAttribute("aria-label", "Include " + row.vendor + " in the analysis");
+        const billing = make("select", "seat-select");
+        billing.id = "tool-billing-" + id;
+        billing.setAttribute("aria-label", "How " + row.vendor + " is billed");
+        billings.forEach((each) => {
+          const option = make("option", "", titleCase(each));
+          option.value = each;
+          billing.appendChild(option);
+        });
+        billing.value = now.billing;
+        billing.disabled = saving;
+        billing.classList.toggle("changed", edits.has(row.vendor) && edits.get(row.vendor).billing !== saved(row).billing);
+        // Only one of the choices offered is ever taken, whatever the field is made to hold.
+        billing.addEventListener("change", () => { if (billings.includes(billing.value)) choose(row, { billing: billing.value }); else render(); });
+        const counts = make("td", "l");
+        counts.appendChild(counted);
+        const how = make("td", "l");
+        const tag = make("span", "show-sm", "Billing ");
+        tag.setAttribute("aria-hidden", "true");
+        how.append(tag, billing);
+        tr.append(counts, how);
+      } else {
+        tr.append(cell("Counted", now.included ? "Included" : "Left out", "l"), cell("Billing", titleCase(now.billing), "l"));
+      }
+    });
+    wrap.appendChild(tableEl);
+    body.replaceChildren(wrap);
+    buttons();
+  }
+
+  // One write at a time, and only for a tool whose choice changed: its name and the two choices, nothing else.
+  async function save() {
+    if (saving || !edits.size || !store) return;
+    saving = true;
+    render();
+    say("Saving…");
+    let failed = 0;
+    let refused = false;
+    for (const [vendor, choice] of [...edits]) {
+      try {
+        await store.doc("tools/" + ids.get(vendor)).set({ vendor, included: choice.included, billing: choice.billing });
+        edits.delete(vendor);
+      } catch (error) {
+        failed += 1;
+        if (error && error.code === "invalid_argument") refused = true;
+      }
+    }
+    saving = false;
+    if (refused) say("Not saved: you no longer have edit access. Reload the page; if it still fails, ask whoever shared it for edit access.", true);
+    else if (failed) say("Not saved: " + failed + (failed === 1 ? " change" : " changes") + ". Try again.", true);
+    else { say("Saved. The next refresh applies it."); editing = false; }
+    render();
+  }
+
+  function listen() {
+    if (stopListening) stopListening();
+    byId("tools-retry").hidden = true;
+    stopListening = store.collection("tools").onSnapshot((snapshot) => {
+      stored.clear();
+      // A stored row is someone else's input. It counts only when it is this tool's own document
+      // and both choices are ones this page offers; anything else is ignored and never shown.
+      snapshot.docs.forEach((doc) => {
+        const row = doc && doc.exists ? doc.data() : null;
+        if (!row || typeof row !== "object" || typeof row.vendor !== "string" || ids.get(row.vendor) !== doc.id) return;
+        if (typeof row.included !== "boolean" || !billings.includes(row.billing)) return;
+        stored.set(row.vendor, { included: row.included, billing: row.billing });
+      });
+      [...edits].forEach(([vendor, choice]) => { if (same(choice, saved(tools.find((row) => row.vendor === vendor)))) edits.delete(vendor); });
+      loaded = true;
+      render();
+    }, () => {
+      stopListening = null;
+      loaded = false;
+      editing = false;
+      edits.clear();
+      render();
+      say("The saved choices didn't load, so they can't be changed yet. If this keeps happening, ask whoever shared the page for edit access.", true);
+      byId("tools-retry").hidden = false;
+    });
+  }
+
+  byId("tools-retry").addEventListener("click", () => { say(""); listen(); });
+  byId("tools-edit").addEventListener("click", () => { editing = true; say(""); render(); });
+  byId("tools-undo").addEventListener("click", () => { edits.clear(); editing = false; say(""); render(); });
+  byId("tools-save").addEventListener("click", save);
+
+  async function start() {
+    const claude = window.claude;
+    // With no tools named in settings there is no section, and nothing is read.
+    if (!claude || !claude.use || !tools.length) return;
+    const viewer = await claude.use("user").catch(() => null);
+    // Only a plain yes opens this, as for the rest of Settings; the stored choices aren't read for anyone else.
+    if (!viewer || typeof viewer.canEdit !== "function") return;
+    const canEdit = await Promise.resolve().then(() => viewer.canEdit()).catch(() => false);
+    if (canEdit !== true) return;
+    byId("tools-text").textContent = typeof section.text === "string" ? section.text.slice(0, 300) : "";
+    byId("tools-panel").hidden = false;
+    render();
+    store = await claude.use("db").catch(() => null);
+    if (!store) {
+      say("Choices can be changed when this page is viewed in Claude while signed in.");
       return;
     }
     listen();

@@ -25,6 +25,7 @@ WAITING_EXPORT: Json = {
     "size": 120, "parts": 1, "dropped_on": "2026-11-21", "state": "waiting",
 }
 EXPORT_FILE: Json = {"name": "spend-report-acme-2026-11-01-to-2026-11-23.csv", "text": "user_email,product,model\n" + "x" * 400}
+CURSOR_YEARLY: Json = {"vendor": "Cursor", "included": True, "billing": "yearly"}
 NOT_EDITORS = ("viewer", "rejects", "says-false-as-text", "no-answer")
 
 
@@ -95,15 +96,16 @@ def test_with_no_claude_runtime_behind_the_page_there_is_no_settings_and_nothing
 @pytest.mark.parametrize("role", NOT_EDITORS)
 @needs_node
 def test_only_a_plain_yes_from_can_edit_opens_settings_or_reads_the_database(page: Path, role: str) -> None:
-    did = run_page(page, {"role": role, "seats": SEATS, "inbox": {"drop-1": WAITING_EXPORT}})
+    did = run_page(page, {"role": role, "seats": SEATS, "inbox": {"drop-1": WAITING_EXPORT}, "tools": {"tool-cursor": CURSOR_YEARLY}})
     shown = shown_in(did)
 
     assert hidden(did, "tab-page-settings"), f"the Settings link shows for a viewer whose canEdit {role}"
     assert hidden(did, "drop-panel") and hidden(did, "drop-zone")
-    # Neither collection is read, and the database isn't even asked for.
+    # No collection is read, and the database isn't even asked for.
     assert ops(did, "read") == [] and writes(did) == []
-    assert [op["name"] for op in ops(did, "use")] == ["user", "user"]
+    assert [op["name"] for op in ops(did, "use")] == ["user", "user", "user"]
     assert "Pat Lee" not in "\n".join(shown.values())
+    assert shown["tools-body"] == "" and "Pending" not in "\n".join(shown.values())
 
 
 @needs_node
@@ -114,7 +116,7 @@ def test_an_editor_gets_settings_with_the_roster_and_the_drop_panel(page: Path) 
     assert not hidden(did, "tab-page-settings") and not hidden(did, "drop-panel") and not hidden(did, "drop-zone")
     assert "Pat Lee" in shown["roster-body"] and "Sam Cho" in shown["roster-body"]
     assert "spend-report-2026-11-01-to-2026-11-20.csv" in shown["drop-body"] and "Waiting for the next refresh" in shown["drop-body"]
-    assert sorted(str(op["collection"]) for op in ops(did, "read")) == ["inbox", "seats"]
+    assert sorted(str(op["collection"]) for op in ops(did, "read")) == ["inbox", "seats", "tools"]
     assert writes(did) == []
 
 
@@ -214,7 +216,7 @@ def test_with_the_switch_off_an_editor_is_told_how_to_set_drop_offs_up_and_no_fi
     assert isinstance(listeners, dict)
 
     assert hidden(did, "drop-zone") and not hidden(did, "tab-page-settings") and shown["drop-body"].startswith("Dropping files isn't set up for this page yet.")
-    assert [op["collection"] for op in ops(did, "read")] == ["seats"]
+    assert sorted(str(op["collection"]) for op in ops(did, "read")) == ["seats", "tools"]
     assert writes(did) == []
     # Nothing listens for a file at all: not the box, not the button, not the page around them.
     assert "drop-zone" not in listeners and "drop-input" not in listeners and "drop-choose" not in listeners
@@ -294,3 +296,130 @@ def test_removing_a_waiting_file_deletes_its_record_before_its_parts(page: Path)
 
     assert [(op["op"], op["path"]) for op in writes(did)] == [("delete", "inbox/drop-1"), ("delete", "inbox/drop-1.part-001")]
     assert shown_in(did)["drop-status"] == "Removed."
+
+
+# ---- Tools: which company-wide tools count, and how each is billed ----
+
+
+@needs_node
+def test_an_editor_sees_each_tool_with_what_was_paid_and_nothing_to_change_until_edit(page: Path) -> None:
+    did = run_page(page, editor())
+    shown = shown_in(did)
+
+    assert not hidden(did, "tools-panel") and not hidden(did, "tools-edit") and hidden(did, "tools-save")
+    assert shown["tools-body"].splitlines()[1:] == [
+        "Cursor | Paid this month: $504 | Last paid: $504 in Nov | Counted: Included | Billing: Monthly",
+        "Perplexity | Paid this month: $126 | Last paid: $126 in Nov | Counted: Included | Billing: Monthly",
+        "Granola | Paid this month: $101 | Last paid: $101 in Nov | Counted: Included | Billing: Monthly",
+    ]
+    assert shown["tools-text"].startswith("A change here takes effect at the next refresh.")
+    assert not [field for field in open_fields(did) if field.startswith("tool-")]
+    assert writes(did) == []
+
+
+@needs_node
+def test_changing_a_tool_writes_nothing_until_save_is_pressed(page: Path) -> None:
+    did = run_page(page, editor(steps=[
+        {"click": "tools-edit"},
+        {"tick": "tool-included-tool-granola", "on": False},
+        {"set": "tool-billing-tool-cursor", "value": "yearly", "fire": "change"},
+    ]))
+
+    assert writes(did) == []
+    assert "tool-included-tool-granola" in open_fields(did) and "tool-billing-tool-cursor" in open_fields(did)
+    assert not hidden(did, "tools-save") and shown_in(did)["tools-undo"] == "Undo changes"
+
+
+@needs_node
+def test_saving_writes_only_the_tools_that_changed_with_their_name_and_two_choices(page: Path) -> None:
+    did = run_page(page, editor(steps=[
+        {"click": "tools-edit"},
+        {"tick": "tool-included-tool-granola", "on": False},
+        {"set": "tool-billing-tool-cursor", "value": "yearly", "fire": "change"},
+        {"click": "tools-save"},
+    ]))
+    shown = shown_in(did)
+
+    assert [(op["op"], op["path"], op["data"]) for op in writes(did)] == [
+        ("set", "tools/tool-granola", {"vendor": "Granola", "included": False, "billing": "monthly"}),
+        ("set", "tools/tool-cursor", {"vendor": "Cursor", "included": True, "billing": "yearly"}),
+    ]
+    assert shown["tools-status"] == "Saved. The next refresh applies it."
+    # What was saved reads back as waiting, and the fields are gone again.
+    assert shown["tools-body"].splitlines()[1:] == [
+        "CursorPending until the next refresh | Paid this month: $504 | Last paid: $504 in Nov | Counted: Included | Billing: Yearly",
+        "Perplexity | Paid this month: $126 | Last paid: $126 in Nov | Counted: Included | Billing: Monthly",
+        "GranolaPending until the next refresh | Paid this month: $101 | Last paid: $101 in Nov | Counted: Left out | Billing: Monthly",
+    ]
+    assert not [field for field in open_fields(did) if field.startswith("tool-")]
+
+
+@needs_node
+def test_a_choice_put_back_to_what_it_was_is_not_a_change(page: Path) -> None:
+    did = run_page(page, editor(steps=[
+        {"click": "tools-edit"},
+        {"tick": "tool-included-tool-granola", "on": False},
+        {"tick": "tool-included-tool-granola", "on": True},
+        {"click": "tools-save"},
+    ]))
+
+    assert writes(did) == [] and shown_in(did)["tools-undo"] == "Done"
+
+
+@needs_node
+def test_stored_tool_rows_that_arent_one_of_the_choices_are_ignored_and_never_shown(page: Path) -> None:
+    stored: Json = {
+        "tool-cursor": {"vendor": "Cursor", "included": "yes", "billing": HOSTILE},
+        # Another tool's choice under this tool's document, and a tool the page was never given.
+        "tool-granola-2": {"vendor": "Perplexity", "included": False, "billing": "yearly"},
+        "tool-evil": {"vendor": HOSTILE, "included": False, "billing": "yearly"},
+        "tool-granola": {"vendor": "Granola", "included": False, "billing": "yearly", "note": HOSTILE},
+        "junk": "not a row at all",
+    }
+    did = run_page(page, editor(tools=stored, steps=[
+        {"click": "tools-edit"},
+        # A field made to hold something that isn't offered changes nothing.
+        {"set": "tool-billing-tool-cursor", "value": HOSTILE, "fire": "change"},
+        {"click": "tools-save"},
+    ]))
+    shown = shown_in(did)
+
+    assert did["markup"] == [] and "onerror" not in "\n".join(shown.values())
+    assert writes(did) == []
+    lines = shown["tools-body"].splitlines()[1:]
+    assert lines[0].startswith("Cursor | ") and lines[1].startswith("Perplexity | ")
+    assert lines[2].startswith("GranolaPending until the next refresh | ")
+
+
+@needs_node
+def test_a_refused_tool_save_says_what_to_do_and_keeps_the_change_on_screen(page: Path) -> None:
+    did = run_page(page, editor(refuse_writes=True, steps=[
+        {"click": "tools-edit"},
+        {"tick": "tool-included-tool-cursor", "on": False},
+        {"click": "tools-save"},
+    ]))
+
+    assert shown_in(did)["tools-status"] == (
+        "Not saved: you no longer have edit access. Reload the page; if it still fails, ask whoever shared it for edit access."
+    )
+    assert "tool-included-tool-cursor" in open_fields(did) and not hidden(did, "tools-save")
+
+
+@needs_node
+def test_when_the_stored_choices_cant_be_read_the_tools_still_show_and_cant_be_changed(page: Path) -> None:
+    did = run_page(page, editor(refuse_reads=["tools"]))
+    shown = shown_in(did)
+
+    assert shown["tools-status"].startswith("The saved choices didn't load, so they can't be changed yet.")
+    assert hidden(did, "tools-edit") and not hidden(did, "tools-retry")
+    assert shown["tools-body"].splitlines()[1].startswith("Cursor | Paid this month: $504")
+    # The roster is its own block and carries on.
+    assert "Pat Lee" in shown["roster-body"]
+
+
+@needs_node
+def test_with_no_tools_named_in_settings_there_is_no_tools_section_and_nothing_is_read_for_it(acme: Json, tmp_path: Path) -> None:
+    did = run_page(page_of(tmp_path, {**acme, "tools_settings": None}, drop_offs=True), editor())
+
+    assert shown_in(did)["tools-body"] == ""
+    assert "tools" not in [op["collection"] for op in ops(did, "read")]

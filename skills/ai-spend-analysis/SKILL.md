@@ -343,7 +343,10 @@ would help, and run the numbers and publish after any of them.
   as one group on no team, "Company-wide tools". See "Tools" just below for leaving one out
   or marking one as billed yearly.
 - **Tools: which count, and how each is billed.** The operator decides both; the engine
-  guesses neither. A tool counts and is billed monthly until they say otherwise:
+  guesses neither. A tool counts and is billed monthly until they say otherwise. People who
+  can edit the dashboard page can also choose both in its Settings, under **Tools**
+  ("Edit tools", then "Save changes"); a choice made there reads "Pending until the next
+  refresh" on the page. From the command line:
   - `aicfo-spend tool <folder> <vendor> --exclude` leaves its spend out of every total and
     forecast from this month on; `--include` counts it again.
   - `aicfo-spend tool <folder> <vendor> --billing yearly` spreads each of its charges over
