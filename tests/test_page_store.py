@@ -26,7 +26,7 @@ from aicfo_spend.recommendations import find_recommendations
 from aicfo_spend.report import build_month, summarize
 from aicfo_spend.settings import load_settings
 from aicfo_spend.vendors.anthropic.spend_export import READ_COLUMNS, read_export_usage, read_spend_export
-from aicfo_spend.workspace import create_workspace
+from aicfo_spend.workspace import WorkspaceError, create_workspace
 from demo.acme import TODAY, build_acme_demo
 from tests.factories import ramp_key, ramp_keys_answer, ramp_totals_answer, usage_export
 from tests.workspaces import fetched
@@ -634,22 +634,23 @@ def test_carries_the_roster_defaults_and_the_page_link(tmp_path: Path) -> None:
         assert (tmp_path / "rebuilt" / name).read_bytes() == (workspace / name).read_bytes()
 
 
-def test_refuses_a_workspace_that_packs_to_more_than_is_stored(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_refuses_a_workspace_that_packs_to_a_file_too_big_to_fetch_back_and_says_what_to_remove(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pack(acme, tmp_path / "documents", TODAY)
     before = stored(tmp_path / "documents")
     monkeypatch.setattr("aicfo_spend.page_store.MOST_FILE_CHARACTERS", 50_000)
 
-    with pytest.raises(InputError, match="the most that is stored is 50,000. Nothing was written") as refusal:
+    with pytest.raises(WorkspaceError, match=r"packs to a file of [\d,]+ bytes, and the limit is 50,000") as refusal:
         pack(acme, tmp_path / "documents", TODAY)
 
     assert stored(tmp_path / "documents") == before
     said = str(refusal.value)
-    assert "stays at its last refresh" in said and "a file that doesn't belong" in said
+    assert "Nothing was written" in said and "stays at its last refresh" in said
+    assert "remove old months' exports" in said and str(acme / "raw") in said
 
 
-def test_the_most_it_stores_fits_a_page_file_with_room_to_spare() -> None:
-    # A file published with a page may be 16 MiB.
-    assert page_store.MOST_FILE_CHARACTERS < 16 * 1024 * 1024
+def test_the_biggest_file_it_packs_can_be_fetched_back_in_one_call() -> None:
+    # Cowork's file fetch returns at most 4,194,304 bytes in one call.
+    assert page_store.MOST_FILE_CHARACTERS == 4_000_000 < 4_194_304
 
 
 def test_unpacks_beside_an_engine_the_launcher_downloaded(acme: Path, tmp_path: Path) -> None:

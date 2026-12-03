@@ -1,15 +1,16 @@
 """Carry a workspace to and from the dashboard page, so no computer has to hold it.
 
 `pack` writes the workspace as one compressed copy of the folder, in a text file to publish
-under a random name, and a small index for the page's database that names the file and
+with the dashboard page under a random name, and a small index for the page's database that names the file and
 carries its fingerprints. `unpack` rebuilds the folder from the index and the
 fetched file, byte for byte. The file moves by path, out and back to disk, so no download
 is ever read or retyped by whatever moves it.
 
-The random name gives every store a file of its own, so the earlier one can stay until the
-new index has landed. It is not what keeps the file private: anyone who can open the
-artifact a file is published to can list and read it. Which artifact that is, and who may
-open it, is the skill's concern. `pack` and `unpack` print the name on one line only.
+The random name gives each store a new file, for the order a store keeps: keep the old
+file, check the new one, swap the index, remove the old one. It is not a privacy measure:
+anyone the page is shared with may be able to list and read the file, so the page is
+shared only with people who may see names and spend. `pack` and `unpack` print the name
+on one line only.
 
 Only what can't be worked out again is packed: the settings, the roster and its defaults,
 the bills, the recommendations, the page's link, each month's frozen plan and the saved
@@ -64,7 +65,7 @@ from aicfo_spend.recommendations import LEDGER_FILE_NAME
 from aicfo_spend.settings import SETTINGS_FILE_NAME
 from aicfo_spend.sources.ramp import read_key_spend
 from aicfo_spend.vendors.anthropic.spend_export import columns_read, read_spend_export, spend_per_person
-from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME, PEOPLE_FILE_NAME, git_repo_containing
+from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME, PEOPLE_FILE_NAME, WorkspaceError, git_repo_containing
 
 COLLECTION = "workspace"
 INDEX_FILE_NAME = "index.json"
@@ -81,8 +82,9 @@ PUBLISHED_FOLDER = "d"
 PUBLISHED_PATH = re.compile(r"^d/[A-Za-z0-9_-]{43}\.txt$")
 PUBLISHED_FILE_NAME = re.compile(r"^[A-Za-z0-9_-]{43}\.txt$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-# A published file may be 16 MiB. A real company's copy is well under 1 MiB, so one this big isn't one.
-MOST_FILE_CHARACTERS = 12 * 1024 * 1024
+# Cowork's file fetch returns at most 4,194,304 bytes in one call, so a bigger file could be stored but
+# never fetched back to rebuild from. This leaves headroom. The file is ASCII: a character is a byte.
+MOST_FILE_CHARACTERS = 4_000_000
 
 # The skill keeps the roster's defaults for new people here; the engine never reads it.
 ROSTER_DEFAULTS_FILE_NAME = "roster.json"
@@ -123,13 +125,13 @@ def pack(workspace: Path, out: Path, today: date) -> Packed:
     archive = _archive(workspace, kept, cut_down, columns_only)
     text = base64.b64encode(archive)
     if len(text) > MOST_FILE_CHARACTERS:
-        raise InputError(
-            f"{workspace} packs to {len(text):,} characters, and the most that is stored is {MOST_FILE_CHARACTERS:,}. "
-            "Nothing was written, and the copy stored with the page is as it was, so the dashboard stays at "
-            "its last refresh. That is far more than a company's folder comes to, so look in its raw folder "
-            "for a file that doesn't belong. If nothing does, report it at "
-            "github.com/aircfo/aicfo-spend-analysis/issues with the two numbers above and roughly how many "
-            "people use Claude; nothing from the company's files is needed."
+        raise WorkspaceError(
+            f"{workspace} packs to a file of {len(text):,} bytes, and the limit is {MOST_FILE_CHARACTERS:,}: a bigger "
+            "file could be stored with the page but not fetched back in one piece, so the folder could never be "
+            "rebuilt from it. Nothing was written, and the copy stored with the page is as it was, so the dashboard "
+            "stays at its last refresh. To fit, remove old months' exports: move the oldest months' folders out of "
+            f"{workspace / 'raw'} (those months leave the dashboard's history) and pack again. If the folder holds "
+            "only a few months, look there for a file that doesn't belong."
         )
 
     root = out.expanduser()
