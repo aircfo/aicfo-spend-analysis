@@ -31,10 +31,10 @@ from pathlib import Path
 # Kept equal to the engine's own version by a test, so a release can't ship a skill
 # that downloads an older engine than the one beside it. Each release pins the
 # fingerprint of the wheel it uploads (docs/releasing.md).
-ENGINE_VERSION = "1.0.0rc2"
+ENGINE_VERSION = "1.0.0"
 WHEEL_NAME = f"aicfo_spend_analysis-{ENGINE_VERSION}-py3-none-any.whl"
 WHEEL_URL = f"https://github.com/aircfo/aicfo-spend-analysis/releases/download/v{ENGINE_VERSION}/{WHEEL_NAME}"
-WHEEL_SHA256 = "7dc5d5829c9ed4d6476fd76aa12822ecc684d2144dfa70a4014ce39d28b89c1d"
+WHEEL_SHA256 = "a4756efa489cc402a6916af09dd08d8385778b4ae05882302aed5dddad644e04"
 ENGINE_FOLDER = ".engine"
 MIN_PYTHON = (3, 10)
 
