@@ -141,8 +141,8 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 
 /* A strip of a few numbers */
 .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
-.kpis.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kpis.two-up { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.kpis.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kpi { padding: 14px 18px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .kpi + .kpi { border-left: 1px solid var(--line); }
 .kpi-label { font-size: 13px; color: var(--muted); }
@@ -212,16 +212,15 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 
 /* Actions and savings: what to do, who does it, what it's worth, why */
 .actions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.actions.side { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
-@media (max-width: 760px) { .actions.side { grid-template-columns: 1fr; } }
 .action { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 2px 16px; padding: 12px 0; border-top: 1px solid var(--line); align-content: start; }
-.actions:not(.side) .action:first-child, .actions.side .action:nth-child(-n+2) { border-top: none; padding-top: 2px; }
-@media (max-width: 760px) { .actions.side .action:nth-child(2) { border-top: 1px solid var(--line); padding-top: 12px; } }
+.actions .action:first-child { border-top: none; padding-top: 2px; }
+/* The Overview's actions: what to do, and why, one to a row; both columns wrap so the table never scrolls sideways */
+.actions-table th, .actions-table td { white-space: normal; overflow-wrap: anywhere; vertical-align: top; }
+.actions-table td:first-child { min-width: 0; width: 38%; }
 .action-title { font-weight: 600; overflow-wrap: anywhere; }
 .action-value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; color: var(--under); min-width: 0; max-width: 100%; }
 .action-value.plain { color: var(--ink-2); }
 .action-why { grid-column: 1 / -1; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; min-width: 0; }
-.action-who { font-size: 12px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
 .more { font-size: 14px; color: var(--ink-2); border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
 @media (max-width: 560px) { .action { grid-template-columns: 1fr; } .action-value { text-align: left; } }
 
@@ -231,6 +230,8 @@ h3 { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .barrow .name { overflow-wrap: anywhere; min-width: 0; }
 .bartrack { height: 14px; min-width: 0; }
 .barfill { height: 100%; min-width: 2px; border-radius: 0 3px 3px 0; background: var(--bar); }
+.barrow.total { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 9px; font-weight: 600; }
+.barrow.total .barlabel { color: var(--ink); }
 .barlabel { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--ink-2); }
 
 /* Tables */
@@ -240,9 +241,9 @@ th, td { padding: 9px 10px; text-align: right; border-bottom: 1px solid var(--li
 th { white-space: normal; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
 /* A name wraps between words and only breaks inside one that is longer than the column, which is never narrower than a short word. */
 th:first-child, td:first-child { text-align: left; padding-left: 0; white-space: normal; font-variant-numeric: normal; overflow-wrap: anywhere; min-width: 96px; max-width: 320px; }
-/* The two "Show as table" lists open under a chart: a short first column, and a note that wraps, so neither scrolls sideways on a phone. */
-#daily-table th:first-child, #daily-table td:first-child, #months-table th:first-child, #months-table td:first-child { min-width: 0; }
-#daily-table td:last-child, #months-table td:last-child, #months-table th { white-space: normal; overflow-wrap: anywhere; }
+/* The "Show as table" list opens under the monthly chart: a short first column, and a note that wraps, so it never scrolls sideways on a phone. */
+#months-table th:first-child, #months-table td:first-child { min-width: 0; }
+#months-table td:last-child, #months-table th { white-space: normal; overflow-wrap: anywhere; }
 th.l, td.l { text-align: left; }
 td.l { color: var(--ink-2); white-space: normal; }
 tbody tr:last-child td { border-bottom: none; }
@@ -374,8 +375,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   <div class="column">
     <div class="masthead-row">
       <div>
-        <p class="eyebrow" id="eyebrow">AI spend</p>
-        <h1 id="title">AI spend</h1>
+        <p class="eyebrow" id="eyebrow" hidden></p>
+        <h1 id="title">AI Spend Breakdown</h1>
       </div>
       <div class="masthead-right">
         <span class="fresh" id="fresh" hidden></span>
@@ -433,18 +434,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         <p class="aside" id="daily-why" hidden></p>
         <div class="ends" id="ends" hidden></div>
         <div class="chart" id="chart"></div>
-        <details class="as-table">
-          <summary>Show as table</summary>
-          <div class="table-wrap"><table id="daily-table"></table></div>
-        </details>
       </section>
 
       <section class="panel" aria-labelledby="actions-heading" id="actions-panel" hidden>
         <div class="panel-head">
           <h2 id="actions-heading">Actions</h2>
-          <span class="aside" id="actions-note">What to do about this month</span>
+          <span class="aside" id="actions-note"></span>
         </div>
-        <ul class="actions side" id="actions"></ul>
+        <div class="table-wrap"><table class="actions-table" id="actions"></table></div>
       </section>
 
       <div class="two">
@@ -454,7 +451,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
             <button class="link-button" type="button" data-go="spend">Details on Spend →</button>
           </div>
           <div class="teams" id="ov-teams"></div>
-          <p class="tkey" id="ov-teams-key"><span><i class="k-bar"></i>On pace for the month</span><span><i class="k-past"></i>Past the forecast</span><span id="key-left-out" hidden><i class="k-left-out"></i>Not in the forecast</span><span><i class="k-tick"></i><span id="tick-made">Tick: the forecast</span></span></p>
+          <p class="tkey" id="ov-teams-key"><span><i class="k-bar"></i>On pace for the month</span><span><i class="k-past"></i>Past the forecast</span><span id="key-left-out" hidden><i class="k-left-out"></i>Not in the forecast</span><span><i class="k-tick"></i><span id="tick-made">Tick: forecast</span></span></p>
         </section>
         <section class="panel" aria-labelledby="ov-savings-heading">
           <div class="panel-head">
@@ -475,33 +472,30 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       <section class="panel" aria-labelledby="teams-heading">
         <div class="panel-head">
           <h2 id="teams-heading">Spend by Team</h2>
-          <span class="aside" id="teams-note"></span>
         </div>
         <div class="table-wrap"><table id="teams-table"></table></div>
-        <p class="aside hide-sm" id="teams-key"></p>
         <p class="aside" id="teams-tools" hidden></p>
         <p class="aside" id="teams-seats" hidden></p>
-        <p class="aside" id="teams-loose" hidden></p>
       </section>
 
       <section class="panel" aria-labelledby="keys-heading" id="keys-panel" hidden>
-        <div class="panel-head"><h2 id="keys-heading">API Keys</h2><span class="aside" id="keys-note"></span></div>
+        <div class="panel-head"><h2 id="keys-heading">API Keys</h2></div>
         <div class="table-wrap"><table id="keys-table"></table></div>
       </section>
 
       <section class="panel" aria-labelledby="people-heading" id="people-panel" hidden>
-        <div class="panel-head"><h2 id="people-heading">Spend by Person</h2><span class="aside" id="people-note"></span></div>
+        <div class="panel-head"><h2 id="people-heading">Spend by Person</h2></div>
         <div class="table-wrap"><table id="people-table"></table></div>
-        <div class="panel-foot"><span id="people-foot"></span><button class="button" type="button" id="people-more" hidden></button></div>
+        <div class="panel-foot" id="people-foot" hidden><button class="button" type="button" id="people-more"></button></div>
       </section>
 
       <div class="two">
         <section class="panel" aria-labelledby="category-heading" id="category-panel" hidden>
-          <div class="panel-head"><h2 id="category-heading">API Spend by Purpose</h2><span class="aside" id="category-note"></span></div>
+          <div class="panel-head"><h2 id="category-heading">API Spend by Purpose</h2></div>
           <div class="bars" id="category-bars"></div>
         </section>
         <section class="panel" aria-labelledby="vendors-heading">
-          <div class="panel-head"><h2 id="vendors-heading">Spend by Vendor</h2><span class="aside" id="vendors-note"></span></div>
+          <div class="panel-head"><h2 id="vendors-heading">Spend by Vendor</h2></div>
           <div class="table-wrap"><table id="vendors-table"></table></div>
         </section>
       </div>
@@ -514,28 +508,12 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       <p class="empty" id="forecast-unready" hidden>No forecast yet for the months ahead. The next refresh makes one once there is spend saved to make it from.</p>
       <p class="lead" id="forecast-lead" hidden></p>
       <p class="banner" id="forecast-partial" role="note" hidden></p>
-      <section class="kpis" id="forecast-kpis" aria-label="The months ahead in four numbers"></section>
-
-      <section class="panel" aria-labelledby="months-heading">
-        <div class="panel-head">
-          <h2 id="months-heading">Monthly Spend</h2>
-          <span class="aside" id="months-note"></span>
-        </div>
-        <div class="legend" id="months-legend" aria-hidden="true"></div>
-        <div class="mchart" id="months" role="img"></div>
-        <details class="as-table">
-          <summary>Show as table</summary>
-          <div class="table-wrap"><table id="months-table"></table></div>
-        </details>
-        <p class="aside" id="months-foot"></p>
-      </section>
-
       <section class="panel" aria-labelledby="scenario-heading" id="scenario-panel">
         <div class="panel-head">
-          <h2 id="scenario-heading">What If: <span id="scenario-month"></span></h2>
+          <h2 id="scenario-heading">Forecast Assumptions</h2>
           <span class="scenario-actions"><span class="aside">Nothing is saved</span><button type="button" class="button small" id="scenario-reset">Reset</button></span>
         </div>
-        <p class="empty" id="scenario-unset" hidden>Not set up yet: the what-if needs seat prices and the seat roster. Ask Claude to continue setup.</p>
+        <p class="empty" id="scenario-unset" hidden>Not set up yet: forecast assumptions need seat prices and the seat roster. Ask Claude to continue setup.</p>
         <div id="scenario-body" class="stack">
           <div class="levers">
             <div class="lever">
@@ -572,7 +550,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
               <input type="text" id="lever-api-add" class="lever-number" value="0" inputmode="decimal">
             </div>
           </div>
-          <p class="whatif-result" role="status">What if: <b id="scenario-total"></b> <span id="scenario-change"></span></p>
+          <p class="whatif-result" role="status"><span id="scenario-month">Next month</span> Forecast: <b id="scenario-total"></b> <span id="scenario-change"></span></p>
           <details class="as-table">
             <summary>New hires by team</summary>
             <div class="table-wrap"><table id="scenario-table"></table></div>
@@ -581,13 +559,28 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         </div>
       </section>
 
+      <section class="kpis" id="forecast-kpis" aria-label="The months ahead in four numbers"></section>
+
+      <section class="panel" aria-labelledby="months-heading">
+        <div class="panel-head">
+          <h2 id="months-heading">Monthly Spend</h2>
+          <span class="aside" id="months-note"></span>
+        </div>
+        <div class="legend" id="months-legend" aria-hidden="true"></div>
+        <div class="mchart" id="months" role="img"></div>
+        <details class="as-table">
+          <summary>Show as table</summary>
+          <div class="table-wrap"><table id="months-table"></table></div>
+        </details>
+        <p class="aside" id="months-foot"></p>
+      </section>
+
       <section class="panel" aria-labelledby="next-heading" id="next-panel">
         <div class="panel-head">
           <h2 id="next-heading">Next Month by Team</h2>
-          <span class="aside">Biggest change first</span>
         </div>
         <div class="table-wrap"><table id="next-table"></table></div>
-        <div class="panel-foot" id="next-foot" hidden><span id="next-count"></span><button class="button" type="button" id="next-more"></button></div>
+        <div class="panel-foot" id="next-foot" hidden><button class="button" type="button" id="next-more"></button></div>
         <details class="aside method">
           <summary>How this is forecast</summary>
           <ul id="method"></ul>
@@ -598,7 +591,6 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     </section>
 
     <section class="tabpanel" role="tabpanel" id="savings" aria-labelledby="tab-savings" hidden>
-      <section class="kpis two-up" id="savings-kpis" aria-label="Savings in two numbers"></section>
       <p class="empty" id="savings-needs" hidden></p>
 
       <section class="panel" aria-labelledby="savings-heading">
@@ -648,12 +640,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
           <section class="panel" aria-labelledby="usage-product-heading">
             <div class="panel-head"><h2 id="usage-product-heading">Usage by Product</h2><span class="aside">Requests · people</span></div>
             <div class="bars" id="usage-product-bars"></div>
-            <p class="aside" id="usage-product-note" hidden></p>
           </section>
           <section class="panel" aria-labelledby="usage-model-heading">
             <div class="panel-head"><h2 id="usage-model-heading">Usage by Model</h2><span class="aside">Requests · share</span></div>
             <div class="bars" id="usage-model-bars"></div>
-            <p class="aside" id="usage-model-note" hidden></p>
           </section>
         </div>
         <p class="aside">Each person's requests are on <button class="link-button" type="button" data-go="spend">Spend</button>, in Spend by Person; the least-used seats are on <button class="link-button" type="button" data-go="savings">Savings</button>. Claude only: ChatGPT doesn't report use.</p>
@@ -860,8 +850,9 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const thisMonth = monthName(month);
 
   // Masthead: what's known even from the oldest data
-  byId("eyebrow").textContent = "AI spend" + (thisMonth ? " · " + thisMonth + " " + month.slice(0, 4) : "");
-  byId("title").textContent = words(about.company) || "Your company";
+  byId("eyebrow").textContent = thisMonth ? thisMonth + " " + month.slice(0, 4) : "";
+  byId("eyebrow").hidden = !thisMonth;
+  byId("title").textContent = (words(about.company) || "Your company") + " AI Spend Breakdown";
   byId("made-with").textContent = "Made " + (about.made_on ? dayName(about.made_on) + " " : "") + "by " + (words(about.tool) || "aicfo-spend") + " and airCFO · read-only on Ramp and claude.ai";
 
   // Tabs, routed on the link's #name so a tab can be bookmarked or sent. Settings joins the row
@@ -989,6 +980,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const ended = closed && headline.whole === true;
   const paceLabel = ended ? "Ended at" : closed ? "Was on pace" : "On pace";
   const soFarLabel = closed ? "" : " so far";
+  // Column headings for the month up to its last saved day: "Nov MTD", or the month alone once it has ended.
+  const mtdLabel = shortMonth(month) + (closed ? "" : " MTD");
   const names = part(data.people_names);
   const nameOf = (email) => (Object.hasOwn(names, email) && words(names[email])) || words(email);
 
@@ -1136,19 +1129,16 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const forecastMade = savedForecast ? madeWords(savedForecast) : teams.forecast_made_as_of ? "made " + dayName(teams.forecast_made_as_of) : "";
 
   // A list of things to do or to save: the title and who acts, what it's worth, and why.
-  function actionItem(title, who, value, valueClass, why) {
+  function actionItem(title, value, valueClass, why) {
     const li = make("li", "action");
-    const head = make("span");
-    head.appendChild(make("span", "action-title", title));
-    if (who) head.append(" ", make("span", "action-who", "· " + who));
-    li.append(head, make("span", "action-value" + (valueClass ? " " + valueClass : ""), value), make("span", "action-why", why));
+    li.append(make("span", "action-title", title), make("span", "action-value" + (valueClass ? " " + valueClass : ""), value), make("span", "action-why", why));
     return li;
   }
   const savingValue = (item) => (item.at_most ? "up to " : "") + money(item.monthly_cents) + "/mo";
   const opportunities = rowsOf(savings.opportunities);
   const checkIns = rowsOf(savings.check_ins);
   const savingsNeeds = wordsOf(savings.needs);
-  const savingItems = (items) => items.map((item) => actionItem(words(item.title), words(item.who), savingValue(item), "", words(item.detail)));
+  const savingItems = (items) => items.map((item) => actionItem(words(item.title), savingValue(item), "", words(item.detail)));
   const notReady = words(savings.not_ready);
   // Nothing to show and something still missing: a stage, or a second month of use to judge by.
   const savingsWaiting = !opportunities.length && !checkIns.length && (savingsNeeds.length > 0 || Boolean(notReady));
@@ -1226,17 +1216,16 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   byId("on-pace").textContent = nothingSaved ? DASH : money(headline.on_pace_for_cents);
   const chip = byId("pace-chip");
   const gapStanding = gap ? standingOf(gap) : "no forecast";
-  const madeNote = forecastNow && madeWords(forecastNow) ? " (" + madeWords(forecastNow) + ")" : "";
   if (forecastNow && (gapStanding === "over" || gapStanding === "under")) {
     chip.className = "chip " + gapStanding;
     chip.textContent = (gapStanding === "over" ? "▲ " : "▼ ") + money(Math.abs(gap.cents)) + (isNumber(gap.percent) ? " (" + wholePercent(gap.percent) + "%) " : " ")
-      + gapStanding + " the " + money(forecastNow.total_cents) + " forecast" + forecastFor + madeNote;
+      + gapStanding + " the " + money(forecastNow.total_cents) + " forecast" + forecastFor;
   } else if (forecastNow && gapStanding === "on") {
     chip.className = "chip on";
-    chip.textContent = "On the " + money(forecastNow.total_cents) + " forecast" + forecastFor + madeNote;
+    chip.textContent = "On the " + money(forecastNow.total_cents) + " forecast" + forecastFor;
   } else if (forecastNow && gapStanding === "no data yet") {
     chip.className = "chip none";
-    chip.textContent = "No data yet to set against the forecast" + madeNote;
+    chip.textContent = "No data yet to set against the forecast";
   } else {
     chip.className = "chip none";
     chip.textContent = "No forecast yet";
@@ -1307,8 +1296,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   if (savingsWaiting) {
     kpi(kpis, "Savings opportunities", waitingValue, waitingWhy || "Needs " + listOf(savingsNeeds.map(stageLabel)), "unset");
   } else {
-    kpi(kpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
-      + (savings.saved_cents ? " · " + money(savings.saved_cents) + " saved so far" : ""), "save");
+    kpi(kpis, "Savings opportunities", savingsTotal(), "", "save");
   }
   });
 
@@ -1337,8 +1325,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   } else {
     const line = forecastLine;
     byId("daily-heading").textContent = line ? "Spend vs. Forecast, Day by Day" : "Spend, Day by Day";
-    byId("daily-note").textContent = "Through " + dayName(lastPoint.iso)
-      + (!line && forecastPartial ? " · no forecast line: the forecast is" + forecastFor : "");
+    byId("daily-note").textContent = !line && forecastPartial ? "No forecast line: the forecast is" + forecastFor : "";
     // Why there is no forecast line, in the engine's words.
     const leftOutWhy = !line && forecastPartial ? words(savedForecast.not_covered_text) : "";
     byId("daily-why").hidden = !leftOutWhy;
@@ -1438,9 +1425,6 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     redraws.push(drawChart);
     window.addEventListener("resize", drawChart);
     if (window.ResizeObserver) new ResizeObserver(drawChart).observe(chart);
-    // The same days as a table, for anyone who can't hover.
-    table(byId("daily-table"), [heading("Day"), heading("Usage that day"), heading(closed ? "Running total" : "Spent so far"), heading("Note", "l")],
-      points.filter((point) => point.iso).map((point) => [dayName(point.iso), money(point.spent), money(point.total), spikeOn(point.day)]));
   }
   });
 
@@ -1449,10 +1433,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const actionItems = rowsOf(actions.items);
   if (actionItems.length) {
     byId("actions-panel").hidden = false;
-    actionItems.forEach((item) => byId("actions").appendChild(
-      actionItem(words(item.title), words(item.who), money(item.amount_cents) + " " + words(item.amount_label), "plain", words(item.detail))));
+    table(byId("actions"), [heading("Action", "l"), heading("Description", "l")],
+      actionItems.map((item) => [{ value: words(item.title), cls: "strong" }, words(item.detail)]));
     const more = Object.values(part(actions.more)).filter(isNumber).reduce((sum, each) => sum + each, 0);
-    if (more > 0) byId("actions-note").textContent = "What to do about this month · " + count(more) + " more not listed";
+    if (more > 0) byId("actions-note").textContent = count(more) + " more not listed";
   }
   });
 
@@ -1481,8 +1465,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     ovTeams.appendChild(each);
   }
   byId("key-left-out").hidden = !teamRows.some((row) => leftOutOf(row) || standingOf(row) === "not in forecast");
-  if (forecastMade) byId("tick-made").textContent = "Tick: the forecast " + forecastMade + (forecastFor ? "," + forecastFor : "");
-  else byId("ov-teams-key").hidden = true;
+  byId("tick-made").textContent = "Tick: forecast" + (forecastFor ? "," + forecastFor : "");
+  if (!forecastMade) byId("ov-teams-key").hidden = true;
   });
 
   panel("the savings on the Overview", () => {
@@ -1500,43 +1484,31 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     byId("spend-lead").hidden = false;
     byId("spend-lead").textContent = drivers.join(" ");
   }
-  const previous = shortMonth(teams.previous_month) ? monthName(teams.previous_month) : "Last month";
   const barHeading = { cls: "l hide-sm bar-cell", node: make("span", "sr", ended ? "Against forecast" : "On pace against forecast") };
   const teamCells = (row, name) => {
-    if (isWaitingTools(row)) return [name, DASH, DASH, DASH, "", { value: "no data yet", cls: "flat" }, money(row.last_month_cents)];
+    if (isWaitingTools(row)) return [name, DASH, DASH, DASH, "", { value: "no data yet", cls: "flat" }];
     const value = gapWords(row, true);
     return [name, money(row.so_far_cents), money(row.on_pace_for_cents), standingOf(row) === "not in forecast" ? DASH : money(row.forecast_cents),
-      row.kind === undefined ? "" : paceTrack(row, teamScale, "span", "track inline"), { value, cls: value.className }, money(row.last_month_cents)];
+      row.kind === undefined ? "" : paceTrack(row, teamScale, "span", "track inline"), { value, cls: value.className }];
   };
   table(byId("teams-table"),
-    [heading("Team"), heading(closed ? "Spent" : "So far", "hide-sm"), heading(paceLabel), heading(forecastFor ? "Forecast," + forecastFor : "Forecast", "hide-sm"), barHeading, heading("vs. forecast"), heading(previous, "hide-sm")],
+    [heading("Team"), heading(closed ? "Spent" : mtdLabel, "hide-sm"), heading(paceLabel), heading(forecastFor ? "Forecast," + forecastFor : "Forecast", "hide-sm"), barHeading, heading("vs. forecast")],
     teamRows.map((row) => teamCells(row, make("span", teamNameClass(row), words(row.team)))),
     teams.total ? teamCells(part(teams.total), "Total") : null);
-  const barOf = ended ? "what the month came to" : "on pace for the month";
-  byId("teams-note").textContent = "Furthest from forecast first" + (forecastMade ? " · forecast " + forecastMade + (forecastFor ? "," + forecastFor : "") : "");
-  byId("teams-key").textContent = !forecastMade ? "Bar: " + barOf + "."
-    : "Bar: " + barOf + ", orange where it is past the forecast" + (forecastFor ? ", hatched where the forecast doesn't cover it" : "")
-      + ". Tick: the forecast " + forecastMade + (forecastFor ? "," + forecastFor + "; each team's forecast and gap count that spend alone" : "") + ".";
   // The engine's sentence for a month whose seats were forecast before the roster placed them.
   byId("teams-seats").hidden = !words(teams.seats_text);
   byId("teams-seats").textContent = words(teams.seats_text);
   if (toolVendors.length) {
     const el = byId("teams-tools");
-    el.hidden = false;
-    el.append(make("b", "", "Company-wide tools"), " are " + listOf(toolVendors.map((row) => words(row.vendor)))
-      + (tools.more > 0 ? " and " + count(tools.more) + " more" : "") + ", which aren't split by team."
-      + (toolsWaiting ? " Their spend isn't saved yet, so they show no figure." : ""));
-    // A tool billed once a year counts at a twelfth a month, in the engine's own figures.
-    toolVendors.filter((row) => isNumber(row.yearly_charge_cents)).forEach((row) => el.append(" " + words(row.vendor) + " is billed yearly: "
-      + money(row.on_pace_for_cents) + ", a twelfth of " + money(row.yearly_charge_cents) + " in yearly charges, counts this month; "
-      + (row.paid_cents > 0 ? money(row.paid_cents) + " was paid this month." : "nothing was paid this month.")));
-    // Which tools the month's forecast holds nothing for, in the engine's sentence.
-    if (words(tools.not_in_forecast_text)) el.append(" " + words(tools.not_in_forecast_text));
-  }
-  const loose = isPart(teams.not_on_a_team) ? teams.not_on_a_team : null;
-  if (loose && words(loose.text)) {
-    byId("teams-loose").hidden = false;
-    byId("teams-loose").textContent = loose.text;
+    // Only what would otherwise make a figure look wrong is said under the table: tools with
+    // nothing saved, a yearly tool counted at a twelfth, and tools the forecast holds nothing for.
+    const caveats = [toolsWaiting ? "Company-wide tools' spend isn't saved yet, so they show no figure." : ""]
+      .concat(toolVendors.filter((row) => isNumber(row.yearly_charge_cents)).map((row) => words(row.vendor) + " is billed yearly: "
+        + money(row.on_pace_for_cents) + ", a twelfth of " + money(row.yearly_charge_cents) + " in yearly charges, counts this month; "
+        + (row.paid_cents > 0 ? money(row.paid_cents) + " was paid this month." : "nothing was paid this month.")))
+      .concat([words(tools.not_in_forecast_text)]).filter(Boolean);
+    el.hidden = !caveats.length;
+    el.textContent = caveats.join(" ");
   }
   });
 
@@ -1546,10 +1518,10 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     byId("keys-panel").hidden = false;
     const sameDays = words(part(keys.find((key) => key.last_month_same_days_through)).last_month_same_days_through);
     const rise = Math.max(...keys.map((key) => isNumber(key.change_cents) ? key.change_cents : 0), 0);
-    const versus = make("span", "", "vs. " + (sameDays ? shortMonth(sameDays) : "last month"));
-    if (sameDays) versus.appendChild(make("span", "hide-sm", " 1–" + dayOfMonth(sameDays)));
-    byId("keys-note").textContent = sameDays ? "Biggest rise since the same days of " + monthName(sameDays) + " first" : "Biggest first";
-    table(byId("keys-table"), [heading("Key"), heading("Owner", "l hide-sm"), heading("Team", "l hide-sm"), heading(shortMonth(month) + soFarLabel), { cls: "", node: versus }],
+    // "MoM" is against the same days of last month where the engine has them, or the whole month; a reader of the screen hears which.
+    const versus = make("span", "", "MoM +/-");
+    versus.appendChild(make("span", "sr", sameDays ? ": change since " + shortMonth(sameDays) + " 1–" + dayOfMonth(sameDays) : ": change since last month"));
+    table(byId("keys-table"), [heading("Key"), heading("Owner", "l hide-sm"), heading("Team", "l hide-sm"), heading(mtdLabel), { cls: "", node: versus }],
       keys.map((key) => {
         const name = make("span", "", words(key.api_key));
         name.appendChild(make("span", "under-name", vendorName(key.vendor)));
@@ -1581,20 +1553,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
         [heading("Person"), heading("Team", "l hide-sm"), heading("Seat", "l hide-sm"), heading("Requests", "hide-sm"), heading("Extra usage"), heading("API", "hide-sm"), heading("Total")],
         shown.map((row) => [words(row.name) || words(row.person), words(row.team), seatWords(row.seats), count(row.requests), money(row.extra_usage_cents), money(row.api_cents),
           { value: withMini(row.total_cents, largest, money(row.total_cents)), cls: "strong" }]));
-      more.hidden = rows.length <= PEOPLE_SHOWN;
+      byId("people-foot").hidden = rows.length <= PEOPLE_SHOWN;
       more.textContent = showAll ? "Show the top " + PEOPLE_SHOWN : "Show all " + count(rows.length) + " people";
       more.setAttribute("aria-expanded", String(showAll));
-      // A median over people whose seats or extra usage aren't counted yet would understate what a person costs.
-      const wholeCost = !notDone("seat_prices") && !notDone("usage_export") && !notDone("roster");
-      // One headcount for the page: the people here set against the same employee count the Overview shows.
-      const ofEmployees = !isNumber(people.employees) ? ""
-        : ": " + (isNumber(counts.employees) ? count(people.employees) + " of " + plural(counts.employees, "employee", "employees") : plural(people.employees, "employee", "employees"))
-          + (people.others > 0 ? ", and " + count(people.others) + " not on Ramp's people list" : "");
-      byId("people-foot").textContent = (showAll || rows.length <= PEOPLE_SHOWN ? "" : "Top " + PEOPLE_SHOWN + " of ") + plural(people.count, "person", "people") + " with a seat or spend"
-        + ofEmployees + "." + (wholeCost && isNumber(people.median_total_cents) ? " The median person costs " + money(people.median_total_cents) + " this month." : "");
     }
     more.addEventListener("click", () => { showAll = !showAll; drawPeople(); });
-    byId("people-note").textContent = thisMonth + soFarLabel + ", biggest first";
     drawPeople();
   }
   });
@@ -1603,11 +1566,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   const categories = rowsOf(spend.api_by_cost_category);
   if (categories.length) {
     byId("category-panel").hidden = false;
-    byId("category-note").textContent = money(typeOf("api").so_far_cents) + soFarLabel;
     valueBars(byId("category-bars"), categories.map((row) => {
       const none = words(row.category) === "Uncategorized";
       return { name: none ? "No purpose" : words(row.category), muted: none, value: row.total_cents, label: money(row.total_cents) };
     }));
+    // The month's API spend as the engine totals it, on a last line under the bars.
+    const total = make("div", "barrow total");
+    total.append(make("span", "name", "Total"), make("span", "bartrack"), make("span", "barlabel", money(typeOf("api").so_far_cents)));
+    byId("category-bars").appendChild(total);
   }
   });
 
@@ -1620,8 +1586,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
   toolVendors.forEach((row) => {
     const name = make("span", "", words(row.vendor));
     // A yearly tool counts a twelfth here, so the row says what was paid beside it.
-    name.appendChild(make("span", "under-name", "Company-wide tool" + (isNumber(row.yearly_charge_cents) && isNumber(row.paid_cents)
-      ? " · billed yearly, " + money(row.paid_cents) + " paid this month" : "")));
+    if (isNumber(row.yearly_charge_cents) && isNumber(row.paid_cents)) name.appendChild(make("span", "under-name", "Billed yearly, " + money(row.paid_cents) + " paid this month"));
     const paid = toolsWaiting ? { value: "no data yet", cls: "flat" } : money(row.so_far_cents);
     vendorRows.push([name, "", "", "", paid, toolsWaiting ? { value: "no data yet", cls: "flat" } : { value: money(row.so_far_cents), cls: "strong" }]);
   });
@@ -1629,7 +1594,6 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     ...toolCell(heading("Company-wide tools", "hide-sm")), heading("Total")], vendorRows,
     ["Total", typeMoney("seats", typeOf("seats").so_far_cents), typeMoney("extra usage", typeOf("extra usage").so_far_cents), typeMoney("api", typeOf("api").so_far_cents),
       ...toolCell(toolsWaiting ? DASH : money(typeOf("company-wide tools").so_far_cents)), money(headline.so_far_cents)]);
-  byId("vendors-note").textContent = thisMonth + soFarLabel;
   });
 
   // ---- Forecast ----
@@ -1775,7 +1739,6 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       }),
       ["Total", money(headline.on_pace_for_cents), money(next.total_cents), changeWords(versusNow.cents, versusNow.percent)]);
     byId("next-foot").hidden = aheadTeams.length <= TEAMS_AHEAD_SHOWN;
-    byId("next-count").textContent = allTeams ? "" : "The " + TEAMS_AHEAD_SHOWN + " biggest changes of " + aheadTeams.length + " groups.";
     byId("next-more").textContent = allTeams ? "Show the top " + TEAMS_AHEAD_SHOWN : "Show all " + aheadTeams.length;
     byId("next-more").setAttribute("aria-expanded", String(allTeams));
   }
@@ -1789,19 +1752,11 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
 
   // ---- Savings ----
   panel("the savings", () => {
-  const savingsKpis = byId("savings-kpis");
-  if (savingsWaiting) {
-    kpi(savingsKpis, "Savings opportunities", waitingValue, waitingWhy || needsWords(savingsNeeds), "unset");
-  } else {
-    kpi(savingsKpis, "Savings opportunities", savingsTotal(), plural(opportunities.length, "change", "changes") + " · " + plural(checkIns.length, "check-in", "check-ins")
-      + " · " + (words(savings.yearly_text) || money(savings.yearly_cents) + " at a yearly rate"), "save");
-    // A saving can be real before the rules can judge seats, such as seats nobody is assigned to.
-    if (notReady || savingsNeeds.length) {
-      byId("savings-needs").hidden = false;
-      byId("savings-needs").textContent = notReady || "More may show once setup is finished. " + needsWords(savingsNeeds);
-    }
+  // A saving can be real before the rules can judge seats, such as seats nobody is assigned to.
+  if (!savingsWaiting && (notReady || savingsNeeds.length)) {
+    byId("savings-needs").hidden = false;
+    byId("savings-needs").textContent = notReady || "More may show once setup is finished. " + needsWords(savingsNeeds);
   }
-  kpi(savingsKpis, "Saved so far", made.length ? money(savings.saved_cents) : DASH, made.length ? "by " + plural(made.length, "change", "changes") + " already made" : "No changes marked done yet", made.length ? "save" : "");
   const savingsList = byId("savings-list");
   savingItems(opportunities).forEach((item) => savingsList.appendChild(item));
   if (!opportunities.length) savingsList.appendChild(noSavings());
@@ -1809,7 +1764,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
     byId("check-ins-heading").hidden = false;
     byId("check-ins-list").hidden = false;
     checkIns.forEach((item) => byId("check-ins-list").appendChild(
-      actionItem(words(item.title), words(item.who), isNumber(item.seat_price_cents) ? money(item.seat_price_cents) + "/mo seat" : "", "plain", words(item.detail))));
+      actionItem(words(item.title), isNumber(item.seat_price_cents) ? money(item.seat_price_cents) + "/mo seat" : "", "plain", words(item.detail))));
   }
   });
 
@@ -1850,7 +1805,7 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       leastRows.map((row) => [words(row.name) || words(row.person), words(row.team), rowsOf(row.seats).map((seat) => words(seat.label)).join(" + "),
         isNumber(row.requests) ? withMini(row.requests, most, count(row.requests)) : { value: "not reported", cls: "flat" }, money(row.extra_usage_cents)]));
     const foot = byId("least-foot");
-    foot.textContent = (least.more > 0 ? "The " + leastRows.length + " least-used of " : "") + plural(least.seat_holders, "seat holder", "seat holders") + ". Wrong seat shown? An editor can correct it in Settings.";
+    foot.textContent = "Wrong seat shown? An editor can correct it in Settings.";
   } else if (people && wordsOf(least.needs).length) {
     byId("least-panel").hidden = false;
     byId("least-note").hidden = true;
@@ -1903,17 +1858,8 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       ["Total", isNumber(seats.used) && isNumber(seats.assigned) ? count(seats.used) + " of " + count(seats.assigned) : DASH, count(usage.requests), DASH, money(usage.extra_usage_cents), DASH]);
 
     valueBars(byId("usage-product-bars"), rowsOf(usage.by_product).map((row) => ({ name: words(row.product), value: row.requests, label: count(row.requests) + " · " + plural(row.people, "person", "people") })));
-    if (product) {
-      byId("usage-product-note").hidden = false;
-      byId("usage-product-note").textContent = "Most extra usage: " + words(product.product) + ", " + money(product.extra_usage_cents) + (isNumber(product.percent) ? " (" + wholePercent(product.percent) + "%)" : "") + ".";
-    }
     valueBars(byId("usage-model-bars"), rowsOf(usage.models).map((row) => ({ name: words(row.label), value: row.requests,
       label: count(row.requests) + (isNumber(row.share_percent) ? " · " + sharePercent(row.share_percent, row.requests > 0) : "") })));
-    const model = isPart(mostly.model) ? mostly.model : null;
-    if (model) {
-      byId("usage-model-note").hidden = false;
-      byId("usage-model-note").textContent = "Most extra usage: " + words(model.label) + ", " + money(model.extra_usage_cents) + (isNumber(model.percent) ? " (" + wholePercent(model.percent) + "%)" : "") + ".";
-    }
   }
   });
 
@@ -2068,14 +2014,14 @@ footer .column { display: flex; flex-direction: column; gap: 14px; }
       if (addedApi) rows.push({ team: "New API spend", hires: null, forecast: 0, scenario: addedApi });
       const moved = rows.reduce((sum, row) => sum + row.scenario - row.forecast, 0);
       byId("scenario-total").textContent = money(next.total_cents + moved);
-      byId("scenario-change").textContent = wholeDollars(moved) === 0 ? "· no change from forecast" : "· " + signed(moved) + " against the " + money(next.total_cents) + " forecast";
+      byId("scenario-change").textContent = wholeDollars(moved) === 0 ? "" : "· " + signed(moved) + " against the " + money(next.total_cents) + " forecast";
       drawRows(rows);
     }
 
     function drawRows(rows) {
       const el = byId("scenario-table");
       const focused = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.team : null;
-      table(el, [heading("Team"), heading("New hires"), heading("Forecast", "hide-sm"), heading("What if")],
+      table(el, [heading("Team"), heading("New hires"), heading("Forecast", "hide-sm"), heading("With changes")],
         rows.map((row) => {
           let cell = "";
           if (row.hires !== null) {

@@ -139,7 +139,6 @@ def test_ramp_alone_says_not_set_up_yet_wherever_a_later_stage_would_show(ramp_o
     assert shown["usage-body"] == ""
     waiting = "Not set up yet: seat recommendations need the Claude usage export. Ask Claude to continue setup."
     assert shown["ov-savings"] == shown["savings-list"] == waiting
-    assert shown["savings-kpis"].startswith("Savings opportunities\nNot set up yet\nSeat recommendations need the Claude usage export.")
     assert shown["kpis"].endswith("Savings opportunities\nNot set up yet\nSeat recommendations need the Claude usage export.")
     assert shown["seat-summary"].startswith("Not set up yet. Needs Seat prices")
     assert shown["least-wrap"].startswith("Not set up yet. Needs Teams and seats")
@@ -167,10 +166,10 @@ def test_ramp_alone_compares_the_month_with_the_forecast_ramp_made(ramp_only_pag
     shown = shown_by(ramp_only_page[1])
 
     assert shown["on-pace"] == "$310"
-    # The forecast was first saved on the day of this run, from September's whole month, and says so.
-    assert shown["pace-chip"] == "▲ $10 (3%) over the $300 forecast (saved Oct 22 from spend through Sep 30)"
+    # The chip names the forecast alone; when it was saved is on the Forecast tab.
+    assert shown["pace-chip"] == "▲ $10 (3%) over the $300 forecast"
     assert "doesn't cover" not in shown["why"]
-    assert "Total | $210 | $310 | $300 | +$10 (+3%) | $300" in shown["teams-table"]
+    assert "Total | $210 | $310 | $300 | +$10 (+3%)" in shown["teams-table"].splitlines()
     assert shown["daily-heading"] == "Spend vs. Forecast, Day by Day"
 
 
@@ -203,22 +202,22 @@ def test_part_way_compares_only_what_the_forecast_covers_and_says_what_it_leaves
     assert part(data, "headline", "forecast", "covers") == ["api"]
     assert part(data, "headline", "forecast", "partial") is True
     assert shown["on-pace"] == "$399"
-    assert shown["pace-chip"] == "▲ $10 (3%) over the $300 forecast for API only (saved Oct 20 from spend through Sep 30)"
+    assert shown["pace-chip"] == "▲ $10 (3%) over the $300 forecast for API only"
     assert shown["why"].startswith("The forecast doesn't cover extra usage, so the $89 on pace there is left out of the comparison.")
     assert "Extra usage$89not in the forecast" in shown["mix"]
     # No forecast line against the whole month, and no mark on the month's bar.
     assert shown["daily-heading"] == "Spend, Day by Day"
-    assert shown["daily-note"].endswith("no forecast line: the forecast is for API only")
+    assert shown["daily-note"] == "No forecast line: the forecast is for API only"
     assert shown["daily-why"] == part(data, "headline", "forecast", "not_covered_text")
     assert "October | $399 | — | on pace · $270 so far · forecast is for API only" in shown["months-table"]
     assert "October's forecast is for API only ($300), so it has no line against the whole month." in shown["months-foot"]
-    assert shown["tick-made"] == "Tick: the forecast saved Oct 20 from spend through Sep 30, for API only"
+    assert shown["tick-made"] == "Tick: forecast, for API only"
     assert "Sales\n$89\nnot in forecast" in shown["ov-teams"]
-    assert shown["teams-note"].endswith("forecast saved Oct 20 from spend through Sep 30, for API only")
+    assert "saved Oct 20 from spend through Sep 30" in shown["forecast-made"]
     lines = shown["teams-table"].splitlines()
     assert lines[0].split(" | ")[3] == "Forecast, for API only"
-    assert "Sales | $60 | $89 | — | not in forecast | $0" in lines
-    assert lines[-1] == "Total | $270 | $399 | $300 | +$10 (+3%) | $300"
+    assert "Sales | $60 | $89 | — | not in forecast" in lines
+    assert lines[-1] == "Total | $270 | $399 | $300 | +$10 (+3%)"
 
 
 @needs_node
@@ -235,7 +234,7 @@ def test_part_way_says_how_many_months_savings_need_and_lists_only_the_stages_le
 
     waiting = "Needs 2 months of the usage export; 1 saved. A month counts once it's saved whole; this month counts from the 14th."
     assert shown["ov-savings"] == shown["savings-list"] == waiting
-    assert shown["savings-kpis"].startswith("Savings opportunities\nNot ready yet\n" + waiting)
+    assert shown["kpis"].endswith("Savings opportunities\nNot ready yet\n" + waiting)
     assert shown["setup-count"] == "3 of 6 steps done"
     assert [step.split(" · ")[0].lstrip("✓") for step in shown["setup-list"].splitlines() if "done" not in step.split(" · ")[1][:4]] == [
         "Seat prices", "Teams and seats", "Daily refresh",
@@ -270,12 +269,66 @@ def test_acme_shows_money_everywhere_and_nothing_as_not_set_up(acme_page: tuple[
     # With every stage done the Overview never fills its checklist.
     assert "setup-list" not in shown and "setup-count" not in shown
     assert "—" not in shown["vendors-table"].split("Cursor")[0]
-    assert "The median person costs" in shown["people-foot"]
     opportunities = part(data, "savings", "opportunities")
     check_ins = part(data, "savings", "check_ins")
     assert isinstance(opportunities, list) and isinstance(check_ins, list)
-    assert f"{len(opportunities)} changes · {len(check_ins)} check-ins" in shown["savings-kpis"]
+    assert len(shown["savings-list"].splitlines()) == len(opportunities) and len(shown["check-ins-list"].splitlines()) == len(check_ins)
+    # The headings carry no counts or running commentary: the tables and lists say it.
+    for words in ("median person", "check-ins", "saved so far", "biggest first", "Biggest change first", "least-used of", "Most extra usage", "(made "):
+        assert words not in everything
     assert shown["data-summary"].startswith("Data through Nov 23 · ")
+
+
+@needs_node
+def test_acme_is_titled_with_the_company_and_the_month_stands_alone_above_it(acme_page: tuple[dict[str, object], Path]) -> None:
+    shown = shown_by(acme_page[1])
+
+    assert shown["title"] == "Acme AI Spend Breakdown"
+    assert shown["eyebrow"] == "November 2026"
+
+
+@needs_node
+def test_acme_lists_each_action_on_its_own_row_with_what_to_do_and_why(acme_page: tuple[dict[str, object], Path]) -> None:
+    data, page = acme_page
+    shown = shown_by(page)
+
+    items = part(data, "actions", "items")
+    assert isinstance(items, list) and items
+    lines = shown["actions"].splitlines()
+    assert lines[0] == "Action | Description"
+    assert lines[1:] == [f"{item['title']} | {item['detail']}" for item in items]
+    # Who would act isn't printed beside an action or a saving.
+    for who in {str(item["who"]) for item in items}:
+        assert who not in shown["actions"] and f"· {who}" not in shown["ov-savings"] + shown["savings-list"]
+
+
+@needs_node
+def test_acme_heads_month_to_date_columns_with_the_month_and_totals_api_spend_under_its_bars(acme_page: tuple[dict[str, object], Path]) -> None:
+    data, page = acme_page
+    shown = shown_by(page)
+
+    assert shown["teams-table"].splitlines()[0] == "Team | Nov MTD | On pace | Forecast | On pace against forecast | vs. forecast"
+    assert shown["keys-table"].splitlines()[0] == "Key | Owner | Team | Nov MTD | MoM +/-: change since Oct 1–23"
+    by_type = part(data, "headline", "by_type")
+    assert isinstance(by_type, list)
+    api = next(row["so_far_cents"] for row in by_type if row["type"] == "api")
+    assert isinstance(api, int)
+    assert shown["category-bars"].splitlines()[-1] == f"Total${api // 100:,}"
+    assert "Company-wide tool\n" not in shown["vendors-table"] and "Cursor | " in shown["vendors-table"]
+
+
+@needs_node
+def test_acme_opens_the_forecast_tab_with_its_assumptions_and_names_next_months_forecast(acme_page: tuple[dict[str, object], Path]) -> None:
+    page = acme_page[1]
+    shown = shown_by(page)
+    markup = page.read_text(encoding="utf-8")
+
+    assert '<h2 id="scenario-heading">Forecast Assumptions</h2>' in markup
+    assert markup.index('id="scenario-panel"') < markup.index('id="forecast-kpis"') < markup.index('id="months-heading"')
+    assert shown["scenario-month"] == "December"
+    # Nothing moved yet, so the line gives the forecast alone.
+    assert shown["scenario-change"] == ""
+    assert "What if:" not in markup and "What If" not in markup
 
 
 @needs_node
@@ -310,9 +363,7 @@ def test_keys_saved_before_the_people_list_arent_called_a_fix_to_make(tmp_path: 
     assert stages_done(data)["ramp"] is False
     assert shown["pace-chip"] == "No forecast yet"
     assert "Not on a team\n$310\nno forecast yet" in shown["ov-teams"]
-    assert shown["teams-loose"] == part(data, "teams", "not_on_a_team", "text")
     assert "Per employee\n—\nNo people list saved" in shown["kpis"]
-    assert shown["people-foot"] == "1 person with a seat or spend."
     # Nothing can be on a team before the people list is saved, so it isn't called a fix to make.
     assert "Spend isn't on teams yet, because Ramp's people list isn't saved yet." in shown["data-notes"]
     assert "has no team" not in shown["data-notes"]
@@ -327,7 +378,7 @@ def test_a_page_built_with_no_dashboard_data_says_so_and_draws_no_tab(tmp_path: 
 
     shown = shown_by(page)
 
-    assert shown["title"] == "Acme"
+    assert shown["title"] == "Acme AI Spend Breakdown"
     assert shown["no-data"] == "This page has no dashboard data in it. Ask Claude to refresh the dashboard."
     assert "on-pace" not in shown
 
@@ -348,7 +399,7 @@ def test_the_team_view_page_fills_every_tab_and_names_no_one(tmp_path: Path) -> 
 
     assert data["people"] is None
     everything = "\n".join(shown.values())
-    for filled in ("on-pace", "ov-teams", "teams-table", "vendors-table", "months-table", "next-table", "savings-kpis", "usage-team-table", "data-summary"):
+    for filled in ("on-pace", "ov-teams", "teams-table", "vendors-table", "months-table", "next-table", "savings-list", "usage-team-table", "data-summary"):
         assert shown[filled], f"{filled} is empty in the team view"
     assert "people-table" not in shown and "least-table" not in shown
     assert len(people) > 10 and not [person for person in people if person in everything]
@@ -365,11 +416,11 @@ def test_a_month_under_its_forecast_reads_under_everywhere_with_one_sign(tmp_pat
     dashboard = workspaces.built(tmp_path, workspaces.save_ramp, workspaces.save_the_forecast, half_the_api)
     shown = shown_by(page_of(tmp_path / "page", dashboard))
 
-    assert shown["pace-chip"] == "▼ $145 (48%) under the $300 forecast (made Sep 30)"
+    assert shown["pace-chip"] == "▼ $145 (48%) under the $300 forecast"
     assert shown["why"] == "API is $145 under."
     assert "API$155−$145 vs. forecast" in shown["mix"]
     assert "Engineering\n$155\n−$145" in shown["ov-teams"]
-    assert "Total | $105 | $155 | $300 | −$145 (−48%) | $300" in shown["teams-table"]
+    assert "Total | $105 | $155 | $300 | −$145 (−48%)" in shown["teams-table"].splitlines()
     assert shown["forecast-lead"] == part(dashboard, "forecast_ahead", "lead_text")
     assert "−−" not in "\n".join(shown.values()) and "−0" not in "\n".join(shown.values())
 
@@ -384,8 +435,8 @@ def test_a_team_the_forecast_held_nothing_for_reads_not_in_forecast_and_never_ov
     shown = shown_by(page_of(tmp_path / "page", dashboard))
 
     assert "Research\n$517\nnot in forecast" in shown["ov-teams"]
-    assert "Research | $350 | $517 | — | not in forecast | $0" in shown["teams-table"].splitlines()
-    assert "Ask Research what's behind its spend · Team lead$517 not in the forecast" in shown["actions"]
+    assert "Research | $350 | $517 | — | not in forecast" in shown["teams-table"].splitlines()
+    assert "Ask Research what's behind its spend | " in shown["actions"] and "Team lead" not in shown["actions"]
 
 
 @needs_node
@@ -401,7 +452,6 @@ def test_a_month_that_has_ended_drops_on_pace_and_so_far_for_what_it_came_to(tmp
     assert shown["fresh"] == "Data through Oct 31 · month closed"
     assert shown["kpis"].startswith("Spent\n$860\nOct 1–31") and "vs. September\n+$560" in shown["kpis"]
     assert shown["teams-table"].splitlines()[0].startswith("Team | Spent | Ended at | Forecast | Against forecast")
-    assert shown["teams-key"].startswith("Bar: what the month came to")
     assert "October | $860 | $300 | spent" in shown["months-table"]
     assert "Not yet spent" not in shown["months-legend"]
     assert shown["forecast-lead"].startswith("November is forecast at $860, level with what October ended at")
@@ -425,7 +475,7 @@ def test_a_spend_type_with_nothing_saved_this_month_yet_reads_no_data_yet_and_ne
     shown = shown_by(page_of(tmp_path / "page", dashboard))
 
     assert "APINo data yetforecast $300, not compared yet" in shown["mix"]
-    assert shown["pace-chip"] == "On the $75 forecast (made Sep 30)"
+    assert shown["pace-chip"] == "On the $75 forecast"
     assert shown["why"].startswith("No API is saved for October yet, so the $300 forecast for it isn't compared yet.")
     # API has no figure in the vendor table either: a dash, where $0 would say nothing was spent.
     assert shown["vendors-table"].splitlines()[1:] == ["Anthropic | $75 | — | — | $75", "Total | $75 | — | — | $75"]
@@ -444,7 +494,7 @@ def test_a_tool_billed_once_a_year_says_so_beside_the_twelfth_it_counts(tmp_path
         "Cursor is billed yearly: $400, a twelfth of $4,800 in yearly charges, counts this month; nothing was paid this month."
     )
     # The vendor table counts the twelfth, so its total still adds up, and says what was paid beside it.
-    assert "CursorCompany-wide tool · billed yearly, $0 paid this month | $400 | $400" in shown["vendors-table"]
+    assert "CursorBilled yearly, $0 paid this month | $400 | $400" in shown["vendors-table"]
 
 
 @needs_node
@@ -493,9 +543,9 @@ def test_tools_named_but_never_downloaded_show_no_data_yet_and_never_zero(tmp_pa
 
     assert "Company-wide toolsNo data yetSpend by vendor isn't saved yet" in shown["mix"]
     assert "Company-wide tools\n—\nno data yet" in shown["ov-teams"]
-    assert "Company-wide tools | — | — | — | no data yet | —" in shown["teams-table"].splitlines()
-    assert "CursorCompany-wide tool | no data yet | no data yet" in shown["vendors-table"]
-    assert shown["teams-tools"].endswith("Their spend isn't saved yet, so they show no figure.")
+    assert "Company-wide tools | — | — | — | no data yet" in shown["teams-table"].splitlines()
+    assert "Cursor | no data yet | no data yet" in shown["vendors-table"]
+    assert shown["teams-tools"] == "Company-wide tools' spend isn't saved yet, so they show no figure."
     for where in ("mix", "ov-teams", "vendors-table"):
         tools = [line for line in shown[where].splitlines() if "ompany-wide tool" in line]
         assert tools and not [line for line in tools if "$0" in line], where
@@ -515,12 +565,11 @@ def test_ramp_alone_says_what_the_months_ahead_leave_out_beside_every_total(ramp
 
 
 @needs_node
-def test_acme_rounds_the_yearly_rate_and_names_the_engines_yearly_savings(acme_page: tuple[dict[str, object], Path]) -> None:
+def test_acme_rounds_the_yearly_rate_and_leads_the_forecast_tab_with_the_engines_sentence(acme_page: tuple[dict[str, object], Path]) -> None:
     data, page = acme_page
     shown = shown_by(page)
 
     assert re.search(r"At December's rate\nabout \$\d{2,3},000\na year", shown["forecast-kpis"])
-    assert str(part(data, "savings", "yearly_text")) in shown["savings-kpis"]
     assert shown["forecast-lead"] == part(data, "forecast_ahead", "lead_text")
     assert shown["forecast-partial"] == ""
     assert shown["settings-setup-count"] == "All 6 steps done"
@@ -544,7 +593,7 @@ def test_a_section_the_page_cant_read_leaves_the_other_panels_drawn_and_says_so(
     shown = shown_by(page_of(tmp_path / "page", broken), damaged=True)
 
     assert shown["on-pace"] == shown_by(acme_page[1])["on-pace"]
-    for filled in ("ov-teams", "teams-table", "vendors-table", "months-table", "next-table", "savings-kpis", "data-summary"):
+    for filled in ("ov-teams", "teams-table", "vendors-table", "months-table", "next-table", "savings-list", "data-summary"):
         assert shown[filled], f"{filled} is empty"
     assert shown["daily-panel"] == ""
 
@@ -560,7 +609,7 @@ def test_a_panel_that_fails_is_named_at_the_foot_and_every_other_panel_is_still_
     shown = shown_in(run_page(acme_page[1], {"fault": element}), damaged=True)
 
     assert shown["not-drawn"] == f"Part of this page couldn't be drawn from its data ({panel}). Ask Claude to refresh the dashboard."
-    drawn = ("on-pace", "kpis", "actions", "ov-teams", "teams-table", "people-table", "next-table", "savings-kpis", "usage-kpis", "data-summary")
+    drawn = ("on-pace", "kpis", "actions", "ov-teams", "teams-table", "people-table", "next-table", "savings-list", "usage-kpis", "data-summary")
     for other in drawn:
         assert shown[other] == whole[other] != "", other
 
@@ -577,7 +626,7 @@ def test_any_one_section_holding_junk_never_stops_the_page_or_blanks_the_tabs(
     shown = shown_by(page_of(tmp_path / "page", broken), damaged=True)
     whole = shown_by(acme_page[1])
 
-    assert shown["title"] == "Acme"
+    assert shown["title"] == "Acme AI Spend Breakdown"
     if section != "headline":
         assert shown["on-pace"].startswith("$")
         # The part is named at the foot, and nowhere does its absence read as a fact about the company.
