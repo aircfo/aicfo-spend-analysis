@@ -175,13 +175,15 @@ def _parser() -> argparse.ArgumentParser:
     decide.add_argument("--on", help="the day it was done or declined (defaults to today)")
     decide.add_argument("--note", default="", help="what was done, in a few words")
 
-    pack = commands.add_parser("pack", help="write the workspace as a few documents for the dashboard page's database")
+    pack = commands.add_parser("pack", help="write the workspace as one file to publish with the dashboard page, and an index for its database")
     pack.add_argument("folder", help="the workspace folder")
-    pack.add_argument("out", help="where to write the documents")
+    pack.add_argument("out", help="where to write the index and the file")
 
-    unpack = commands.add_parser("unpack", help="rebuild a workspace from the documents pack wrote")
+    unpack = commands.add_parser("unpack", help="rebuild a workspace from the index and the file pack wrote")
+    unpack.add_argument("documents", help="the folder the index was read into from the database")
     unpack.add_argument("folder", help="a new or empty folder to rebuild the workspace in")
-    unpack.add_argument("documents", help="the folder the documents were read into")
+    # Optional here so that leaving it out gets a sentence saying what to fetch, not a usage line.
+    unpack.add_argument("--file", help="where the file the index names was saved when it was fetched from the page")
 
     take = commands.add_parser("inbox", help="take the files dropped on the dashboard page into the workspace")
     take.add_argument("folder", help="the workspace folder")
@@ -436,9 +438,12 @@ def _run_decide(args: argparse.Namespace) -> int:
 
 def _run_pack(args: argparse.Namespace) -> int:
     packed = page_store.pack(Path(args.folder), Path(args.out), date.today())
-    print(f"Packed {packed.files} files into {len(packed.documents)} documents:")
-    for document in packed.documents:
-        print(f"  {document}")
+    print(f"Packed {packed.files} files, {packed.characters} characters.")
+    print(f"Index: {packed.index}")
+    # The file's name is printed once, on the "File:" line: whoever knows it can fetch the copy from the page.
+    print(f"Files folder: {packed.file.parent.parent}")
+    print(f"File: {packed.published_path}")
+    print(f"File sha256: {packed.file_sha256}")
     if packed.left_out:
         print(f"Left out {packed.left_out} downloads nothing reads: an older month's daily ones, and saves a later save replaced.")
     if packed.cut_down:
@@ -452,7 +457,7 @@ def _run_pack(args: argparse.Namespace) -> int:
 
 
 def _run_unpack(args: argparse.Namespace) -> int:
-    written = page_store.unpack(Path(args.documents), Path(args.folder))
+    written = page_store.unpack(Path(args.documents), Path(args.folder), Path(args.file) if args.file else None)
     print(f"Rebuilt {Path(args.folder).expanduser()} from {written} files")
     return 0
 

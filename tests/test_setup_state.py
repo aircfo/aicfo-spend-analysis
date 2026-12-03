@@ -197,9 +197,9 @@ def test_the_stages_read_the_same_after_the_folder_is_packed_and_unpacked(tmp_pa
     record_schedule(folder, ON_THIS_COMPUTER, TODAY)
     before = done(folder)
 
-    page_store.pack(folder, tmp_path / "packed", TODAY)
+    packed = page_store.pack(folder, tmp_path / "packed", TODAY)
     restored = tmp_path / "restored"
-    page_store.unpack(tmp_path / "packed" / "workspace", restored)
+    page_store.unpack(tmp_path / "packed" / "workspace", restored, packed.file)
 
     assert done(restored) == before == ALL_STAGES
 

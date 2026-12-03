@@ -5,20 +5,22 @@ import gzip
 import hashlib
 import io
 import json
-import tarfile
 import random
+import re
+import tarfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
+from aicfo_spend import page_store
 from aicfo_spend.cli import main as engine
 from aicfo_spend.dashboard import build_dashboard
 from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import describe_forecast, forecast_after
 from aicfo_spend.months import Month
 from aicfo_spend.pace import describe_pace, pace_of
-from aicfo_spend.page_store import COLLECTION, MOST_PARTS, PART_CHARACTERS, pack, unpack
+from aicfo_spend.page_store import COLLECTION, pack, unpack
 from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PROVIDER_TOTALS, save_raw, saved_files
 from aicfo_spend.recommendations import find_recommendations
 from aicfo_spend.report import build_month, summarize
@@ -27,6 +29,7 @@ from aicfo_spend.vendors.anthropic.spend_export import READ_COLUMNS, read_export
 from aicfo_spend.workspace import create_workspace
 from demo.acme import TODAY, build_acme_demo
 from tests.factories import ramp_key, ramp_keys_answer, ramp_totals_answer, usage_export
+from tests.workspaces import fetched
 
 NOVEMBER = Month(2026, 11)
 OCTOBER = Month(2026, 10)
@@ -53,20 +56,32 @@ def month_report(workspace: Path, month: Month) -> str:
     return summarize(build_month(workspace, month, load_settings(workspace)))
 
 
+def index_of(documents: Path) -> dict[str, object]:
+    index: dict[str, object] = json.loads((documents / COLLECTION / "index.json").read_text(encoding="utf-8"))
+    return index
+
+
+def change_index(documents: Path, **changes: object) -> None:
+    """Rewrite the index as someone with access to the database could."""
+    (documents / COLLECTION / "index.json").write_text(json.dumps({**index_of(documents), **changes}), encoding="utf-8")
+
+
+def stored(documents: Path) -> tuple[dict[str, object], bytes]:
+    """What a store carries apart from the file's name, which is new every time."""
+    index = index_of(documents)
+    del index["file"]
+    return index, fetched(documents).read_bytes()
+
+
 def packed_archive(documents: Path) -> bytes:
-    index = json.loads((documents / COLLECTION / "index.json").read_text(encoding="utf-8"))
-    text = "".join(json.loads((documents / COLLECTION / f"{name}.json").read_text(encoding="utf-8"))["content"] for name in index["parts"])
-    return base64.b64decode(text)
+    return base64.b64decode(fetched(documents).read_bytes())
 
 
 def repack(documents: Path, archive: bytes) -> None:
-    """Swap in another archive with a matching index, as someone with access to the database could."""
-    folder = documents / COLLECTION
-    index = json.loads((folder / "index.json").read_text(encoding="utf-8"))
-    index["parts"] = ["part-001"]
-    index["sha256"] = hashlib.sha256(archive).hexdigest()
-    (folder / "index.json").write_text(json.dumps(index), encoding="utf-8")
-    (folder / "part-001.json").write_text(json.dumps({"content": base64.b64encode(archive).decode("ascii")}), encoding="utf-8")
+    """Swap in another archive with a matching index, as someone who can edit the page and its database could."""
+    text = base64.b64encode(archive)
+    fetched(documents).write_bytes(text)
+    change_index(documents, sha256=hashlib.sha256(archive).hexdigest(), file_sha256=hashlib.sha256(text).hexdigest(), characters=len(text))
 
 
 def archive_holding(name: str) -> bytes:
@@ -91,7 +106,7 @@ def is_a_spend_export(name: str) -> bool:
 def test_rebuilds_every_setting_and_every_download_but_the_spend_exports_byte_for_byte(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
 
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     rebuilt = tmp_path / "rebuilt"
     original = files_in(acme, "raw")
@@ -110,14 +125,14 @@ def test_rebuilds_every_setting_and_every_download_but_the_spend_exports_byte_fo
 
 def test_gives_the_same_dashboard_from_the_rebuilt_workspace(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert dashboard_of(tmp_path / "rebuilt") == dashboard_of(acme)
 
 
 def test_keeps_only_each_persons_extra_usage_from_an_earlier_days_export(acme: Path, tmp_path: Path) -> None:
     packed = pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
     name = "raw/2026-11/claude-spend-export_2026-11-01_2026-11-17_saved-20261118T130500Z.csv"
 
     kept = read_spend_export(tmp_path / "rebuilt" / name)
@@ -135,7 +150,7 @@ def test_keeps_only_each_persons_extra_usage_from_an_earlier_days_export(acme: P
 
 def test_keeps_every_row_of_each_months_fullest_export_and_only_the_columns_the_engine_reads(acme: Path, tmp_path: Path) -> None:
     packed = pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     # June to November: one fullest export a month.
     assert packed.columns_only == 6
@@ -153,17 +168,17 @@ def test_keeps_every_row_of_each_months_fullest_export_and_only_the_columns_the_
 
 
 def test_the_stored_copy_is_smaller_for_dropping_the_columns_nothing_reads(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    slim = sum(len(path.read_bytes()) for path in pack(acme, tmp_path / "slim", TODAY).documents)
+    slim = pack(acme, tmp_path / "slim", TODAY).characters
 
     monkeypatch.setattr("aicfo_spend.page_store.columns_read", lambda text: text)
-    whole = sum(len(path.read_bytes()) for path in pack(acme, tmp_path / "whole", TODAY).documents)
+    whole = pack(acme, tmp_path / "whole", TODAY).characters
 
     assert slim < whole * 0.95
 
 
 def test_pace_forecast_and_recommendations_come_out_the_same_from_the_rebuilt_workspace(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
     rebuilt = tmp_path / "rebuilt"
 
     def said(workspace: Path) -> list[object]:
@@ -190,7 +205,7 @@ def test_an_export_with_only_the_older_spend_columns_is_stored_without_gaining_a
     save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 23), older)
 
     pack(workspace, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     kept = spend_export_in(tmp_path / "rebuilt")
     assert kept.read_bytes() == b"user_email,model,total_net_spend_usd\npat.lee@example.com,claude-sonnet,12.50\n"
@@ -205,7 +220,7 @@ def test_an_export_that_already_holds_only_those_columns_is_stored_as_its_own_by
     save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 23), cut)
 
     packed = pack(workspace, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert packed.columns_only == 1
     assert spend_export_in(tmp_path / "rebuilt").read_bytes() == cut
@@ -220,7 +235,7 @@ def test_a_file_that_is_no_export_at_all_is_stored_as_it_is(tmp_path: Path) -> N
     by_hand.write_bytes(b"\xff\xfe not text at all")
 
     pack(workspace, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert (tmp_path / "rebuilt" / by_hand.relative_to(workspace)).read_bytes() == by_hand.read_bytes()
 
@@ -232,20 +247,20 @@ def test_a_row_with_fewer_cells_than_the_header_keeps_the_cells_it_has(tmp_path:
     save_raw(workspace, CLAUDE_SPEND_EXPORT, date(2026, 11, 1), date(2026, 11, 23), short)
 
     pack(workspace, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     kept = spend_export_in(tmp_path / "rebuilt")
     assert kept.read_bytes() == b"user_email,product,model,total_net_spend_usd\npat.lee@example.com,Chat,claude-sonnet,3.00\nsam.roe@example.com,Chat\n"
     assert read_export_usage(kept) == read_export_usage(spend_export_in(workspace))
 
 
-def test_packing_a_rebuilt_workspace_gives_the_same_documents(acme: Path, tmp_path: Path) -> None:
+def test_packing_a_rebuilt_workspace_gives_the_same_copy(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "first", TODAY)
-    unpack(tmp_path / "first", tmp_path / "rebuilt")
+    unpack(tmp_path / "first", tmp_path / "rebuilt", fetched(tmp_path / "first"))
 
     pack(tmp_path / "rebuilt", tmp_path / "second", TODAY)
 
-    assert files_in(tmp_path / "second", COLLECTION) == files_in(tmp_path / "first", COLLECTION)
+    assert stored(tmp_path / "second") == stored(tmp_path / "first")
 
 
 def test_leaves_out_a_save_that_a_later_save_of_the_same_days_replaced(tmp_path: Path) -> None:
@@ -256,7 +271,7 @@ def test_leaves_out_a_save_that_a_later_save_of_the_same_days_replaced(tmp_path:
     again.write_bytes(first.read_bytes())
 
     packed = pack(workspace, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert (tmp_path / "rebuilt" / again.relative_to(workspace)).is_file()
     assert not (tmp_path / "rebuilt" / first.relative_to(workspace)).exists()
@@ -285,17 +300,17 @@ def big_company(folder: Path, people: int, keys: int) -> Path:
     return folder
 
 
-def test_two_whole_months_of_daily_downloads_for_400_people_fit_one_database_write_with_room_to_spare(tmp_path: Path) -> None:
+def test_two_whole_months_of_daily_downloads_for_400_people_pack_to_under_half_a_million_characters(tmp_path: Path) -> None:
     workspace = big_company(tmp_path / "bigco", people=400, keys=150)
 
     packed = pack(workspace, tmp_path / "documents", date(2026, 12, 1))
 
-    assert len(packed.documents) - 1 <= 3 < MOST_PARTS
+    assert packed.characters < 500_000
 
 
 def test_keeps_a_frozen_plan_frozen(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert engine(["pace", str(tmp_path / "rebuilt"), "2026-11"]) == 0
 
@@ -304,47 +319,55 @@ def test_keeps_a_frozen_plan_frozen(acme: Path, tmp_path: Path) -> None:
 
 def test_leaves_out_what_the_engine_builds_again(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert sorted(path.name for path in (tmp_path / "rebuilt/out/2026-11").iterdir()) == ["plan.json"]
 
 
 def test_makes_saved_downloads_read_only_again(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     modes = {path.stat().st_mode & 0o777 for path in (tmp_path / "rebuilt/raw").rglob("*") if path.is_file()}
     assert modes == {0o444}
 
 
-def test_packs_the_same_documents_whenever_it_runs(acme: Path, tmp_path: Path) -> None:
-    pack(acme, tmp_path / "first", TODAY)
-    pack(acme, tmp_path / "second", TODAY)
+def test_two_packs_of_the_same_folder_hold_the_same_copy_under_different_names(acme: Path, tmp_path: Path) -> None:
+    first = pack(acme, tmp_path / "first", TODAY)
+    second = pack(acme, tmp_path / "second", TODAY)
 
-    assert files_in(tmp_path / "first", COLLECTION) == files_in(tmp_path / "second", COLLECTION)
+    assert stored(tmp_path / "first") == stored(tmp_path / "second")
+    assert first.file_sha256 == second.file_sha256
+    assert first.published_path != second.published_path
 
 
-def test_keeps_every_document_under_the_database_limit(acme: Path, tmp_path: Path) -> None:
+def test_writes_a_small_index_and_the_copy_as_one_file_under_a_long_random_name(acme: Path, tmp_path: Path) -> None:
     packed = pack(acme, tmp_path / "documents", TODAY)
 
-    assert [path.name for path in packed.documents][:2] == ["index.json", "part-001.json"]
-    assert max(path.stat().st_size for path in packed.documents) < DOCUMENT_LIMIT_BYTES
-    assert PART_CHARACTERS < DOCUMENT_LIMIT_BYTES
+    index = index_of(tmp_path / "documents")
+    text = packed.file.read_bytes()
+    assert packed.index.stat().st_size < 1000 < DOCUMENT_LIMIT_BYTES
+    assert sorted(index) == ["characters", "file", "file_sha256", "files", "format", "packed_on", "sha256"]
+    assert index["format"] == 2 and index["packed_on"] == TODAY.isoformat() and index["files"] == packed.files
+    assert re.fullmatch(r"d/[A-Za-z0-9_-]{43}\.txt", packed.published_path) and index["file"] == packed.published_path
+    assert packed.file == tmp_path / "documents" / "files" / packed.published_path
+    assert index["characters"] == packed.characters == len(text) and not text.endswith(b"\n")
+    assert index["file_sha256"] == packed.file_sha256 == hashlib.sha256(text).hexdigest()
+    assert index["sha256"] == hashlib.sha256(base64.b64decode(text, validate=True)).hexdigest()
 
 
-def test_replaces_the_parts_an_earlier_pack_left_behind(acme: Path, tmp_path: Path) -> None:
-    folder = tmp_path / "documents" / COLLECTION
-    folder.mkdir(parents=True)
-    (folder / "part-099.json").write_text("{}", encoding="utf-8")
+def test_replaces_the_file_an_earlier_pack_left_behind(acme: Path, tmp_path: Path) -> None:
+    earlier = pack(acme, tmp_path / "documents", TODAY)
 
     packed = pack(acme, tmp_path / "documents", TODAY)
 
-    assert sorted(path.name for path in folder.iterdir()) == sorted(path.name for path in packed.documents)
+    assert not earlier.file.exists()
+    assert [path.name for path in packed.file.parent.iterdir()] == [packed.file.name]
 
 
 def test_keeps_every_download_from_the_month_being_refreshed_and_the_one_before(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     for month in ("raw/2026-10", "raw/2026-11"):
         assert len(files_in(tmp_path / "rebuilt", month)) == len(files_in(acme, month)) > 90
@@ -352,7 +375,7 @@ def test_keeps_every_download_from_the_month_being_refreshed_and_the_one_before(
 
 def test_keeps_only_what_a_whole_month_report_reads_from_older_months(acme: Path, tmp_path: Path) -> None:
     packed = pack(acme, tmp_path / "documents", A_LATER_DAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
     rebuilt = tmp_path / "rebuilt"
 
     assert packed.left_out > 150
@@ -367,7 +390,7 @@ def test_keeps_only_what_a_whole_month_report_reads_from_older_months(acme: Path
 
 def test_reports_an_older_month_the_same_after_its_daily_downloads_are_left_out(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", A_LATER_DAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
     rebuilt = tmp_path / "rebuilt"
 
     for month in (Month(2026, 8), Month(2026, 9), OCTOBER, NOVEMBER):
@@ -385,7 +408,7 @@ def test_refuses_to_unpack_over_a_folder_already_in_use(acme: Path, tmp_path: Pa
     pack(acme, tmp_path / "documents", TODAY)
 
     with pytest.raises(InputError, match="already has something in it"):
-        unpack(tmp_path / "documents", acme)
+        unpack(tmp_path / "documents", acme, fetched(tmp_path / "documents"))
 
 
 def test_refuses_to_unpack_inside_a_git_repo(acme: Path, tmp_path: Path) -> None:
@@ -393,26 +416,143 @@ def test_refuses_to_unpack_inside_a_git_repo(acme: Path, tmp_path: Path) -> None
     (tmp_path / "repo/.git").mkdir(parents=True)
 
     with pytest.raises(InputError, match="inside the git repo"):
-        unpack(tmp_path / "documents", tmp_path / "repo/workspace")
+        unpack(tmp_path / "documents", tmp_path / "repo/workspace", fetched(tmp_path / "documents"))
 
 
-def test_says_when_a_part_is_missing(acme: Path, tmp_path: Path) -> None:
+def test_refuses_a_fetched_file_that_is_not_the_one_the_index_names(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    (tmp_path / "documents" / COLLECTION / "part-001.json").unlink()
+    file = fetched(tmp_path / "documents")
+    text = file.read_bytes()
+    file.write_bytes(text[:1000] + (b"B" if text[1000:1001] != b"B" else b"C") + text[1001:])
 
-    with pytest.raises(InputError, match="part-001.json is missing"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    with pytest.raises(InputError, match="its fingerprint is different.*Nothing was rebuilt") as refusal:
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", file)
+
+    assert not (tmp_path / "rebuilt").exists()
+    assert file.stem not in str(refusal.value) and text[:40].decode() not in str(refusal.value)
 
 
-def test_says_when_a_part_is_from_another_day(acme: Path, tmp_path: Path) -> None:
+def test_refuses_a_file_cut_short_on_the_way_back(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    part = tmp_path / "documents" / COLLECTION / "part-001.json"
-    content = json.loads(part.read_text(encoding="utf-8"))["content"]
-    swapped = "B" if content[1000] != "B" else "C"
-    part.write_text(json.dumps({"content": content[:1000] + swapped + content[1001:]}), encoding="utf-8")
+    file = fetched(tmp_path / "documents")
+    file.write_bytes(file.read_bytes()[:-4])
 
-    with pytest.raises(InputError, match="don't match their index"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    with pytest.raises(InputError, match="its fingerprint is different"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", file)
+
+
+def test_refuses_a_copy_whose_fingerprint_is_not_the_one_in_the_index(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    change_index(tmp_path / "documents", sha256="0" * 64)
+
+    with pytest.raises(InputError, match="isn't the copy that was stored. Nothing was rebuilt"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
+
+    assert not (tmp_path / "rebuilt").exists()
+
+
+def test_refuses_a_file_that_is_not_base64_even_when_its_fingerprint_matches(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    file = fetched(tmp_path / "documents")
+    file.write_bytes(b"<html>not a copy</html>")
+    change_index(tmp_path / "documents", file_sha256=hashlib.sha256(file.read_bytes()).hexdigest())
+
+    with pytest.raises(InputError, match="isn't what pack wrote. Nothing was rebuilt") as refusal:
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", file)
+
+    assert "html" not in str(refusal.value)
+
+
+def test_says_what_to_fetch_when_no_file_is_given(acme: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    packed = pack(acme, tmp_path / "documents", TODAY)
+
+    assert engine(["unpack", str(tmp_path / "documents"), str(tmp_path / "rebuilt")]) == 1
+
+    said = capsys.readouterr().err
+    assert "Nothing was rebuilt" in said and "unpack again with --file" in said
+    assert packed.file.stem not in said
+    assert not (tmp_path / "rebuilt").exists()
+
+
+def test_says_when_there_is_no_file_at_the_path_given(acme: Path, tmp_path: Path) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+
+    with pytest.raises(InputError, match="There is no file at the path given with --file. Nothing was rebuilt") as refusal:
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", tmp_path / "somewhere-else.txt")
+
+    assert "somewhere-else" not in str(refusal.value)
+
+
+def test_refuses_a_fetched_file_far_bigger_than_any_copy_without_reading_it(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    monkeypatch.setattr("aicfo_spend.page_store.MOST_FILE_CHARACTERS", 1000)
+
+    with pytest.raises(InputError, match="far bigger than any copy pack writes. Nothing was rebuilt"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "../outside.txt",
+        "d/../../outside.txt",
+        "/etc/passwd",
+        "/d/" + "a" * 43 + ".txt",
+        "d/" + "a" * 42 + ".txt",
+        "d/" + "a" * 44 + ".txt",
+        "d/" + "a" * 43,
+        "d/" + "a" * 43 + ".html",
+        "d/" + "a" * 42 + "/.txt",
+        "d/" + "a" * 42 + "$.txt",
+        "e/" + "a" * 43 + ".txt",
+        "d/" + "a" * 43 + ".txt\n",
+        "https://example.com/d/" + "a" * 43 + ".txt",
+        "",
+        None,
+        7,
+        ["d/" + "a" * 43 + ".txt"],
+    ],
+)
+def test_refuses_an_index_that_names_a_file_pack_would_not_write(acme: Path, tmp_path: Path, name: object) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    change_index(tmp_path / "documents", file=name)
+
+    with pytest.raises(InputError, match="doesn't name a file pack wrote.*Nothing was rebuilt") as refusal:
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
+
+    assert "outside" not in str(refusal.value) and "passwd" not in str(refusal.value) and "example.com" not in str(refusal.value)
+    assert not (tmp_path / "rebuilt").exists()
+
+
+@pytest.mark.parametrize("field", ["sha256", "file_sha256"])
+@pytest.mark.parametrize("value", ["", "abc", "g" * 64, "A" * 64, None, 5])
+def test_refuses_an_index_without_both_fingerprints(acme: Path, tmp_path: Path, field: str, value: object) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    change_index(tmp_path / "documents", **{field: value})
+
+    with pytest.raises(InputError, match="doesn't carry the two fingerprints pack writes. Nothing was rebuilt"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
+
+
+def test_tells_a_page_stored_in_parts_by_an_earlier_version_to_set_up_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    folder = tmp_path / "documents" / COLLECTION
+    folder.mkdir(parents=True)
+    (folder / "index.json").write_text(json.dumps({"format": 1, "packed_on": "2026-12-03", "parts": ["part-001"], "sha256": "0" * 64, "files": 15}), encoding="utf-8")
+    (folder / "part-001.json").write_text(json.dumps({"content": "eA=="}), encoding="utf-8")
+
+    assert engine(["unpack", str(tmp_path / "documents"), str(tmp_path / "rebuilt")]) == 1
+
+    assert capsys.readouterr().err == "aicfo-spend: This page was stored by an earlier version; set up again from stage 1. Nothing was rebuilt.\n"
+    assert not (tmp_path / "rebuilt").exists()
+
+
+@pytest.mark.parametrize("packed_format", [3, "2", 2.5, True, None, [2]])
+def test_refuses_an_index_in_a_format_it_does_not_read(acme: Path, tmp_path: Path, packed_format: object) -> None:
+    pack(acme, tmp_path / "documents", TODAY)
+    change_index(tmp_path / "documents", format=packed_format)
+
+    with pytest.raises(InputError, match="Nothing was rebuilt"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
 
 @pytest.mark.parametrize("name", ["../outside.json", "/tmp/outside.json", "notes.txt", "raw/2026-11/anything.sh", "out/2026-11/dashboard.html"])
@@ -421,7 +561,7 @@ def test_refuses_a_packed_file_that_does_not_belong_in_a_workspace(acme: Path, t
     repack(tmp_path / "documents", archive_holding(name))
 
     with pytest.raises(InputError, match="doesn't belong in one"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert not (tmp_path / "outside.json").exists()
 
@@ -429,22 +569,55 @@ def test_refuses_a_packed_file_that_does_not_belong_in_a_workspace(acme: Path, t
 def test_reads_the_documents_from_the_folder_or_its_collection(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
 
-    assert unpack(tmp_path / "documents" / COLLECTION, tmp_path / "rebuilt") > 200
+    assert unpack(tmp_path / "documents" / COLLECTION, tmp_path / "rebuilt", fetched(tmp_path / "documents")) > 200
 
 
 def test_packs_and_unpacks_from_the_command_line(acme: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert engine(["pack", str(acme), str(tmp_path / "documents")]) == 0
-    assert engine(["unpack", str(tmp_path / "rebuilt"), str(tmp_path / "documents")]) == 0
+    file = fetched(tmp_path / "documents")
+    # Whatever fetches the file back may save it under a name of its own.
+    saved_as = tmp_path / "download (1).txt"
+    saved_as.write_bytes(file.read_bytes())
+    assert engine(["unpack", str(tmp_path / "documents"), str(tmp_path / "rebuilt"), "--file", str(saved_as)]) == 0
 
     printed = capsys.readouterr().out
-    assert "documents:" in printed and "Rebuilt" in printed
+    assert "Rebuilt" in printed
     assert "Kept 6 spend exports, each month's fullest, with every row and only the columns the tool reads" in printed
     assert (tmp_path / "rebuilt/aicfo-spend.json").read_bytes() == (acme / "aicfo-spend.json").read_bytes()
     assert len(packed_archive(tmp_path / "documents")) > 1000
 
 
+def test_pack_prints_what_a_store_needs_and_the_files_name_exactly_once(acme: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert engine(["pack", str(acme), str(tmp_path / "documents")]) == 0
+
+    said = capsys.readouterr()
+    file = fetched(tmp_path / "documents")
+    index = index_of(tmp_path / "documents")
+    lines = said.out.splitlines()
+    assert lines[0] == f"Packed {index['files']} files, {index['characters']} characters."
+    assert lines[1:5] == [
+        f"Index: {tmp_path / 'documents' / COLLECTION / 'index.json'}",
+        f"Files folder: {tmp_path / 'documents' / 'files'}",
+        f"File: d/{file.name}",
+        f"File sha256: {hashlib.sha256(file.read_bytes()).hexdigest()}",
+    ]
+    assert (said.out + said.err).count(file.stem) == 1
+
+
+def test_unpack_never_prints_the_files_name(acme: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    packed = pack(acme, tmp_path / "documents", TODAY)
+    elsewhere = tmp_path / "fetched.txt"
+    elsewhere.write_bytes(packed.file.read_bytes())
+
+    assert engine(["unpack", str(tmp_path / "documents"), str(tmp_path / "rebuilt"), "--file", str(elsewhere)]) == 0
+    assert engine(["unpack", str(tmp_path / "documents"), str(tmp_path / "rebuilt"), "--file", str(elsewhere)]) == 1
+
+    said = capsys.readouterr()
+    assert packed.file.stem not in said.out + said.err
+
+
 def test_says_plainly_when_there_is_nothing_to_unpack(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert engine(["unpack", str(tmp_path / "rebuilt"), str(tmp_path)]) == 1
+    assert engine(["unpack", str(tmp_path), str(tmp_path / "rebuilt")]) == 1
 
     assert "index.json is missing" in capsys.readouterr().err
 
@@ -455,36 +628,35 @@ def test_carries_the_roster_defaults_and_the_page_link(tmp_path: Path) -> None:
     (workspace / "dashboard-url.txt").write_text("https://claude.ai/artifact/made-up\n", encoding="utf-8")
 
     pack(workspace, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     for name in ("roster.json", "dashboard-url.txt"):
         assert (tmp_path / "rebuilt" / name).read_bytes() == (workspace / name).read_bytes()
 
 
-def test_refuses_a_workspace_too_big_for_one_database_write(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_refuses_a_workspace_that_packs_to_more_than_is_stored(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    before = files_in(tmp_path / "documents", COLLECTION)
-    monkeypatch.setattr("aicfo_spend.page_store.MOST_PARTS", 1)
-    monkeypatch.setattr("aicfo_spend.page_store.PART_CHARACTERS", 50_000)
+    before = stored(tmp_path / "documents")
+    monkeypatch.setattr("aicfo_spend.page_store.MOST_FILE_CHARACTERS", 50_000)
 
-    with pytest.raises(InputError, match="one database write holds 1. Nothing was written") as refusal:
+    with pytest.raises(InputError, match="the most that is stored is 50,000. Nothing was written") as refusal:
         pack(acme, tmp_path / "documents", TODAY)
 
-    assert files_in(tmp_path / "documents", COLLECTION) == before
+    assert stored(tmp_path / "documents") == before
     said = str(refusal.value)
-    assert "stays at its last refresh" in said and "shrinks when a month ends" in said and "Tell whoever runs this" in said
+    assert "stays at its last refresh" in said and "a file that doesn't belong" in said
 
 
-def test_fits_every_part_and_the_index_in_one_database_write() -> None:
-    # A batch write holds 1 MiB, and a part's JSON is its text plus a few characters.
-    assert MOST_PARTS * (PART_CHARACTERS + 100) + 1000 < 1024 * 1024
+def test_the_most_it_stores_fits_a_page_file_with_room_to_spare() -> None:
+    # A file published with a page may be 16 MiB.
+    assert page_store.MOST_FILE_CHARACTERS < 16 * 1024 * 1024
 
 
 def test_unpacks_beside_an_engine_the_launcher_downloaded(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
     (tmp_path / "rebuilt" / ".engine").mkdir(parents=True)
 
-    assert unpack(tmp_path / "documents", tmp_path / "rebuilt") > 200
+    assert unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents")) > 200
 
 
 def test_refuses_to_pack_a_download_folder_that_is_not_a_month(tmp_path: Path) -> None:
@@ -503,9 +675,18 @@ def test_packing_beside_other_files_deletes_none_of_them(acme: Path, tmp_path: P
     neighbour.parent.mkdir(parents=True)
     neighbour.write_text("{}", encoding="utf-8")
 
+    page = tmp_path / "documents" / "files" / "index.html"
+    beside = tmp_path / "documents" / "files" / "d" / "notes.txt"
+    beside.parent.mkdir(parents=True)
+    page.write_text("<p>the page</p>", encoding="utf-8")
+    beside.write_text("kept", encoding="utf-8")
+
     pack(acme, tmp_path / "documents", TODAY)
+    packed = pack(acme, tmp_path / "documents", TODAY)
 
     assert neighbour.read_text(encoding="utf-8") == "{}"
+    assert page.read_text(encoding="utf-8") == "<p>the page</p>" and beside.read_text(encoding="utf-8") == "kept"
+    assert sorted(path.name for path in beside.parent.iterdir()) == sorted([packed.file.name, "notes.txt"])
 
 
 def test_refuses_a_copy_that_unpacks_to_far_more_than_a_workspace(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -513,7 +694,7 @@ def test_refuses_a_copy_that_unpacks_to_far_more_than_a_workspace(acme: Path, tm
     monkeypatch.setattr("aicfo_spend.page_store.MOST_UNPACKED_BYTES", 1000)
 
     with pytest.raises(InputError, match="far more than a workspace holds"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert not (tmp_path / "rebuilt").exists()
 
@@ -524,7 +705,7 @@ def test_says_plainly_when_the_copy_is_not_one_pack_made(acme: Path, tmp_path: P
     repack(tmp_path / "documents", archive)
 
     with pytest.raises(InputError, match="isn't a copy pack made|doesn't belong|no aicfo-spend.json"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
 
 def test_a_refused_copy_leaves_no_half_built_folder(acme: Path, tmp_path: Path) -> None:
@@ -538,29 +719,18 @@ def test_a_refused_copy_leaves_no_half_built_folder(acme: Path, tmp_path: Path) 
     repack(tmp_path / "documents", gzip.compress(plain.getvalue()))
 
     with pytest.raises(InputError, match="doesn't belong in one"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert not (tmp_path / "rebuilt").exists()
     assert not (tmp_path / "outside.json").exists()
-
-
-def test_refuses_an_index_that_lists_more_parts_than_pack_writes(acme: Path, tmp_path: Path) -> None:
-    pack(acme, tmp_path / "documents", TODAY)
-    index_path = tmp_path / "documents" / COLLECTION / "index.json"
-    index = json.loads(index_path.read_text(encoding="utf-8"))
-    index["parts"] = [f"part-{number:03d}" for number in range(1, MOST_PARTS + 2)]
-    index_path.write_text(json.dumps(index), encoding="utf-8")
-
-    with pytest.raises(InputError, match="never writes more than"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
 
 
 def test_refuses_a_copy_whose_file_count_differs_from_its_index(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
     repack(tmp_path / "documents", archive_holding("aicfo-spend.json"))
 
-    with pytest.raises(InputError, match="its index says"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    with pytest.raises(InputError, match="its index says a different number"):
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
 
 def test_refuses_a_file_that_claims_to_be_far_bigger_than_its_bytes(acme: Path, tmp_path: Path) -> None:
@@ -577,7 +747,7 @@ def test_refuses_a_file_that_claims_to_be_far_bigger_than_its_bytes(acme: Path, 
     repack(tmp_path / "documents", gzip.compress(plain.getvalue()))
 
     with pytest.raises(InputError, match="doesn't belong in one|far more than a workspace holds"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert not (tmp_path / "rebuilt").exists()
 
@@ -587,7 +757,7 @@ def test_says_plainly_when_a_document_is_nested_absurdly_deep(acme: Path, tmp_pa
     (tmp_path / "documents" / COLLECTION / "index.json").write_text("[" * 100_000, encoding="utf-8")
 
     with pytest.raises(InputError, match="isn't a JSON document"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
 
 def test_refuses_to_pack_more_than_unpack_would_accept(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -602,7 +772,7 @@ def test_refuses_to_pack_more_than_unpack_would_accept(acme: Path, tmp_path: Pat
 def test_a_rebuilt_workspace_has_the_folders_later_steps_write_into(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
 
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert all((tmp_path / "rebuilt" / name).is_dir() for name in ("raw", "out", "inbox"))
 
@@ -612,12 +782,12 @@ def test_says_a_first_store_didnt_finish_when_only_its_placeholder_index_is_ther
     (tmp_path / "documents" / COLLECTION / "index.json").write_text('{"format": 0}', encoding="utf-8")
 
     with pytest.raises(InputError, match="that store didn't finish, so the page holds no folder yet"):
-        unpack(tmp_path / "documents", tmp_path / "rebuilt")
+        unpack(tmp_path / "documents", tmp_path / "rebuilt", None)
 
 
 def test_the_rebuilt_dashboard_holds_every_section_the_page_reads_and_they_match(acme: Path, tmp_path: Path) -> None:
     pack(acme, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     original = build_dashboard(acme, load_settings(acme), NOVEMBER, TODAY)
     rebuilt = build_dashboard(tmp_path / "rebuilt", load_settings(tmp_path / "rebuilt"), NOVEMBER, TODAY)
@@ -641,7 +811,7 @@ def test_a_tool_billed_yearly_reads_the_same_from_the_rebuilt_workspace_a_year_o
     assert cursor["billing"] == "yearly" and cursor["yearly_charge_cents"] > 0
 
     pack(workspace, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     # The yearly spread reads every charge in the last twelve months, so each older month's spend by vendor has to come back.
     assert dashboard_of(tmp_path / "rebuilt") == dashboard_of(workspace)
@@ -659,7 +829,7 @@ def test_keeps_an_earlier_save_of_the_same_days_that_totals_more_so_the_report_s
     assert "less than an earlier download's" in month_report(workspace, NOVEMBER)
 
     pack(workspace, tmp_path / "documents", TODAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert month_report(tmp_path / "rebuilt", NOVEMBER) == month_report(workspace, NOVEMBER)
 
@@ -679,7 +849,7 @@ def test_keeps_an_earlier_days_export_that_totals_more_than_any_kept_one(tmp_pat
     assert "less than an earlier download's $500.00" in month_report(workspace, NOVEMBER)
 
     pack(workspace, tmp_path / "documents", date(2026, 11, 21))
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert month_report(tmp_path / "rebuilt", NOVEMBER) == month_report(workspace, NOVEMBER)
 
@@ -687,7 +857,7 @@ def test_keeps_an_earlier_days_export_that_totals_more_than_any_kept_one(tmp_pat
 def test_on_the_first_of_a_month_the_month_just_ended_is_the_one_being_refreshed(acme: Path, tmp_path: Path) -> None:
     # A run on December 1 refreshes November, so October is still "the one before" and keeps every day.
     pack(acme, tmp_path / "documents", date(2026, 12, 1))
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     assert len(files_in(tmp_path / "rebuilt", "raw/2026-10")) == len(files_in(acme, "raw/2026-10")) > 90
 
@@ -703,7 +873,7 @@ def test_an_older_month_keeps_the_totals_saved_for_the_same_days_as_its_keys_whe
     save_raw(workspace, RAMP_PROVIDER_TOTALS, first, date(2026, 10, 31), ramp_totals_answer(ANTHROPIC="400"), saved_at=saved_at)
 
     pack(workspace, tmp_path / "documents", A_LATER_DAY)
-    unpack(tmp_path / "documents", tmp_path / "rebuilt")
+    unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     kept = sorted(path.name.split("_saved-")[0] for path in (tmp_path / "rebuilt" / "raw/2026-10").iterdir())
     assert "ramp-provider-totals_2026-10-01_2026-10-20" in kept

@@ -1,14 +1,18 @@
-"""Carry a workspace to and from the dashboard page's database, so no computer has to hold it.
+"""Carry a workspace to and from the dashboard page, so no computer has to hold it.
 
-`pack` writes the workspace as a few small JSON documents: one compressed copy of the
-folder, cut into parts that fit a database document, and an index naming them. `unpack`
-rebuilds the folder from those documents, byte for byte. Whatever moves the documents in
-and out of the database never reads a download, so nothing in one can be retyped wrong.
+`pack` writes the workspace as one compressed copy of the folder, in a text file published
+with the page under a random name, and a small index for the page's database that names
+the file and carries its fingerprints. `unpack` rebuilds the folder from the index and the
+fetched file, byte for byte. The file moves by path, to the page and back to disk, so no
+download is ever read or retyped by whatever moves it.
+
+The file is served to anyone who can open the page and knows its name. The name is 256
+random bits, new on every pack, and is kept only in the index, which only the page's
+editors can read. So `pack` and `unpack` never print it beyond the one line a store needs.
 
 Only what can't be worked out again is packed: the settings, the roster and its defaults,
 the bills, the recommendations, the page's link, each month's frozen plan and the saved
-downloads. The copy has to be small enough to replace in one database write, so it keeps
-of each download only what something reads:
+downloads. To keep the copy small, it keeps of each download only what something reads:
 
 - old months keep only the downloads a whole-month report reads;
 - a download saved again for the same days keeps only its last save, the one every reader picks,
@@ -29,6 +33,7 @@ import hashlib
 import io
 import json
 import re
+import secrets
 import tarfile
 import zlib
 from collections.abc import Callable
@@ -62,14 +67,21 @@ from aicfo_spend.workspace import DASHBOARD_URL_FILE_NAME, PEOPLE_FILE_NAME, git
 
 COLLECTION = "workspace"
 INDEX_FILE_NAME = "index.json"
-FORMAT = 1
+FORMAT = 2
 # The skill's first store writes an index of this format first, only to have a version to pin
-# its one write to. Nothing rebuilds from it.
+# its write to. Nothing rebuilds from it.
 FIRST_STORE_PLACEHOLDER = 0
-# A database document holds 256 KiB; base64 is plain ASCII, so this leaves room to spare.
-PART_CHARACTERS = 180_000
-# One database write holds 1 MiB, and the index and every part have to go in together.
-MOST_PARTS = 5
+# What 1.0.0rc1 wrote: the copy cut into parts, each a database document.
+PARTS_FORMAT = 1
+# The packed copy is published with the page from this folder, at the path the index names.
+FILES_FOLDER = "files"
+PUBLISHED_FOLDER = "d"
+# 43 characters of the URL-safe alphabet is what 32 random bytes come to.
+PUBLISHED_PATH = re.compile(r"^d/[A-Za-z0-9_-]{43}\.txt$")
+PUBLISHED_FILE_NAME = re.compile(r"^[A-Za-z0-9_-]{43}\.txt$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# A page's file may be 16 MiB. A real company's copy is well under 1 MiB, so one this big isn't one.
+MOST_FILE_CHARACTERS = 12 * 1024 * 1024
 
 # The skill keeps the roster's defaults for new people here; the engine never reads it.
 ROSTER_DEFAULTS_FILE_NAME = "roster.json"
@@ -83,15 +95,18 @@ TOP_LEVEL_FILES = (
 )
 # The launcher keeps a downloaded engine in the folder, and may have put it there before unpack runs.
 ENGINE_FOLDER = ".engine"
-# Far more than a workspace that fits five parts unpacks to; a copy claiming more isn't one.
+# Far more than a workspace unpacks to; a copy claiming more isn't one.
 MOST_UNPACKED_BYTES = 64 * 1024 * 1024
 MONTH_LABEL = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
-PART_FILE_NAME = re.compile(r"^part-\d{3}\.json$")
 
 
 @dataclass(frozen=True)
 class Packed:
-    documents: list[Path]  # the index first, then the parts
+    index: Path  # the document for the page's database
+    file: Path  # the packed copy on this computer, to publish with the page
+    published_path: str  # where the page serves it, which is also what the index names
+    file_sha256: str  # of the file's bytes, which is what a listing of the page's files shows
+    characters: int
     files: int
     left_out: int  # downloads nothing reads: an old month's daily ones, and saves a later save replaced
     cut_down: int  # earlier days' spend exports, kept as each person's extra usage only
@@ -99,82 +114,108 @@ class Packed:
 
 
 def pack(workspace: Path, out: Path, today: date) -> Packed:
-    """Write the workspace as documents under out/workspace/, replacing what an earlier pack left there."""
+    """Write the workspace as an index under out/workspace/ and one file under out/files/, replacing an earlier pack's."""
     workspace = workspace.expanduser().resolve()
     if not (workspace / SETTINGS_FILE_NAME).is_file():
         raise InputError(f"{workspace} isn't a workspace; set one up with `aicfo-spend init`")
     kept, left_out, cut_down, columns_only = _files_to_pack(workspace, today)
     archive = _archive(workspace, kept, cut_down, columns_only)
-    text = base64.b64encode(archive).decode("ascii")
-    parts = [text[start : start + PART_CHARACTERS] for start in range(0, len(text), PART_CHARACTERS)]
-    if len(parts) > MOST_PARTS:
+    text = base64.b64encode(archive)
+    if len(text) > MOST_FILE_CHARACTERS:
         raise InputError(
-            f"{workspace} packs to {len(parts)} parts, and one database write holds {MOST_PARTS}. "
+            f"{workspace} packs to {len(text):,} characters, and the most that is stored is {MOST_FILE_CHARACTERS:,}. "
             "Nothing was written, and the copy stored with the page is as it was, so the dashboard stays at "
-            "its last refresh. The size is the two newest months of daily downloads, so it shrinks when a "
-            "month ends, and until then each refresh will be refused the same way. Tell whoever runs this, "
-            "and report it at github.com/aircfo/aicfo-spend-analysis/issues with the two numbers above and "
-            "roughly how many people use Claude; nothing from the company's files is needed."
+            "its last refresh. That is far more than a company's folder comes to, so look in its raw folder "
+            "for a file that doesn't belong. If nothing does, report it at "
+            "github.com/aircfo/aicfo-spend-analysis/issues with the two numbers above and roughly how many "
+            "people use Claude; nothing from the company's files is needed."
         )
 
-    folder = out.expanduser() / COLLECTION
+    root = out.expanduser()
+    folder = root / COLLECTION
+    published = root / FILES_FOLDER / PUBLISHED_FOLDER
     folder.mkdir(parents=True, exist_ok=True)
-    for stale in folder.glob("*.json"):
-        # Only an earlier pack's own documents: the folder may hold other things.
-        if stale.name == INDEX_FILE_NAME or PART_FILE_NAME.fullmatch(stale.name):
+    published.mkdir(parents=True, exist_ok=True)
+    for stale in published.iterdir():
+        # Only an earlier pack's own file: left there, a publish from this folder would carry both.
+        if stale.is_file() and PUBLISHED_FILE_NAME.fullmatch(stale.name):
             stale.unlink()
-    names = [f"part-{number:03d}" for number in range(1, len(parts) + 1)]
-    index = {
+    # New on every pack, so a name someone once learned says nothing about where the next copy is.
+    file = published / f"{secrets.token_urlsafe(32)}.txt"
+    file.write_bytes(text)
+    published_path = f"{PUBLISHED_FOLDER}/{file.name}"
+    file_sha256 = hashlib.sha256(text).hexdigest()
+    index: dict[str, object] = {
         "format": FORMAT,
         "packed_on": today.isoformat(),
-        "parts": names,
+        "file": published_path,
         "sha256": hashlib.sha256(archive).hexdigest(),
+        "file_sha256": file_sha256,
+        "characters": len(text),
         "files": len(kept),
     }
-    documents = [_write_document(folder / INDEX_FILE_NAME, index)]
-    for name, content in zip(names, parts):
-        documents.append(_write_document(folder / f"{name}.json", {"content": content}))
-    return Packed(documents, len(kept), left_out, len(cut_down), len(columns_only))
+    index_path = _write_document(folder / INDEX_FILE_NAME, index)
+    return Packed(index_path, file, published_path, file_sha256, len(text), len(kept), left_out, len(cut_down), len(columns_only))
 
 
-def unpack(documents: Path, folder: Path) -> int:
-    """Rebuild a workspace in an empty folder from packed documents, and return how many files it wrote."""
+NOTHING_REBUILT = "Nothing was rebuilt."
+
+
+def unpack(documents: Path, folder: Path, file: Path | None) -> int:
+    """Rebuild a workspace in an empty folder from the index and the fetched file, and return how many files it wrote.
+
+    The index comes from a database and the file from a page, both of which other people can
+    reach, so each is checked before it is used and neither is ever quoted in a refusal.
+    """
     source = documents.expanduser()
     if (source / COLLECTION).is_dir():
         source = source / COLLECTION
-    index = _read_document(source / INDEX_FILE_NAME)
-    if index.get("format") == FIRST_STORE_PLACEHOLDER:
+    index_path = source / INDEX_FILE_NAME
+    index = _read_document(index_path)
+    packed_format = index.get("format")
+    # True == 1 in Python, and a database document can hold either.
+    if isinstance(packed_format, bool) or not isinstance(packed_format, int):
+        raise InputError(f"{index_path} doesn't say what format it is, so it isn't an index pack wrote. {NOTHING_REBUILT}")
+    if packed_format == FIRST_STORE_PLACEHOLDER:
         raise InputError(
-            f"{source / INDEX_FILE_NAME} is the placeholder a first store writes before the folder: that store "
-            "didn't finish, so the page holds no folder yet. Store the folder again from the setup that made it, or start setup again"
+            f"{index_path} is the placeholder a first store writes before the folder: that store "
+            f"didn't finish, so the page holds no folder yet. {NOTHING_REBUILT} Store the folder again from the "
+            "setup that made it, or start setup again"
         )
-    if index.get("format") != FORMAT:
+    if packed_format == PARTS_FORMAT:
+        raise InputError(f"This page was stored by an earlier version; set up again from stage 1. {NOTHING_REBUILT}")
+    if packed_format != FORMAT:
         raise InputError(
-            f"{source / INDEX_FILE_NAME} was packed in a format this version doesn't read; update the tool and unpack again"
+            f"{index_path} was packed in a format this version doesn't read. {NOTHING_REBUILT} Update the tool and unpack again"
         )
-    names = index.get("parts")
-    if not isinstance(names, list) or not names:
-        raise InputError(f"{source / INDEX_FILE_NAME} doesn't list any parts; read the workspace from the database again")
-    if len(names) > MOST_PARTS:
-        raise InputError(f"{source / INDEX_FILE_NAME} lists {len(names)} parts, and pack never writes more than {MOST_PARTS}")
-    pieces: list[str] = []
-    for name in names:
-        if not isinstance(name, str) or not PART_FILE_NAME.fullmatch(f"{name}.json"):
-            raise InputError(f"{source / INDEX_FILE_NAME} names a part this tool didn't write: {name!r}")
-        content = _read_document(source / f"{name}.json").get("content")
-        if not isinstance(content, str):
-            raise InputError(f"{source / name}.json has no content; read the workspace from the database again")
-        if len(content) > PART_CHARACTERS:
-            raise InputError(f"{source / name}.json is longer than any part pack writes")
-        pieces.append(content)
+    published_path = index.get("file")
+    if not isinstance(published_path, str) or not PUBLISHED_PATH.fullmatch(published_path):
+        raise InputError(
+            f"{index_path} doesn't name a file pack wrote, so nothing was fetched from it and it shouldn't be. {NOTHING_REBUILT} "
+            "Read the index from the database again"
+        )
+    fingerprints = (index.get("sha256"), index.get("file_sha256"))
+    if not all(isinstance(fingerprint, str) and SHA256.fullmatch(fingerprint) for fingerprint in fingerprints):
+        raise InputError(f"{index_path} doesn't carry the two fingerprints pack writes. {NOTHING_REBUILT} Read the index from the database again")
+    if file is None:
+        raise InputError(
+            f"The folder is in a file published with the page, which {index_path} names. {NOTHING_REBUILT} Fetch that file "
+            "from the page to this computer and unpack again with --file and the path it was saved at"
+        )
+    text = _fetched_file(file.expanduser())
+    if hashlib.sha256(text).hexdigest() != index.get("file_sha256"):
+        raise InputError(
+            f"The file given with --file isn't the one {index_path} names: its fingerprint is different, so it was "
+            f"cut short, changed, or fetched from another version of the page. {NOTHING_REBUILT} Read the index and fetch the file again"
+        )
     try:
-        archive = base64.b64decode("".join(pieces), validate=True)
+        archive = base64.b64decode(text, validate=True)
     except ValueError:
-        raise InputError(f"the parts in {source} aren't what pack wrote; read the workspace from the database again") from None
+        raise InputError(f"The file given with --file isn't what pack wrote. {NOTHING_REBUILT} Read the index and fetch the file again") from None
     if hashlib.sha256(archive).hexdigest() != index.get("sha256"):
         raise InputError(
-            f"the parts in {source} don't match their index, so a part is missing or from another day; "
-            "read the workspace from the database again"
+            f"The copy in the file given with --file doesn't match {index_path}, so it isn't the copy that was stored. "
+            f"{NOTHING_REBUILT} Read the index and fetch the file again"
         )
 
     target = folder.expanduser().resolve()
@@ -190,7 +231,7 @@ def unpack(documents: Path, folder: Path) -> int:
     # Everything is checked before anything is written, so a refused copy leaves no half-built folder.
     files = _checked_files(archive)
     if index.get("files") != len(files):
-        raise InputError(f"the packed workspace holds {len(files)} files and its index says {index.get('files')}")
+        raise InputError(f"the packed workspace holds {len(files)} files and its index says a different number. {NOTHING_REBUILT}")
     for name, content in files.items():
         path = target / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -203,12 +244,24 @@ def unpack(documents: Path, folder: Path) -> int:
     return len(files)
 
 
+def _fetched_file(path: Path) -> bytes:
+    """The fetched file's bytes, refusing one too big to be a copy before reading it."""
+    try:
+        if not path.is_file():
+            raise InputError(f"There is no file at the path given with --file. {NOTHING_REBUILT} Fetch the file from the page and unpack again")
+        if path.stat().st_size > MOST_FILE_CHARACTERS:
+            raise InputError(f"The file given with --file is far bigger than any copy pack writes. {NOTHING_REBUILT}")
+        return path.read_bytes()
+    except OSError:
+        raise InputError(f"The file given with --file can't be read. {NOTHING_REBUILT}") from None
+
+
 def _checked_files(archive: bytes) -> dict[str, bytes]:
     """The files in a packed copy, refusing anything pack wouldn't have written.
 
     The copy comes from a shared database, so it's read as something a stranger may have made.
     """
-    not_a_copy = InputError("the packed workspace isn't a copy pack made; read the workspace from the database again")
+    not_a_copy = InputError(f"the packed workspace isn't a copy pack made. {NOTHING_REBUILT} Read the index and fetch the file again")
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(archive)) as compressed:
             plain = compressed.read(MOST_UNPACKED_BYTES + 1)
@@ -223,13 +276,13 @@ def _checked_files(archive: bytes) -> dict[str, bytes]:
             for member in tar.getmembers():
                 # A sparse file can claim any size in a few bytes, and pack never writes one.
                 if not member.isfile() or member.sparse is not None or not _is_packable(member.name) or member.name in files:
-                    raise InputError(f"the packed workspace holds something that doesn't belong in one: {member.name!r}")
+                    raise InputError(f"the packed workspace holds something that doesn't belong in one. {NOTHING_REBUILT}")
                 claimed += member.size
                 if claimed > MOST_UNPACKED_BYTES:
                     raise InputError("the packed workspace unpacks to far more than a workspace holds, so it wasn't unpacked")
                 reader = tar.extractfile(member)
                 if reader is None:
-                    raise InputError(f"the packed workspace's {member.name} can't be read")
+                    raise InputError(f"a file in the packed workspace can't be read. {NOTHING_REBUILT}")
                 files[member.name] = reader.read()
     except tarfile.TarError:
         raise not_a_copy from None
@@ -403,11 +456,11 @@ def _write_document(path: Path, document: dict[str, object]) -> Path:
 
 def _read_document(path: Path) -> dict[str, object]:
     if not path.is_file():
-        raise InputError(f"{path} is missing; read the whole `{COLLECTION}` collection from the database and unpack again")
+        raise InputError(f"{path} is missing. {NOTHING_REBUILT} Read the `{COLLECTION}` collection's index from the database into that folder and unpack again")
     try:
         document: object = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
-        raise InputError(f"{path} isn't a JSON document; read the workspace from the database again") from None
+        raise InputError(f"{path} isn't a JSON document. {NOTHING_REBUILT} Read the index from the database again") from None
     if not isinstance(document, dict):
-        raise InputError(f"{path} isn't a JSON document; read the workspace from the database again")
+        raise InputError(f"{path} isn't a JSON document. {NOTHING_REBUILT} Read the index from the database again")
     return document
