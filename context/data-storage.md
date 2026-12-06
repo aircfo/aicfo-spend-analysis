@@ -43,7 +43,7 @@ The page is a Claude artifact. The workspace is stored with it as one packed fil
 
 ## 4. Wrapped (working name; not built yet)
 
-A separate folder per run, holding no workspace: `exports/` (usage exports the Owner saved), `extras.json`, and `out/` with the card files. A personal run reads Claude's own logs on that person's computer and copies none of them. The shapes are in [architecture.md](architecture.md#wrapped-working-name-not-built-yet) until the code exists.
+A separate folder per run, holding no workspace: `exports/` (usage exports the Owner saved), `extras.json`, and `out/` with the card files. A personal run reads that person's own Claude sessions and keeps two working files in its folder on their computer: `sessions.json`, a digest with each session's title and the start of its first request, and `tags.json`, one work tag per session. Neither is sent anywhere, and no text from either reaches a card. The shapes are in [architecture.md](architecture.md#wrapped-working-name-not-built-yet) until the code exists.
 
 ## 5. This repository
 
