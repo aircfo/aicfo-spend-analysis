@@ -36,8 +36,7 @@ OTHER_MODELS = "Other models"
 MODEL_FAMILIES = ("haiku", "sonnet", "opus", "fable")
 # A dated or "latest" release of a model is the same model to a reader.
 MODEL_SUFFIX = re.compile(r"-(\d{8}|latest)$")
-MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September",
-               "October", "November", "December")
+MONTH_NAMES = ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")
 
 VENDOR_LABELS = {"anthropic": "Claude", "openai": "ChatGPT"}
 SEAT_ADMINS = {"anthropic": "claude.ai admin", "openai": "ChatGPT admin"}
@@ -93,7 +92,7 @@ def vendor_label(vendor: str) -> str:
 
 
 def seat_label(vendor: str, seat_type: str) -> str:
-    """"Claude Premium", "ChatGPT Business"."""
+    """ "Claude Premium", "ChatGPT Business"."""
     return f"{vendor_label(vendor)} {short_name(seat_type.title(), 'seat')}"
 
 
@@ -102,12 +101,12 @@ def month_name(month: Month) -> str:
 
 
 def short_day(day: date) -> str:
-    """"Oct 31", as the page writes dates."""
+    """ "Oct 31", as the page writes dates."""
     return f"{MONTH_NAMES[day.month - 1][:3]} {day.day}"
 
 
 def whole_dollars(amount: Decimal) -> str:
-    """"$1,463", or "-$610" for a credit: the page shows whole dollars, and so do the sentences on it."""
+    """ "$1,463", or "-$610" for a credit: the page shows whole dollars, and so do the sentences on it."""
     rounded = abs(amount).quantize(Decimal(1), ROUND_HALF_UP)
     return f"{'-' if amount < 0 and rounded else ''}${rounded:,}"
 

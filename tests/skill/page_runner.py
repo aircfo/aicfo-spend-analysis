@@ -3,6 +3,7 @@
 Without Node the tests that need it are skipped on a person's computer and fail in CI: a green run there must
 mean the page was checked. The checks on the data handed to the page still run either way.
 """
+
 from __future__ import annotations
 
 import json
@@ -11,9 +12,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
-
 import build_dashboard_page as builder
+import pytest
 
 RUN_PAGE = Path(__file__).with_name("run_page.js")
 NODE = shutil.which("node")

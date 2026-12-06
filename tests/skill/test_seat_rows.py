@@ -1,4 +1,5 @@
 """Building the seat roster's rows from Ramp, the defaults and the member lists, in one pass."""
+
 from __future__ import annotations
 
 import json
@@ -24,10 +25,13 @@ class BuildRowsTest(unittest.TestCase):
     def test_every_active_ramp_user_starts_at_the_defaults_without_member_lists(self) -> None:
         rows, notes = seat_rows.build_rows([PAT, SAM, JO], PRICED, DEFAULTS, {}, set())
 
-        self.assertEqual(rows, [
-            {"name": "Pat Lee", "email": "pat.lee@example.com", "team": "Sales", "anthropic": "standard", "openai": "none"},
-            {"name": "Sam Cho", "email": "sam.cho@example.com", "team": "Engineering", "anthropic": "standard", "openai": "none"},
-        ])
+        self.assertEqual(
+            rows,
+            [
+                {"name": "Pat Lee", "email": "pat.lee@example.com", "team": "Sales", "anthropic": "standard", "openai": "none"},
+                {"name": "Sam Cho", "email": "sam.cho@example.com", "team": "Engineering", "anthropic": "standard", "openai": "none"},
+            ],
+        )
         self.assertEqual(notes, [])
 
     def test_a_vendors_member_list_decides_its_seats_and_others_keep_the_default(self) -> None:
@@ -76,8 +80,10 @@ class WriteBatchesTest(unittest.TestCase):
             first = json.loads(batches[0].read_text(encoding="utf-8"))
             second = json.loads(batches[1].read_text(encoding="utf-8"))
             self.assertEqual((len(batches), len(first), len(second)), (2, 50, 1))
-            self.assertEqual({key: first[0][key] for key in ("op", "collection", "doc_id")},
-                             {"op": "set", "collection": "seats", "doc_id": "person0@example.com"})
+            self.assertEqual(
+                {key: first[0][key] for key in ("op", "collection", "doc_id")},
+                {"op": "set", "collection": "seats", "doc_id": "person0@example.com"},
+            )
             self.assertEqual(json.loads(Path(first[0]["file_path"]).read_text(encoding="utf-8")), rows[0])
 
 
@@ -88,23 +94,36 @@ class RoundTripTest(unittest.TestCase):
             out = Path(temporary) / "rows"
             seat_rows.write_batches(rows, out)
 
-            self.assertEqual(roster.read_roster(out), {"rows": [
-                {"name": "Pat Lee", "email": "pat.lee@example.com", "team": "Sales", "seats": {"anthropic": "standard"}},
-            ]})
+            self.assertEqual(
+                roster.read_roster(out),
+                {
+                    "rows": [
+                        {"name": "Pat Lee", "email": "pat.lee@example.com", "team": "Sales", "seats": {"anthropic": "standard"}},
+                    ]
+                },
+            )
 
 
 class FolderTest(unittest.TestCase):
     def test_reads_ramp_settings_and_defaults_from_the_company_folder(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             folder = Path(temporary)
-            (folder / "aicfo-spend.json").write_text(json.dumps(
-                {"seats": {"anthropic": {"standard": {"price_usd": 25, "bought": 2}}}}), encoding="utf-8")
+            (folder / "aicfo-spend.json").write_text(
+                json.dumps({"seats": {"anthropic": {"standard": {"price_usd": 25, "bought": 2}}}}), encoding="utf-8"
+            )
             (folder / "roster.json").write_text(json.dumps({"kept_in": "dashboard", "defaults": {"anthropic": "standard"}}))
             snapshot = folder / "raw/2026-10/ramp-people_2026-10-27_2026-10-27_saved-20261027T090000Z.json"
             snapshot.parent.mkdir(parents=True)
-            snapshot.write_text(json.dumps({"users": [
-                {"email": "Pat.Lee@example.com", "first_name": "Pat", "last_name": "Lee", "department_name": "Sales"},
-            ]}), encoding="utf-8")
+            snapshot.write_text(
+                json.dumps(
+                    {
+                        "users": [
+                            {"email": "Pat.Lee@example.com", "first_name": "Pat", "last_name": "Lee", "department_name": "Sales"},
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
 
             seat_rows.main([str(folder), str(folder / "rows")])
 

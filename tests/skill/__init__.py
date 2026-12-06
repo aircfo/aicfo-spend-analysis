@@ -1,4 +1,5 @@
 """Tests for the Claude skill's scripts, which run as plain files rather than as a package."""
+
 import sys
 from pathlib import Path
 

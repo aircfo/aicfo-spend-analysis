@@ -1,4 +1,5 @@
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -7,8 +8,6 @@ import pytest
 from aicfo_spend.errors import InputError
 from aicfo_spend.sources.people import read_people_file
 from aicfo_spend.sources.ramp import read_key_spend, read_people, read_provider_totals
-import re
-
 from aicfo_spend.vendors.anthropic import spend_export as spend_export_reader
 from aicfo_spend.vendors.anthropic.spend_export import (
     NAME_COLUMNS,
@@ -51,9 +50,7 @@ def test_keeps_fractions_of_a_cent_exact(tmp_path: Path) -> None:
 
 
 def test_leaves_out_keys_that_spent_nothing_or_have_no_estimate(tmp_path: Path) -> None:
-    path = write(
-        tmp_path / "keys.json", ramp_keys_answer(ramp_key("idle", 0), ramp_key("unpriced", None), ramp_key("busy", 5))
-    )
+    path = write(tmp_path / "keys.json", ramp_keys_answer(ramp_key("idle", 0), ramp_key("unpriced", None), ramp_key("busy", 5)))
 
     assert [spend.key_name for spend in read_key_spend(path)] == ["busy"]
 
@@ -101,9 +98,7 @@ def test_reads_ramp_people_by_lowercase_email(tmp_path: Path) -> None:
 
 def test_reads_seats_and_team_overrides_from_the_people_file(tmp_path: Path) -> None:
     (tmp_path / PEOPLE_FILE_NAME).write_text(
-        "email,name,team,vendor,seat_type\n"
-        "PAT.LEE@example.com,,,Anthropic,Premium\n"
-        "max.ito@example.com,Max Ito,Finance,,\n",
+        "email,name,team,vendor,seat_type\nPAT.LEE@example.com,,,Anthropic,Premium\nmax.ito@example.com,Max Ito,Finance,,\n",
         encoding="utf-8",
     )
 
@@ -122,9 +117,7 @@ def test_skips_blank_lines_a_spreadsheet_leaves_in_the_people_file(tmp_path: Pat
 
 
 def test_people_file_needs_vendor_and_seat_type_together(tmp_path: Path) -> None:
-    (tmp_path / PEOPLE_FILE_NAME).write_text(
-        "email,name,team,vendor,seat_type\npat.lee@example.com,,,anthropic,\n", encoding="utf-8"
-    )
+    (tmp_path / PEOPLE_FILE_NAME).write_text("email,name,team,vendor,seat_type\npat.lee@example.com,,,anthropic,\n", encoding="utf-8")
 
     with pytest.raises(InputError, match="line 2 needs both vendor and seat_type"):
         read_people_file(tmp_path)

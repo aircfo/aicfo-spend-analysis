@@ -44,8 +44,6 @@ def read_people_file(workspace: Path) -> list[PeopleFileRow]:
             if not row.email:
                 raise InputError(f"{PEOPLE_FILE_NAME} line {line_number} has no email")
             if bool(row.vendor) != bool(row.seat_type):
-                raise InputError(
-                    f"{PEOPLE_FILE_NAME} line {line_number} needs both vendor and seat_type, or neither"
-                )
+                raise InputError(f"{PEOPLE_FILE_NAME} line {line_number} needs both vendor and seat_type, or neither")
             rows.append(row)
     return rows

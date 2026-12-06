@@ -1,4 +1,5 @@
 """The repo installs as one Claude plugin: the engine and the skill, released together."""
+
 from __future__ import annotations
 
 import json

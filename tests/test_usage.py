@@ -51,16 +51,30 @@ def test_the_busiest_tenth_needs_ten_people_to_mean_anything(tmp_path: Path) -> 
     save_usage(folder, *((f"p{n}@example.com", "Chat", 10, 100, 0, 0, "0") for n in range(9)))
     assert top_share(build_usage(folder, SEPTEMBER)) is None
 
-    save_raw(folder, CLAUDE_SPEND_EXPORT, SEPTEMBER.first_day, SEPTEMBER.last_day, usage_export(
-        *((f"p{n}@example.com", "Chat", 10, 100, 0, 0, "0") for n in range(9)),
-        ("busy@example.com", "Claude Code", 900, 9_100, 0, 0, "40")), saved_at=SAVED_AT.replace(hour=10))
+    save_raw(
+        folder,
+        CLAUDE_SPEND_EXPORT,
+        SEPTEMBER.first_day,
+        SEPTEMBER.last_day,
+        usage_export(
+            *((f"p{n}@example.com", "Chat", 10, 100, 0, 0, "0") for n in range(9)),
+            ("busy@example.com", "Claude Code", 900, 9_100, 0, 0, "40"),
+        ),
+        saved_at=SAVED_AT.replace(hour=10),
+    )
     assert top_share(build_usage(folder, SEPTEMBER)) == Decimal("0.91")
 
 
 def test_an_export_without_usage_columns_says_so_instead_of_showing_zeros(tmp_path: Path) -> None:
     folder = new_workspace(tmp_path)
-    save_raw(folder, CLAUDE_SPEND_EXPORT, SEPTEMBER.first_day, SEPTEMBER.last_day,
-             spend_export(("pat.lee@example.com", "claude-opus", "12")), saved_at=SAVED_AT)
+    save_raw(
+        folder,
+        CLAUDE_SPEND_EXPORT,
+        SEPTEMBER.first_day,
+        SEPTEMBER.last_day,
+        spend_export(("pat.lee@example.com", "claude-opus", "12")),
+        saved_at=SAVED_AT,
+    )
 
     usage = build_usage(folder, SEPTEMBER)
 
@@ -85,9 +99,12 @@ def test_report_prints_usage_and_writes_usage_csv(tmp_path: Path, capsys: pytest
 def test_the_team_view_leaves_out_products_fewer_than_three_people_used_and_names_no_one(tmp_path: Path) -> None:
     folder = new_workspace(tmp_path)
     use_team_view(folder)
-    save_usage(folder, *((f"p{n}@example.com", "Cowork", 10, 100, 0, 0, "0") for n in range(3)),
-               *((f"c{n}@example.com", "Claude Code", 50, 900, 0, 0, "5") for n in range(3)),
-               ("pat.lee@example.com", "Chat", 5, 50, 0, 0, "0"))
+    save_usage(
+        folder,
+        *((f"p{n}@example.com", "Cowork", 10, 100, 0, 0, "0") for n in range(3)),
+        *((f"c{n}@example.com", "Claude Code", 50, 900, 0, 0, "5") for n in range(3)),
+        ("pat.lee@example.com", "Chat", 5, 50, 0, 0, "0"),
+    )
 
     usage = build_dashboard(folder, load_settings(folder), SEPTEMBER, EARLY_OCTOBER)["usage"]
 

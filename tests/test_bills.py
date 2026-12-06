@@ -73,10 +73,15 @@ def test_prepaid_credits_show_bought_beside_used_without_a_verdict(tmp_path: Pat
 def test_a_usage_invoice_for_a_month_counted_only_in_part_cant_tie_yet(tmp_path: Path) -> None:
     folder = new_workspace(tmp_path)
     october = Month(2026, 10)
-    save_raw(folder, RAMP_API_KEYS, october.first_day, date(2026, 10, 20),
-             ramp_keys_answer(ramp_key("backend", 30000, "sam.cho@example.com")), saved_at=SAVED_AT)
-    save_raw(folder, RAMP_PROVIDER_TOTALS, october.first_day, date(2026, 10, 20),
-             ramp_totals_answer(ANTHROPIC="300"), saved_at=SAVED_AT)
+    save_raw(
+        folder,
+        RAMP_API_KEYS,
+        october.first_day,
+        date(2026, 10, 20),
+        ramp_keys_answer(ramp_key("backend", 30000, "sam.cho@example.com")),
+        saved_at=SAVED_AT,
+    )
+    save_raw(folder, RAMP_PROVIDER_TOTALS, october.first_day, date(2026, 10, 20), ramp_totals_answer(ANTHROPIC="300"), saved_at=SAVED_AT)
     write_bills(folder, "2026-10,anthropic,api,500,,,,,\n")
     spend = build_month(folder, october, load_settings(folder))
 
@@ -124,9 +129,12 @@ def test_the_dashboard_shows_the_tie_out_in_the_team_view(tmp_path: Path) -> Non
 
     checks = dashboard["checks"]
     assert isinstance(checks, dict)
-    assert checks["bills"] == {"needs": [], "months": [
-        {"month": "2026-09", "checked": 1, "match": 1, "off": 0, "not_checked": 0, "not_judged": 0},
-    ]}
+    assert checks["bills"] == {
+        "needs": [],
+        "months": [
+            {"month": "2026-09", "checked": 1, "match": 1, "off": 0, "not_checked": 0, "not_judged": 0},
+        ],
+    }
 
 
 def test_report_checks_the_bills_only_once_a_bills_file_exists(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

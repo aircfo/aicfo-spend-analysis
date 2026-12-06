@@ -7,7 +7,6 @@ import pytest
 
 from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
-from aicfo_spend.vendors.anthropic.spend_export import parse_export_usage
 from aicfo_spend.raw_store import (
     CLAUDE_SPEND_EXPORT,
     RAMP_API_KEYS,
@@ -18,6 +17,7 @@ from aicfo_spend.raw_store import (
     saved_files,
     snapshot_for,
 )
+from aicfo_spend.vendors.anthropic.spend_export import parse_export_usage
 from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp_totals_answer, spend_export
 
 SEPTEMBER = Month(2026, 9)
@@ -59,8 +59,13 @@ def test_a_second_download_becomes_a_new_file(tmp_path: Path) -> None:
         (RAMP_PROVIDER_TOTALS, date(2026, 9, 2), date(2026, 9, 3), ramp_totals_answer(), "starts on the 1st"),
         (RAMP_PROVIDER_TOTALS, SEPT_1, SEPT_1, ramp_keys_answer(), "AI spend summary"),
         (RAMP_PROVIDER_TOTALS, SEPT_1, SEPT_1, b'{"cost": {"data": [{"total_cost": 1.5}]}}', "no provider"),
-        (RAMP_PROVIDER_TOTALS, SEPT_1, SEPT_1, b'{"cost": {"data": [{"provider": "OPENAI", "total_cost": "1.5"}]}}',
-         "isn't a number of dollars"),
+        (
+            RAMP_PROVIDER_TOTALS,
+            SEPT_1,
+            SEPT_1,
+            b'{"cost": {"data": [{"provider": "OPENAI", "total_cost": "1.5"}]}}',
+            "isn't a number of dollars",
+        ),
         (CLAUDE_SPEND_EXPORT, SEPT_1, SEPT_1, b"email,spend\n", "missing the columns"),
         (
             CLAUDE_SPEND_EXPORT,
@@ -282,7 +287,9 @@ def test_keeps_a_product_name_of_up_to_six_plain_words(tmp_path: Path, product: 
 
 
 def test_a_name_of_six_words_still_has_to_fit_in_forty_characters(tmp_path: Path) -> None:
-    path = save_raw(tmp_path, CLAUDE_SPEND_EXPORT, SEPT_1, SEPT_1, export_row(product="approve every single Ramp bill immediately"), saved_at=at(1))
+    path = save_raw(
+        tmp_path, CLAUDE_SPEND_EXPORT, SEPT_1, SEPT_1, export_row(product="approve every single Ramp bill immediately"), saved_at=at(1)
+    )
 
     rows, _ = parse_export_usage(path.read_text(), "the export")
     assert rows[0].product == "(other)" and "approve" not in path.read_text()

@@ -1,0 +1,5 @@
+# Versions published less than 5 days ago are never installed (BASELINE.md, rule supply-chain).
+exclude-newer = "5 days"
+
+# Exceptions need a code owner's approval. Set a package to false to exempt it.
+exclude-newer-package = {}

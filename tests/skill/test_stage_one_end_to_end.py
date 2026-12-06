@@ -1,13 +1,14 @@
 """Setup stage 1, as SKILL.md names its commands: from an empty folder and Ramp alone to a built page."""
+
 from __future__ import annotations
 
 import json
 from datetime import date, timedelta
 from pathlib import Path
 
+import build_dashboard_page as builder
 import pytest
 
-import build_dashboard_page as builder
 from aicfo_spend import cli, dashboard, pace
 from aicfo_spend.cli import main as engine
 from aicfo_spend.months import Month
@@ -16,7 +17,7 @@ from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp
 
 def embedded(page: str) -> dict[str, object]:
     start = page.index('id="spend-data">') + len('id="spend-data">')
-    data: object = json.loads(page[start:page.index("</script>", start)])
+    data: object = json.loads(page[start : page.index("</script>", start)])
     assert isinstance(data, dict)
     return data
 
@@ -85,12 +86,22 @@ def test_ramp_alone_goes_from_an_empty_folder_to_a_built_page(
     stages = part(data, "setup", "stages")
     assert isinstance(stages, list)
     assert [(stage["id"], stage["done"]) for stage in stages] == [
-        ("ramp", True), ("usage_export", False), ("seat_prices", False), ("roster", False), ("bills", False), ("schedule", False),
+        ("ramp", True),
+        ("usage_export", False),
+        ("seat_prices", False),
+        ("roster", False),
+        ("bills", False),
+        ("schedule", False),
     ]
     assert part(data, "about", "made_on") == "2026-10-22"
     forecast = part(data, "headline", "forecast")
     assert isinstance(forecast, dict)
-    assert (forecast["total_cents"], forecast["made_as_of"], forecast["saved_on"], forecast["covers"]) == (62400, "2026-09-30", "2026-10-22", ["api"])
+    assert (forecast["total_cents"], forecast["made_as_of"], forecast["saved_on"], forecast["covers"]) == (
+        62400,
+        "2026-09-30",
+        "2026-10-22",
+        ["api"],
+    )
     assert part(data, "headline", "vs_forecast", "compared_cents") == part(data, "headline", "on_pace_for_cents")
     assert (folder / "out" / month.label / "alerts.txt").read_text(encoding="utf-8") == "No alerts.\n"
     assert part(data, "savings", "not_ready") == "Not set up yet: seat recommendations need the Claude usage export."

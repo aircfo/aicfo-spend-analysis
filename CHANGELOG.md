@@ -4,6 +4,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 ## [Unreleased]
 
+### Changed
+
+- The repo follows the airCFO engineering baseline for its checks. One command, `scripts/check.sh`, runs everything CI runs (Ruff, ty, mypy and the tests), and a pre-commit hook runs the fast part. CI's job is named `Check`. `uv.toml` refuses any package version less than 5 days old, and `renovate.json` proposes dependency updates weekly. The code is formatted with Ruff; nothing the tool does or prints has changed.
+
 ### Removed
 
 - The v0.3.0 scripts in `legacy/`, now that a real month has been checked against them. They remain in the git history.

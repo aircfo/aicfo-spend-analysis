@@ -9,6 +9,7 @@ writes <folder>/out/<month>/dashboard.html, the page template with that data ins
 no number is retyped on the way. Beside it goes aircfo-logo.png, which the page shows and
 is published with it. Without a month, it uses the newest month that has dashboard data.
 """
+
 from __future__ import annotations
 
 import html
@@ -30,15 +31,31 @@ RUN_AGAIN = "Run the engine's `dashboard` again, then this."
 # The same table is in dashboard_page.html (SECTION_KINDS), and a test keeps the two alike.
 PART, PART_OR_NOTHING, LIST, ROWS = "part", "part or nothing", "list", "rows"
 SECTION_KINDS: dict[str, str] = {
-    "about": PART, "headline": PART, "teams": PART, "spend": PART, "savings": PART, "counts": PART, "checks": PART,
-    "forecast_ahead": PART, "forecast": PART, "seat_types": PART, "daily": PART, "actions": PART, "setup": PART,
-    "people_names": PART, "usage": PART_OR_NOTHING, "people": PART_OR_NOTHING, "tools_settings": PART_OR_NOTHING,
-    "history": ROWS, "notes": LIST,
+    "about": PART,
+    "headline": PART,
+    "teams": PART,
+    "spend": PART,
+    "savings": PART,
+    "counts": PART,
+    "checks": PART,
+    "forecast_ahead": PART,
+    "forecast": PART,
+    "seat_types": PART,
+    "daily": PART,
+    "actions": PART,
+    "setup": PART,
+    "people_names": PART,
+    "usage": PART_OR_NOTHING,
+    "people": PART_OR_NOTHING,
+    "tools_settings": PART_OR_NOTHING,
+    "history": ROWS,
+    "notes": LIST,
 }
 
 
 def wrong_sections(dashboard: dict[str, object]) -> list[str]:
     """The parts that are missing or aren't the kind this version's page reads."""
+
     def fits(name: str, kind: str) -> bool:
         if name not in dashboard:
             return False

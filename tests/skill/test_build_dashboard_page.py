@@ -1,4 +1,5 @@
 """The dashboard page builder: the engine's data goes into the page whole, and can't break out of it."""
+
 from __future__ import annotations
 
 import json
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import build_dashboard_page as builder
 
-TEMPLATE = "<title>__TITLE__</title><main></main><script type=\"application/json\" id=\"spend-data\">__DASHBOARD_JSON__</script>"
+TEMPLATE = '<title>__TITLE__</title><main></main><script type="application/json" id="spend-data">__DASHBOARD_JSON__</script>'
 
 
 def dashboard(company: str = "Acme", month: str = "2026-10") -> dict[str, object]:
@@ -27,7 +28,7 @@ def whole_dashboard(month: str = "2026-10") -> dict[str, object]:
 
 def embedded(page: str) -> object:
     start = page.index('id="spend-data">') + len('id="spend-data">')
-    return json.loads(page[start:page.index("</script>", start)])
+    return json.loads(page[start : page.index("</script>", start)])
 
 
 class BuildPageTest(unittest.TestCase):
@@ -184,8 +185,10 @@ class FolderTest(unittest.TestCase):
         with self.assertRaises(SystemExit) as refused:
             builder.main([str(self.folder), "2026-10"])
 
-        self.assertIn("isn't the dashboard data this version of the page reads (missing or not as expected: setup, tools_settings).",
-                      str(refused.exception))
+        self.assertIn(
+            "isn't the dashboard data this version of the page reads (missing or not as expected: setup, tools_settings).",
+            str(refused.exception),
+        )
         self.assertIn("Run the engine's `dashboard` again, then this.", str(refused.exception))
         self.assertFalse(path.with_name("dashboard.html").exists())
 

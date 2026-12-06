@@ -39,8 +39,21 @@ from aicfo_spend.vendors.anthropic.spend_export import UNREADABLE_EMAIL
 
 LEDGER_FILE_NAME = "recommendations.csv"
 LEDGER_COLUMNS = (
-    "id", "made_on", "basis", "vendor", "person", "action", "from_seat", "to_seat",
-    "monthly_usd", "baseline_usd", "why", "status", "decided_on", "note", "seats_bought_then",
+    "id",
+    "made_on",
+    "basis",
+    "vendor",
+    "person",
+    "action",
+    "from_seat",
+    "to_seat",
+    "monthly_usd",
+    "baseline_usd",
+    "why",
+    "status",
+    "decided_on",
+    "note",
+    "seats_bought_then",
 )
 VENDOR = "anthropic"
 STANDARD = "standard"
@@ -135,10 +148,15 @@ def months_read(workspace: Path, last: Month) -> tuple[list[tuple[Month, dict[st
     if usage.covers and usage.covers[0] == current.first_day and usage.covers[1].day >= MONTH_SO_FAR_FROM_DAY:
         through = usage.covers[1]
         scale = Decimal(current.last_day.day) / Decimal(through.day)
-        months.append((current, {
-            person: PersonMonth(int(use_.requests * scale), int(use_.fresh_tokens * scale), (use_.extra_usd * scale).quantize(CENT))
-            for person, use_ in _by_person(usage).items()
-        }))
+        months.append(
+            (
+                current,
+                {
+                    person: PersonMonth(int(use_.requests * scale), int(use_.fresh_tokens * scale), (use_.extra_usd * scale).quantize(CENT))
+                    for person, use_ in _by_person(usage).items()
+                },
+            )
+        )
     return months[-MONTHS_READ:], through
 
 
@@ -187,13 +205,26 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
     plans = settings.seats.get(VENDOR, {})
     found: list[Recommendation] = []
 
-    def recommend(person: str, action: str, from_seat: str, to_seat: str, monthly: Decimal | None,
-                  why: str, baseline: Decimal | None = None) -> None:
+    def recommend(
+        person: str, action: str, from_seat: str, to_seat: str, monthly: Decimal | None, why: str, baseline: Decimal | None = None
+    ) -> None:
         bought = plans[from_seat].bought if action in (RECLAIM, DOWNGRADE) and from_seat in plans else None
-        found.append(Recommendation("", today, basis, VENDOR, person, action, from_seat, to_seat,
-                                    monthly.quantize(CENT) if monthly is not None else None,
-                                    baseline.quantize(CENT) if baseline is not None else None, why,
-                                    seats_bought_then=bought))
+        found.append(
+            Recommendation(
+                "",
+                today,
+                basis,
+                VENDOR,
+                person,
+                action,
+                from_seat,
+                to_seat,
+                monthly.quantize(CENT) if monthly is not None else None,
+                baseline.quantize(CENT) if baseline is not None else None,
+                why,
+                seats_bought_then=bought,
+            )
+        )
 
     def use(person: str) -> list[PersonMonth]:
         return [by_person.get(person, PersonMonth()) for _, by_person in months]
@@ -208,9 +239,9 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
     # Someone whose seat the ledger changed in these months was on another seat for part of them,
     # so their months say little about the seat they hold now, or about what a Standard seat covers.
     changed: set[str] = {
-        item.person for item in read_ledger(workspace)
-        if item.status == DONE and item.action in (UPGRADE, DOWNGRADE) and item.decided_on
-        and item.decided_on >= months[0][0].first_day
+        item.person
+        for item in read_ledger(workspace)
+        if item.status == DONE and item.action in (UPGRADE, DOWNGRADE) and item.decided_on and item.decided_on >= months[0][0].first_day
     }
 
     gap: Decimal | None = None
@@ -227,8 +258,14 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
     # Per month, the most fresh tokens a Standard holder used without paying extra: Premium use at
     # or under that fits in a Standard seat.
     standard_ceiling = [
-        max((use_.fresh_tokens for person, use_ in by_person.items()
-             if seats.get(person) == STANDARD and person not in changed and not use_.extra_usd), default=None)
+        max(
+            (
+                use_.fresh_tokens
+                for person, use_ in by_person.items()
+                if seats.get(person) == STANDARD and person not in changed and not use_.extra_usd
+            ),
+            default=None,
+        )
         for _, by_person in months
     ]
 
@@ -247,9 +284,15 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
             pass
         elif all(month.requests == 0 for month in recent) and person not in used_since:
             price = plans[seat].price_usd if seat in plans else None
-            recommend(person, RECLAIM, seat, "", price,
-                      f"no requests in {', '.join(m.label for m, _ in months[-MONTHS_NEEDED:])}. It saves only once "
-                      "seats bought goes down; on yearly billing, at renewal")
+            recommend(
+                person,
+                RECLAIM,
+                seat,
+                "",
+                price,
+                f"no requests in {', '.join(m.label for m, _ in months[-MONTHS_NEEDED:])}. It saves only once "
+                "seats bought goes down; on yearly billing, at renewal",
+            )
             continue
         elif sum(month.requests < CHECK_IN_REQUESTS for month in history) >= MONTHS_NEEDED:
             requests = ", ".join(str(month.requests) for month in history)
@@ -259,25 +302,43 @@ def find_recommendations(workspace: Path, settings: Settings, last: Month, today
         baseline = sum((month.extra_usd for month in history), ZERO) / len(history)
         # The rule holds in two months, but the saving is the average, which one quiet month can sink.
         # The latest month must agree too: someone whose extra usage has stopped doesn't need Premium.
-        if (seat == STANDARD and sum(month.extra_usd > gap for month in history) >= MONTHS_NEEDED
-                and history[-1].extra_usd > gap and baseline > gap):
+        if (
+            seat == STANDARD
+            and sum(month.extra_usd > gap for month in history) >= MONTHS_NEEDED
+            and history[-1].extra_usd > gap
+            and baseline > gap
+        ):
             extras = ", ".join(dollars(month.extra_usd) for month in history)
-            recommend(person, UPGRADE, STANDARD, PREMIUM, baseline - gap,
-                      f"extra usage of {extras} in {labels}, against Premium's {dollars(gap)} more a month. "
-                      "Premium includes 5 times Standard's usage, so this saving is the most it could be", baseline)
+            recommend(
+                person,
+                UPGRADE,
+                STANDARD,
+                PREMIUM,
+                baseline - gap,
+                f"extra usage of {extras} in {labels}, against Premium's {dollars(gap)} more a month. "
+                "Premium includes 5 times Standard's usage, so this saving is the most it could be",
+                baseline,
+            )
         fits_standard = sum(
-            ceiling is not None and month.fresh_tokens <= ceiling for month, ceiling in zip(history, standard_ceiling)
+            ceiling is not None and month.fresh_tokens <= ceiling for month, ceiling in zip(history, standard_ceiling, strict=False)
         )
         if seat == PREMIUM and not unnamed_use and all(not month.extra_usd for month in history) and fits_standard >= MONTHS_NEEDED:
-            recommend(person, DOWNGRADE, PREMIUM, STANDARD, gap,
-                      f"no extra usage in {labels}, and use a Standard holder had without paying extra")
+            recommend(
+                person, DOWNGRADE, PREMIUM, STANDARD, gap, f"no extra usage in {labels}, and use a Standard holder had without paying extra"
+            )
 
     extra_by_month = [sum((use_.extra_usd for use_ in by_person.values()), ZERO) for _, by_person in months]
     saving, plan = bundle_plan(min(extra_by_month))
     if saving:
-        recommend("", BUNDLES, "", "", saving,
-                  f"extra usage of {', '.join(dollars(amount) for amount in extra_by_month)} in {labels}. Buying {plan} "
-                  "each month at the bundle price saves this, if extra usage is paid at full price today")
+        recommend(
+            "",
+            BUNDLES,
+            "",
+            "",
+            saving,
+            f"extra usage of {', '.join(dollars(amount) for amount in extra_by_month)} in {labels}. Buying {plan} "
+            "each month at the bundle price saves this, if extra usage is paid at full price today",
+        )
     return found, notes
 
 
@@ -333,9 +394,20 @@ def _recommendation(record: dict[str, str | None], where: str) -> Recommendation
     if cell("seats_bought_then") and not cell("seats_bought_then").isdigit():
         raise InputError(f"{where}: seats_bought_then must be a whole number of seats, not {cell('seats_bought_then')!r}")
     return Recommendation(
-        cell("id"), made_on, cell("basis"), cell("vendor"), cell("person").lower(), cell("action"),
-        cell("from_seat"), cell("to_seat"), amount("monthly_usd"), amount("baseline_usd"), cell("why"),
-        cell("status"), day("decided_on"), cell("note"),
+        cell("id"),
+        made_on,
+        cell("basis"),
+        cell("vendor"),
+        cell("person").lower(),
+        cell("action"),
+        cell("from_seat"),
+        cell("to_seat"),
+        amount("monthly_usd"),
+        amount("baseline_usd"),
+        cell("why"),
+        cell("status"),
+        day("decided_on"),
+        cell("note"),
         int(cell("seats_bought_then")) if cell("seats_bought_then") else None,
     )
 
@@ -347,22 +419,37 @@ def write_ledger(workspace: Path, ledger: list[Recommendation]) -> None:
         writer = csv.writer(handle)
         writer.writerow(LEDGER_COLUMNS)
         for item in ledger:
-            writer.writerow([
-                item.id, item.made_on.isoformat(), item.basis, item.vendor, item.person, item.action, item.from_seat,
-                item.to_seat, "" if item.monthly_usd is None else f"{item.monthly_usd:f}",
-                "" if item.baseline_usd is None else f"{item.baseline_usd:f}", item.why, item.status,
-                item.decided_on.isoformat() if item.decided_on else "", item.note,
-                "" if item.seats_bought_then is None else item.seats_bought_then,
-            ])
+            writer.writerow(
+                [
+                    item.id,
+                    item.made_on.isoformat(),
+                    item.basis,
+                    item.vendor,
+                    item.person,
+                    item.action,
+                    item.from_seat,
+                    item.to_seat,
+                    "" if item.monthly_usd is None else f"{item.monthly_usd:f}",
+                    "" if item.baseline_usd is None else f"{item.baseline_usd:f}",
+                    item.why,
+                    item.status,
+                    item.decided_on.isoformat() if item.decided_on else "",
+                    item.note,
+                    "" if item.seats_bought_then is None else item.seats_bought_then,
+                ]
+            )
     os.replace(partial, path)
 
 
 def add_new(ledger: list[Recommendation], found: list[Recommendation]) -> tuple[list[Recommendation], list[Recommendation]]:
     """The ledger with what's newly recommended added, and those additions. A person and action
     already open or done isn't added again, nor one declined less than 90 days ago."""
+
     def already(item: Recommendation) -> bool:
         return any(
-            old.person == item.person and old.action == item.action and old.vendor == item.vendor
+            old.person == item.person
+            and old.action == item.action
+            and old.vendor == item.vendor
             and (old.status != DECLINED or item.made_on - (old.decided_on or old.made_on) < ASK_AGAIN_AFTER)
             for old in ledger
         )
@@ -382,8 +469,7 @@ def decide(ledger: list[Recommendation], identifier: str, status: str, on: date,
     if not any(item.id == identifier.upper() for item in ledger):
         raise InputError(f"{LEDGER_FILE_NAME} has no recommendation {identifier}; its ids are like R1")
     return [
-        replace(item, status=status, decided_on=on, note=note or item.note) if item.id == identifier.upper() else item
-        for item in ledger
+        replace(item, status=status, decided_on=on, note=note or item.note) if item.id == identifier.upper() else item for item in ledger
     ]
 
 
@@ -412,8 +498,10 @@ def outcomes(workspace: Path, settings: Settings, ledger: list[Recommendation], 
             elif item.action == DOWNGRADE and seats.get(item.person) != item.to_seat:
                 problem = f"the roster doesn't show a {item.to_seat} seat"
             elif item.seats_bought_then is not None and bought_now >= item.seats_bought_then:
-                problem = (f"not saving yet: settings still show {bought_now} {item.from_seat} seats bought, "
-                           f"{item.seats_bought_then} when it was made")
+                problem = (
+                    f"not saving yet: settings still show {bought_now} {item.from_seat} seats bought, "
+                    f"{item.seats_bought_then} when it was made"
+                )
             else:
                 problem = ""
             results.append(Outcome(item, ZERO if problem else monthly * len(months), len(months), problem))
@@ -455,7 +543,9 @@ def describe(
         for result in results:
             item = result.recommendation
             detail = f"; {result.problem}" if result.problem else ""
-            lines.append(f"  {item.id} {item.action} {item.person or 'the company'}: {dollars(result.saved_usd)} "
-                         f"over {result.months} whole month{'s' if result.months != 1 else ''}{detail}")
+            lines.append(
+                f"  {item.id} {item.action} {item.person or 'the company'}: {dollars(result.saved_usd)} "
+                f"over {result.months} whole month{'s' if result.months != 1 else ''}{detail}"
+            )
     lines += ["", "Mark one with `aicfo-spend decide <folder> <id> done` or `declined`."]
     return "\n".join(lines)

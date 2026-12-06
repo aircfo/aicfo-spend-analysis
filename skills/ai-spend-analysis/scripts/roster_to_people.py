@@ -25,6 +25,7 @@ With --compare, it also lists who the roster gives a Claude seat but the export 
 show using Claude, and who the export shows but the roster lacks. The export lists everyone
 who used Claude in its period, $0 included, so no member list is needed.
 """
+
 from __future__ import annotations
 
 import csv
@@ -140,13 +141,15 @@ def people_rows(
                 continue
             in_ramp = email in ramp_people
             ramp_team = ramp_people[email][1] if in_ramp else ""
-            out.append({
-                "email": email,
-                "name": "" if in_ramp else name,
-                "team": "" if in_ramp and team.casefold() == ramp_team.casefold() else team,
-                "vendor": vendor,
-                "seat_type": seat,
-            })
+            out.append(
+                {
+                    "email": email,
+                    "name": "" if in_ramp else name,
+                    "team": "" if in_ramp and team.casefold() == ramp_team.casefold() else team,
+                    "vendor": vendor,
+                    "seat_type": seat,
+                }
+            )
             held[(vendor, seat)] += 1
     if seats_nobody_holds:
         # Dropping the row would drop its seat, and the seat would then read as bought and empty.
@@ -167,7 +170,9 @@ def people_rows(
     if missing:
         summary.append(f"not in Ramp, so their name and team come from the roster: {_first_few(missing)}")
     for why, count in sorted(left_out.items()):
-        fix = "Fix them on the page's roster." if why == ODD_NAME else "Nothing from them was read; fix or remove them on the page's roster."
+        fix = (
+            "Fix them on the page's roster." if why == ODD_NAME else "Nothing from them was read; fix or remove them on the page's roster."
+        )
         summary.append(f"LEFT OUT {count} roster rows that {why}. {fix}")
     return out, summary
 
@@ -209,11 +214,7 @@ def _first_few(emails: list[str]) -> str:
 
 def export_emails(path: Path) -> set[str]:
     with path.open(encoding="utf-8-sig", newline="") as export:
-        return {
-            row["user_email"].strip().lower()
-            for row in csv.DictReader(export)
-            if (row.get("user_email") or "").strip()
-        }
+        return {row["user_email"].strip().lower() for row in csv.DictReader(export) if (row.get("user_email") or "").strip()}
 
 
 def priced_seats(folder: Path) -> dict[str, set[str]]:
@@ -221,11 +222,7 @@ def priced_seats(folder: Path) -> dict[str, set[str]]:
     seats = settings.get("seats") if isinstance(settings, dict) else None
     if not isinstance(seats, dict):
         return {}
-    return {
-        str(vendor).lower(): {str(seat).lower() for seat in plans}
-        for vendor, plans in seats.items()
-        if isinstance(plans, dict)
-    }
+    return {str(vendor).lower(): {str(seat).lower() for seat in plans} for vendor, plans in seats.items() if isinstance(plans, dict)}
 
 
 def read_roster(path: Path) -> object:
@@ -249,8 +246,7 @@ def read_roster(path: Path) -> object:
             rows.append(fields)  # people_rows names the row that isn't a person
             continue
         seats = {key: value for key, value in fields.items() if key not in ROW_FIELDS}
-        rows.append({"name": fields.get("name", ""), "email": fields.get("email", ""), "team": fields.get("team", ""),
-                     "seats": seats})
+        rows.append({"name": fields.get("name", ""), "email": fields.get("email", ""), "team": fields.get("team", ""), "seats": seats})
     return {"rows": rows}
 
 

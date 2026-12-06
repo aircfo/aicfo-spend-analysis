@@ -329,15 +329,16 @@ def test_recording_the_daily_refresh_keeps_what_the_skill_wrote_beside_it(tmp_pa
     record_schedule(folder, NOT_SCHEDULED, TODAY)
 
     assert kept == {
-        "defaults": {"anthropic": "standard"}, "drop_offs": True,
+        "defaults": {"anthropic": "standard"},
+        "drop_offs": True,
         "daily_refresh": {"runs": "computer", "recorded_on": "2026-10-22"},
     }
     assert json.loads((folder / ROSTER_FILE_NAME).read_text(encoding="utf-8")) == {"defaults": {"anthropic": "standard"}, "drop_offs": True}
 
 
-@pytest.mark.parametrize("content", ["not json", "[1, 2]", '{"daily_refresh": "computer"}', '{"daily_refresh": {"runs": "<b>nightly</b>"}}'])
-
-
+@pytest.mark.parametrize(
+    "content", ["not json", "[1, 2]", '{"daily_refresh": "computer"}', '{"daily_refresh": {"runs": "<b>nightly</b>"}}']
+)
 def test_a_record_that_isnt_as_the_engine_writes_it_counts_as_no_daily_refresh(tmp_path: Path, content: str) -> None:
     folder = empty_folder(tmp_path)
     (folder / ROSTER_FILE_NAME).write_text(content, encoding="utf-8")
@@ -442,7 +443,10 @@ def test_a_true_over_pace_alert_stays_when_a_stage_is_completed_mid_month(tmp_pa
     assert part(dashboard, "headline", "vs_forecast", "standing") == "over"
     assert part(dashboard, "headline", "vs_forecast", "compared_cents") == 142714
     assert (part(dashboard, "headline", "forecast", "total_cents"), part(dashboard, "headline", "forecast", "covers")) == (30000, ["api"])
-    assert (part(dashboard, "headline", "forecast", "made_as_of"), part(dashboard, "headline", "forecast", "saved_on")) == ("2026-09-30", "2026-10-22")
+    assert (part(dashboard, "headline", "forecast", "made_as_of"), part(dashboard, "headline", "forecast", "saved_on")) == (
+        "2026-09-30",
+        "2026-10-22",
+    )
 
 
 def test_finishing_stages_mid_month_adds_their_parts_to_the_plan_and_leaves_the_rest_as_saved(tmp_path: Path) -> None:
@@ -462,10 +466,14 @@ def test_finishing_stages_mid_month_adds_their_parts_to_the_plan_and_leaves_the_
     assert (later.plan.made_as_of, later.plan.saved_on) == (date(2026, 9, 30), TODAY)
     assert later.plan.parts is not None
     assert {product: piece.added_on for product, piece in later.plan.parts.items()} == {
-        "api": TODAY, "extra usage": date(2026, 10, 24), "seats": date(2026, 10, 24),
+        "api": TODAY,
+        "extra usage": date(2026, 10, 24),
+        "seats": date(2026, 10, 24),
     }
     assert not any(alert.startswith("Over pace") for alert in later.alerts)
-    assert "the forecast for 2026-10 gained extra usage on 2026-10-24, once it was set up; the rest is as saved on 2026-10-22" in later.notes
+    assert (
+        "the forecast for 2026-10 gained extra usage on 2026-10-24, once it was set up; the rest is as saved on 2026-10-22" in later.notes
+    )
     assert "the forecast for 2026-10 gained seats on 2026-10-24, once it was set up; the rest is as saved on 2026-10-22" in later.notes
 
 
@@ -536,7 +544,10 @@ def test_a_closed_months_plan_isnt_changed_by_checking_its_pace_later(tmp_path: 
 
     assert (folder / "out/2026-10/plan.json").read_text(encoding="utf-8") == saved
     assert later.plan is not None and later.plan.covers == ("api",)
-    assert "the forecast for 2026-10 doesn't cover extra usage: it wasn't set up before 2026-10 ended. Over pace is checked on API, which it does cover" in later.notes
+    assert (
+        "the forecast for 2026-10 doesn't cover extra usage: it wasn't set up before 2026-10 ended. Over pace is checked on API, which it does cover"
+        in later.notes
+    )
 
 
 def test_a_closed_month_with_no_plan_gets_none_by_checking_its_pace_later(tmp_path: Path) -> None:
@@ -556,8 +567,14 @@ def test_a_saved_forecast_of_another_shape_is_refused_in_plain_words_by_every_co
 ) -> None:
     folder = empty_folder(tmp_path)
     save_ramp(folder)
-    save_raw(folder, RAMP_API_KEYS, OCTOBER.first_day, OCTOBER.last_day, ramp_keys_answer(ramp_key("backend", 36000, "sam.cho@example.com")),
-             saved_at=SAVED_AT + timedelta(days=30))
+    save_raw(
+        folder,
+        RAMP_API_KEYS,
+        OCTOBER.first_day,
+        OCTOBER.last_day,
+        ramp_keys_answer(ramp_key("backend", 36000, "sam.cho@example.com")),
+        saved_at=SAVED_AT + timedelta(days=30),
+    )
     pace_of(folder, load_settings(folder), OCTOBER, TODAY)
     path = folder / "out/2026-10/plan.json"
     plan = json.loads(path.read_text(encoding="utf-8"))
@@ -568,8 +585,7 @@ def test_a_saved_forecast_of_another_shape_is_refused_in_plain_words_by_every_co
     assert main([command, str(folder), "2026-10"]) == (0 if command == "report" else 1)
 
     said = capsys.readouterr()
-    assert "plan.json isn't a saved forecast the tool wrote. Nothing was changed" in (
-        said.out if command == "report" else said.err)
+    assert "plan.json isn't a saved forecast the tool wrote. Nothing was changed" in (said.out if command == "report" else said.err)
     assert "Traceback" not in said.out + said.err
 
 
@@ -578,20 +594,22 @@ def test_a_past_months_forecast_of_another_shape_doesnt_stop_this_months_dashboa
     save_ramp(folder)
     old = folder / "out/2026-09/plan.json"
     old.parent.mkdir(parents=True, exist_ok=True)
-    old.write_text(json.dumps({"month": "2026-09", "made_as_of": "2026-08-31", "saved_on": "2026-09-01", "total_usd": "300.00"}),
-                   encoding="utf-8")
+    old.write_text(
+        json.dumps({"month": "2026-09", "made_as_of": "2026-08-31", "saved_on": "2026-09-01", "total_usd": "300.00"}), encoding="utf-8"
+    )
 
     assert main(["dashboard", str(folder), "2026-10"]) == 0
 
 
-@pytest.mark.parametrize("parts", [
-    {"api": {"added_on": "2026-10-22", "by_team": {"Engineering": "300.00"}}, "<script>": {"added_on": "2026-10-22", "by_team": {}}},
-    {"api": "everything"},
-    {"api": {"added_on": "yesterday", "by_team": {}}},
-    ["api"],
-])
-
-
+@pytest.mark.parametrize(
+    "parts",
+    [
+        {"api": {"added_on": "2026-10-22", "by_team": {"Engineering": "300.00"}}, "<script>": {"added_on": "2026-10-22", "by_team": {}}},
+        {"api": "everything"},
+        {"api": {"added_on": "yesterday", "by_team": {}}},
+        ["api"],
+    ],
+)
 def test_a_plan_file_naming_anything_but_the_known_spend_types_is_refused_and_never_printed(
     tmp_path: Path, parts: object, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -622,7 +640,10 @@ def test_an_empty_last_month_means_no_plan_yet_rather_than_a_plan_of_nothing(tmp
 
     assert pace.plan is None
     assert pace.alerts == []
-    assert "no forecast saved yet: 2026-09 was saved with no spend in it, so there's nothing to compare 2026-10 with and over pace isn't checked" in pace.notes
+    assert (
+        "no forecast saved yet: 2026-09 was saved with no spend in it, so there's nothing to compare 2026-10 with and over pace isn't checked"
+        in pace.notes
+    )
     assert not (folder / "out/2026-10/plan.json").exists()
     assert part(dashboard, "headline", "forecast") is None
     assert part(dashboard, "headline", "vs_forecast") is None
@@ -757,11 +778,23 @@ def test_an_over_pace_alert_stays_when_an_unattended_run_saves_a_dropped_export(
     (drops / "drop-00000000000000a1.part-001.json").write_text(
         json.dumps({"type": "part", "dropped_on": "2026-10-23", "content": base64.b64encode(content).decode()}), encoding="utf-8"
     )
-    (drops / "drop-00000000000000a1.json").write_text(json.dumps({
-        "type": "drop", "format": 1, "kind": "export", "name": "spend-report-acme-2026-10-01-to-2026-10-22.csv",
-        "size": len(content), "sha256": hashlib.sha256(content).hexdigest(), "parts": 1, "dropped_on": "2026-10-23",
-        "by": "u_0000000000000000000000", "state": "waiting",
-    }), encoding="utf-8")
+    (drops / "drop-00000000000000a1.json").write_text(
+        json.dumps(
+            {
+                "type": "drop",
+                "format": 1,
+                "kind": "export",
+                "name": "spend-report-acme-2026-10-01-to-2026-10-22.csv",
+                "size": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
+                "parts": 1,
+                "dropped_on": "2026-10-23",
+                "by": "u_0000000000000000000000",
+                "state": "waiting",
+            }
+        ),
+        encoding="utf-8",
+    )
 
     inbox.take(folder, documents, date(2026, 10, 23), exports_only=True)
     after = pace_of(folder, load_settings(folder), OCTOBER, date(2026, 10, 23))

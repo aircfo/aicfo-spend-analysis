@@ -62,8 +62,10 @@ No install? Run it from a checkout: `PYTHONPATH=src python3 -m aicfo_spend --hel
 ## Development
 
 ```
-uv run pytest && uv run mypy
+scripts/check.sh
 ```
+
+That runs Ruff, ty, mypy and the tests, the same as CI. `git config core.hooksPath .githooks` turns on the pre-commit hook, which runs the fast part (`scripts/check.sh --quick`).
 
 See [CLAUDE.md](CLAUDE.md) for the rules every change follows, and [docs/adding-a-vendor.md](docs/adding-a-vendor.md) to add a vendor (usually no code).
 

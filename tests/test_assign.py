@@ -92,9 +92,7 @@ def test_notes_more_seats_held_than_bought() -> None:
     rows, notes = seat_rows(SEPTEMBER, people, settings, Directory.build(RAMP_PEOPLE, people))
 
     assert len(rows) == 2
-    assert notes == [
-        "people.csv lists 2 anthropic standard seats, but aicfo-spend.json says 1 were bought; check which is right"
-    ]
+    assert notes == ["people.csv lists 2 anthropic standard seats, but aicfo-spend.json says 1 were bought; check which is right"]
 
 
 def test_explains_a_seat_with_no_price_in_settings() -> None:

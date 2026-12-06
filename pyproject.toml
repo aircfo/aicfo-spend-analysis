@@ -14,7 +14,7 @@ dependencies = []
 aicfo-spend = "aicfo_spend.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8.3", "mypy>=1.13"]
+dev = ["pytest>=8.3", "mypy>=1.13", "ruff>=0.17", "ty>=1.0"]
 
 [build-system]
 # Pinned exactly: the wheel's metadata names the hatchling that built it, so any other
@@ -32,6 +32,29 @@ packages = ["src/aicfo_spend"]
 testpaths = ["tests"]
 # Say why each skipped test was skipped, so a missing tool never passes for a green run.
 addopts = "-rs"
+
+[tool.ruff]
+target-version = "py310"
+# The code was written with long lines (test names are whole sentences), so the
+# formatter keeps them rather than wrapping most of the repo.
+line-length = 140
+
+[tool.ruff.lint]
+# Errors, unused code, import order, outdated syntax and likely bugs.
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+# Percent formatting is kept where the text itself holds braces (a regex, a JSON sample),
+# which an f-string would have to double.
+ignore = ["UP031"]
+
+[tool.ty.environment]
+python-version = "3.10"
+# The skill's scripts run as plain files, so their tests import them by file name.
+extra-paths = ["skills/ai-spend-analysis/scripts"]
+
+# Only the optional Mac export script uses Playwright, and it brings its own copy
+# (`uv run --with playwright`), so the type check doesn't install it.
+[tool.ty.analysis]
+allowed-unresolved-imports = ["playwright.**"]
 
 [tool.mypy]
 python_version = "3.10"

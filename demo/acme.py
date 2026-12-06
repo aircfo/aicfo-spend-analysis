@@ -253,16 +253,19 @@ def person_named(name: str) -> Person:
 
 API_KEYS: tuple[ApiKey, ...] = (
     ApiKey(
-        "prod-support-bot", "ANTHROPIC",
+        "prod-support-bot",
+        "ANTHROPIC",
         ((date(2026, 8, 1), 120), (date(2026, 9, 1), 380), (date(2026, 10, 1), 520), (SUPPORT_BOT_LAUNCH, 1900)),
-        department_tag="Support", cost_category_tag="Cost of revenue",
+        department_tag="Support",
+        cost_category_tag="Cost of revenue",
     ),
     ApiKey("prod-doc-parser", "ANTHROPIC", growing(640), owner=person_named("Felix Brandt")),
     ApiKey("eng-ci-review", "ANTHROPIC", growing(520), department_tag="Engineering", cost_category_tag="R&D", workdays_only=True),
     ApiKey("data-evals", "ANTHROPIC", growing(310), owner=person_named("Hana Kobayashi"), workdays_only=True),
     # Rotated on November 10: the old key's spend that month is no longer tied to a key.
-    ApiKey("marketing-content", "ANTHROPIC", growing(95), owner=person_named("Mateo Vargas"), workdays_only=True,
-           last_day=date(2026, 11, 9)),
+    ApiKey(
+        "marketing-content", "ANTHROPIC", growing(95), owner=person_named("Mateo Vargas"), workdays_only=True, last_day=date(2026, 11, 9)
+    ),
     ApiKey("marketing-content-2", "ANTHROPIC", ((date(2026, 11, 10), 100),), owner=person_named("Mateo Vargas"), workdays_only=True),
     # Deleted on October 15.
     ApiKey("old-prototype", "ANTHROPIC", growing(260), owner=person_named("Dmitri Volkov"), last_day=date(2026, 10, 14)),
@@ -331,8 +334,9 @@ def _carry_out_two_recommendations(workspace: Path) -> None:
     ledger, _ = recommendations.add_new([], found)
     recommendations.write_ledger(workspace, ledger)
     _mark_done(workspace, person_named("Lucia Ferreira").email, recommendations.UPGRADE, SEATS_CHANGED_ON, "moved to Premium")
-    _mark_done(workspace, person_named("Greta Lindholm").email, recommendations.RECLAIM, SEATS_CHANGED_ON,
-               "seat taken back, one fewer bought")
+    _mark_done(
+        workspace, person_named("Greta Lindholm").email, recommendations.RECLAIM, SEATS_CHANGED_ON, "seat taken back, one fewer bought"
+    )
     _write_roster_and_settings(workspace, before_the_seat_changes=False)
 
 
@@ -369,15 +373,19 @@ def _write_roster_and_settings(workspace: Path, before_the_seat_changes: bool) -
         "company_name": COMPANY,
         "visibility": "person",
         "seats": {
-            vendor: {seat: {"price_usd": price, "bought": held[vendor][seat] + EMPTY_SEATS[vendor][seat]}
-                     for seat, price in seats.items()}
+            vendor: {seat: {"price_usd": price, "bought": held[vendor][seat] + EMPTY_SEATS[vendor][seat]} for seat, price in seats.items()}
             for vendor, seats in SEAT_PRICES.items()
         },
         "alerts": {"spike_multiple": 2, "spike_min_usd": 25, "over_pace_percent": 25},
-        "known_changes": [{
-            "month": "2026-12", "team": "Support", "product": "api", "amount_usd": 400,
-            "note": "the support bot opens to every customer",
-        }],
+        "known_changes": [
+            {
+                "month": "2026-12",
+                "team": "Support",
+                "product": "api",
+                "amount_usd": 400,
+                "note": "the support bot opens to every customer",
+            }
+        ],
         "api_cost_categories": API_COST_CATEGORIES,
         "other_ai_vendors": list(OTHER_AI_VENDORS),
         # Claude seats are billed by the year, so cutting seats saves money from this day.
@@ -412,8 +420,13 @@ def _write_bills(workspace: Path) -> None:
 def _save_people(workspace: Path, day: date) -> None:
     """Ramp's people list as it stood that day."""
     users = [
-        {"email": person.email, "first_name": person.name.split()[0], "last_name": person.name.split()[1],
-         "department_name": person.team, "is_inactive": person is FORMER and day >= OCTOBER.first_day}
+        {
+            "email": person.email,
+            "first_name": person.name.split()[0],
+            "last_name": person.name.split()[1],
+            "department_name": person.team,
+            "is_inactive": person is FORMER and day >= OCTOBER.first_day,
+        }
         for person in (*PEOPLE, FORMER)
         if not (person.name == "Callum Fraser" and day < OCTOBER.first_day)
     ]
@@ -479,15 +492,17 @@ def _ramp_keys_answer(through: date) -> bytes:
         if key.cost_category_tag:
             tags.append({"key": "Cost category", "value": key.cost_category_tag})
         owner = key.owner
-        keys.append({
-            "name": key.name,
-            "external_id": f"apikey_{key.name}",
-            "provider": key.provider,
-            "status": "active",
-            "tags": tags,
-            "owner": {"email": owner.email, "first_name": owner.name.split()[0], "last_name": owner.name.split()[1]} if owner else None,
-            "estimated_cost": {"currency": "USD", "value": _key_cents(key, through)},
-        })
+        keys.append(
+            {
+                "name": key.name,
+                "external_id": f"apikey_{key.name}",
+                "provider": key.provider,
+                "status": "active",
+                "tags": tags,
+                "owner": {"email": owner.email, "first_name": owner.name.split()[0], "last_name": owner.name.split()[1]} if owner else None,
+                "estimated_cost": {"currency": "USD", "value": _key_cents(key, through)},
+            }
+        )
     return json.dumps({"page": {"next": None}, "data": keys}).encode()
 
 
@@ -549,8 +564,11 @@ def _claude_usage_by_day(month: Month) -> list[ExportRows]:
         email = person.email
         mix = MIXES[person.mix]
         daily_requests = [
-            requests_a_workday * REQUESTS_LEVEL[month.number] * (1000 if _is_workday(day) else 150)
-            * _varied(f"{email}/{day}", 600, 1400) // 10**9
+            requests_a_workday
+            * REQUESTS_LEVEL[month.number]
+            * (1000 if _is_workday(day) else 150)
+            * _varied(f"{email}/{day}", 600, 1400)
+            // 10**9
             for day in days
         ]
         month_requests = sum(daily_requests)
@@ -597,9 +615,21 @@ def _split(count: int, percents: list[int], what: str) -> list[int]:
 
 
 EXPORT_COLUMNS = (
-    "user_email", "account_uuid", "product", "model", "total_requests", "total_prompt_tokens", "total_completion_tokens",
-    "total_net_spend_usd", "total_gross_spend_usd", "user_id", "total_uncached_input_tokens", "total_cache_read_tokens",
-    "total_cache_write_5m_tokens", "total_cache_write_1h_tokens", "total_web_search_count",
+    "user_email",
+    "account_uuid",
+    "product",
+    "model",
+    "total_requests",
+    "total_prompt_tokens",
+    "total_completion_tokens",
+    "total_net_spend_usd",
+    "total_gross_spend_usd",
+    "user_id",
+    "total_uncached_input_tokens",
+    "total_cache_read_tokens",
+    "total_cache_write_5m_tokens",
+    "total_cache_write_1h_tokens",
+    "total_web_search_count",
 )
 
 
@@ -609,10 +639,25 @@ def _spend_export(rows: ExportRows) -> bytes:
     writer.writerow(EXPORT_COLUMNS)
     for (email, product, model), use in sorted(rows.items()):
         spend = _dollars(use.extra_cents)
-        writer.writerow([
-            email, "", product, model, use.requests, use.uncached_input + use.cache_reads + use.cache_writes, use.output,
-            spend, spend, "", use.uncached_input, use.cache_reads, use.cache_writes, 0, 0,
-        ])
+        writer.writerow(
+            [
+                email,
+                "",
+                product,
+                model,
+                use.requests,
+                use.uncached_input + use.cache_reads + use.cache_writes,
+                use.output,
+                spend,
+                spend,
+                "",
+                use.uncached_input,
+                use.cache_reads,
+                use.cache_writes,
+                0,
+                0,
+            ]
+        )
     return buffer.getvalue().encode()
 
 
