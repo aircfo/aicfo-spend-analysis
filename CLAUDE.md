@@ -8,7 +8,7 @@ Open-source AI spend analysis built on Ramp: the engine in `src/aicfo_spend/` an
 scripts/check.sh
 ```
 
-Run it before calling a change done and report the result honestly. It runs Ruff (lint and format), ty, mypy and the tests; CI runs the same in its `Check` job, and the tests and mypy again on Python 3.10. `scripts/check.sh --quick` leaves out the tests and is what the pre-commit hook runs; turn the hook on once per clone with `git config core.hooksPath .githooks`.
+Run it before calling a change done and report the result honestly. It runs Ruff (lint and format), ty, mypy and the tests; CI runs the same in its `Check` job on Python 3.10 (the version in `.python-version`, the oldest supported), and the tests and mypy again on 3.13. `scripts/check.sh --quick` leaves out the tests and is what the pre-commit hook runs; turn the hook on once per clone with `git config core.hooksPath .githooks`.
 
 ## Rules
 

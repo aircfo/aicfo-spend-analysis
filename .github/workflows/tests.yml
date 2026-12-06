@@ -14,7 +14,7 @@ permissions:
 jobs:
   # The job is named `Check` because that is the status the airCFO baseline
   # requires before a merge (rule check-commands). It runs on the Python in
-  # .python-version, which is what Cowork's cloud shell runs.
+  # .python-version: 3.10, the oldest supported, which Cowork's local shell runs.
   check:
     name: Check
     runs-on: ubuntu-latest
@@ -24,16 +24,16 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: scripts/check.sh
 
-  # 3.10 is the oldest supported Python (Cowork's local shell runs it), so the
-  # tests and the strict type check also run there.
-  oldest-python:
-    name: Tests on Python 3.10
+  # 3.13 is what Cowork's cloud shell runs, so the tests and the strict type
+  # check also run there.
+  newest-python:
+    name: Tests on Python 3.13
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.10"
+          python-version: "3.13"
       - run: uv run --locked pytest
       - run: uv run --locked mypy
