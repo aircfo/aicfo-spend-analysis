@@ -20,4 +20,3 @@ Run it before calling a change done. CI runs the same on Python 3.10 and 3.13.
 - **Tests use made-up data** and are named as sentences. Never commit a company's files, real names or keys; check every change against real names from the people list and spend exports before committing.
 - **Branches and pull requests only.** The default branch is protected. Use conventional commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
 - **Changes under `.github/` are CI config** and need a code owner's approval.
-- **`legacy/` holds the v0.3.0 scripts.** Port from it; don't edit it. It's deleted at the cut-over.

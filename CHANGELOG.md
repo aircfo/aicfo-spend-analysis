@@ -2,6 +2,12 @@
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [semantic versioning](https://semver.org/). Each release's wheel is attached to its GitHub Release. The `ai-spend-analysis` skill ships in the same release; a copy of its folder on its own pins that wheel by SHA-256.
 
+## [Unreleased]
+
+### Removed
+
+- The v0.3.0 scripts in `legacy/`, now that a real month has been checked against them. They remain in the git history.
+
 ## [1.0.0] — 2026-12-03
 
 The first 1.0 release. It carries everything in the two release candidates below, and these fixes from the first full setup run on the second one.
