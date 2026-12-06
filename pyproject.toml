@@ -38,8 +38,6 @@ target-version = "py310"
 # The code was written with long lines (test names are whole sentences), so the
 # formatter keeps them rather than wrapping most of the repo.
 line-length = 140
-# The v0.3.0 scripts are kept as they were until they are deleted (CLAUDE.md).
-extend-exclude = ["legacy"]
 
 [tool.ruff.lint]
 # Errors, unused code, import order, outdated syntax and likely bugs.
@@ -47,9 +45,6 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
 # Percent formatting is kept where the text itself holds braces (a regex, a JSON sample),
 # which an f-string would have to double.
 ignore = ["UP031"]
-
-[tool.ty.src]
-exclude = ["legacy"]
 
 [tool.ty.environment]
 python-version = "3.10"

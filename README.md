@@ -9,7 +9,7 @@ Open-source AI spend analysis, built on Ramp. Each month it answers two question
 
 ## Status
 
-v1.0.0 is the latest release; it keeps no upgrade path from v0.3.3, the release before it, so set up again from stage 1 (v0.3.0 was the first that installs as a Claude plugin); [CHANGELOG.md](CHANGELOG.md) says what's in it, and the design is [docs/design.md](docs/design.md). Until a real month has been checked against them, the v0.3.0 scripts it replaces live in [`legacy/`](legacy/), moved here from `claude-startup-finance` with their history.
+v1.0.0 is the latest release; it keeps no upgrade path from v0.3.3, the release before it, so set up again from stage 1 (v0.3.0 was the first that installs as a Claude plugin); [CHANGELOG.md](CHANGELOG.md) says what's in it, and the design is [docs/design.md](docs/design.md).
 
 ## What you need
 

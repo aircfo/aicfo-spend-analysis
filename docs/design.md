@@ -1,6 +1,6 @@
 # aicfo-spend-analysis — design
 
-**Status:** approved 2026-10-27; v1.0.0 released 2026-12-03; v0.3.3 was the last release before it. v0.3.0 was the first as a Claude plugin. The v0.3.0 scripts it replaces live in `legacy/` until the cut-over checks a real month against them.
+**Status:** approved 2026-10-27; v1.0.0 released 2026-12-03; v0.3.3 was the last release before it. v0.3.0 was the first as a Claude plugin. The v0.3.0 scripts it replaced were kept in `legacy/` until a real month was checked against them, and are now removed; the git history keeps them.
 
 `aicfo-spend-analysis` is a small open-source tool, built on Ramp, that tells a company where its AI money went and where spending is heading. It reads the AI spend Ramp already collects through the Admin keys plugged into Ramp, so Ramp holds the keys and the tool never does. It runs without Claude. The `ai-spend-analysis` Claude skill ships beside it in this repo, which installs as one plugin; the skill is a thin layer that fetches the data, runs the tool and shows the results.
 
@@ -92,7 +92,7 @@ Settings (seat prices, seats bought, when seats renew, who sees person detail, a
 
 **Ramp holds the Admin keys, and the tool never touches one.** The tool doesn't call Claude or Ramp either: it reads files in a folder, which Claude fills through the Ramp connector or a person fills with exports from Ramp.
 
-**Without Ramp** (described here, built later): the tool would read the Anthropic and OpenAI Admin APIs directly, with an Admin key kept on the company's own machine, and a short keys file would name each key's owner. The v0.3.0 Anthropic fetcher in `legacy/` is a starting point.
+**Without Ramp** (described here, built later): the tool would read the Anthropic and OpenAI Admin APIs directly, with an Admin key kept on the company's own machine, and a short keys file would name each key's owner. The v0.3.0 Anthropic fetcher, kept in the git history under `legacy/` at tag `v1.0.0`, is a starting point.
 
 **Downloads are saved once and never edited.** Claude hands each download to `aicfo-spend save`, which checks it, files it in the folder for the month it covers as `<source>_<start>_<end>_saved-<time>`, and makes it read-only. Ramp's per-key spend, Ramp's vendor totals (saved beside the per-key spend, for the same days) and the claude.ai export are saved month to date, starting on the 1st, and each run re-pulls the month so far because vendors revise recent days. The download reaching furthest into the month counts; the older ones stay for the record, and if a newer one shows less than an older one, the report says so. A rerun rebuilds every number from these files, so any number traces back to one. A month uses the first Ramp people list saved after it ended, so re-running a past month gives the same teams. A claude.ai export is named for the days it covers, so `save` refuses one whose name says other days than it's given, and `--remove-original` deletes the downloaded copy once it's saved, keeping company data out of Downloads.
 
@@ -306,7 +306,6 @@ skills/ai-spend-analysis/
 .claude-plugin/ the plugin and its one-plugin marketplace, so the repo installs in Claude
 evals/         behavior tests for the skill, run with `claude plugin eval`
 docs/          design.md, adding-a-vendor.md, releasing.md
-legacy/        the v0.3.0 scripts, removed as they're replaced
 ```
 
 ## Privacy
@@ -448,7 +447,7 @@ Five milestones, each ending at a gate.
 | M1 · September numbers | Readers for Ramp, the spend export and the people list; the two lookups; the monthly report | Done criterion 1 |
 | M2 · Forecast | This month and next, change from last month, the two alerts, the Aug 31 backtest | Done criterion 2 |
 | M3 · OpenAI | The adding-a-vendor guide and ChatGPT seats | Done criterion 3 |
-| M4 · Cut-over | A tagged release of the plugin, with the skill as the thin wrapper; the plugin install passes the Cowork install test | A real month matches v0.3.0's numbers, then `legacy/` is deleted |
+| M4 · Cut-over | A tagged release of the plugin, with the skill as the thin wrapper; the plugin install passes the Cowork install test | A real month matches v0.3.0's numbers, then `legacy/` is deleted (done) |
 
 The test and release workflows need a code owner's approval.
 
