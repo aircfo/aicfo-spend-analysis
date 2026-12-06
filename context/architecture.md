@@ -446,9 +446,9 @@ There are no parts and no five-part limit any more. The limit is now on the one 
 
 **The skill's job** is to set up a company's folder and keep it with the page, save the Ramp data and spend export into `raw/`, run the tool, and show the results and drafts. It runs the tool it shipped with, and runs no other.
 
-## Wrapped (working name; not built yet)
+## Wrapped (working name)
 
-**Status:** contract drafted 2026-12-06, before any code, and waiting on the owner's review of the work tags, archetypes, styles and the open questions at the end. "Wrapped" is a working label: the public name is undecided, and the command, skill folder and file names below change with it.
+**Status:** built 2026-12-06 on the work tags, archetypes and styles the owner approved that day; not yet released, and the open questions at the end still stand. "Wrapped" is a working label: the public name is undecided, and the command, skill folder and file names below change with it.
 
 A year-in-review of how a company, and each person in it, used Claude: shareable cards, built from numbers the company or the person already has. It is a second skill in this plugin and a second group of engine commands. It needs no Ramp, no workspace folder and no dashboard, and it shows no dollar amounts.
 
@@ -509,11 +509,30 @@ What this guarantees:
 
 | Command | What it does |
 | --- | --- |
-| `aicfo-spend wrapped company <folder> [--name <company>] [--people-files]` | Reads `<folder>/exports/*.csv` and `<folder>/extras.json` if present; writes `<folder>/out/company-card.json`, and with `--people-files`, `<folder>/out/people/<email>.json` |
-| `aicfo-spend wrapped sessions <folder> [--claude-home <path>]` | Reads the person's Claude Code logs and Cowork records; writes `<folder>/sessions.json`, the digest for their Claude to tag |
-| `aicfo-spend wrapped me <folder> [--name <first name>] [--owner-file <path>] [--tags <path> ...]` | Reads the digest, every tags file given and the Owner's file if given; writes `<folder>/out/my-card.json` |
+| `aicfo-spend wrapped <folder> company [--name <company>] [--people-files]` | Reads `<folder>/exports/*.csv` and `<folder>/extras.json` if present; writes `<folder>/out/company-card.json`, and with `--people-files`, `<folder>/out/people/<email>.json` |
+| `aicfo-spend wrapped <folder> sessions [--claude-home <path>] [--claude-app <path>]` | Reads the person's Claude Code logs and Cowork records; writes `<folder>/sessions.json`, the digest for their Claude to tag, and `<folder>/session-counts.json`, the numbers the digest has no place for. Cowork records are looked for in the Mac app's folder; on another system only when `--claude-app` says where |
+| `aicfo-spend wrapped <folder> me [--name <first name>] [--owner-file <path>] [--tags <path>, once per file]` | Reads the digest, every tags file given and the Owner's file if given; writes `<folder>/out/my-card.json` |
 
-The skill's page builder then turns a card file into `company-card.html` or `my-card.html` beside it.
+The folder comes before the card's name because the skill's launcher passes every command as `<command> <folder> <the rest>`. The skill's page builder then turns a card file into `company-card.html` or `my-card.html` beside it.
+
+`session-counts.json` holds numbers only: the sources found, the days the logs span, Claude Code's requests, tokens and requests by model family (subagent traffic included, each request once), how many distinct connectors, skill runs and project folders were seen (never their names), and the days whose session logs are gone. Those days are filled in from `history.jsonl` (each session id with no log file counts once, on the day and hour of its first prompt) and, before the first log, from `stats-cache.json`; they count toward active days, streaks and hours, never toward sessions, requests or tokens.
+
+**A card is one calendar year**, the year of the latest session or conversation on it; anything from an earlier year is left out. **A scheduled run is listed and never marked for tagging:** it is the same request again, so it counts toward the style and the scheduled-tasks highlight, and the archetype is drawn from what the person started themselves. Both rules came from the first run on real data, 2026-12-06.
+
+Rules added after an independent review the same day:
+
+- Requests and tokens read from Claude Code's logs follow the one-year rule too.
+- A conversation in a tags file dated after today is left off and never picks the year; the card's notes say how many were left off.
+- A scheduled Cowork run is never taken to be the same thing as a claude.ai conversation on its day.
+- Only sessions marked for tagging take a tag. Session ids are positions in the list, so `wrapped me` refuses a tags file that tags sessions and is older than `sessions.json`: tag again after every `wrapped sessions`.
+- The same tags file given twice is refused.
+- A style other than the Orchestrator, Architect and Marathoner, and every badge drawn from when someone works, needs at least 10 sessions; under that the style is The Occasional.
+- The style's share of weekdays is taken over the days the sessions span, not the days the Owner's exports cover.
+- A company run without `--people-files` removes the people files an earlier run wrote, and says so.
+
+Known and not yet fixed: nothing ties an Owner's file to the person using it; a company card for one or two people is those people's numbers; a person's product rows past five are cut, not folded into Other; when two exports overlap in part, the days only the left-out one covers are lost without being counted as missing; with an Owner's file the personal card's picture shows sessions and not the file's requests, products or models; a name with an accented letter is refused.
+
+A digest row counts its session's main thread only: its requests, tools, subagent launches and minutes leave out what its subagents did, so that handing work to subagents doesn't make every session read as a long one.
 
 ### The card file
 
@@ -531,9 +550,9 @@ One JSON shape for both cards, written only by the engine. It holds numbers and 
 | `work` | Person: rows of `tag`, `sessions`, `share`, largest first, with `tagged` and `untagged` counts |
 | `archetype` | Person: `id`, `name`, `line` |
 | `style` | Person: `id`, `name`, `line` |
-| `product_mix` | Company: rows of `id`, `name`, `people`, each person placed by the product they used most; a row under 3 people is folded into `Other` |
+| `product_mix` | Company: rows of `name`, `people`, each person placed by the product they used most; a row under 3 people is folded into `Other` |
 | `badges` | Up to three rows of `id`, `name`, `line` |
-| `highlights` | Rows of `id`, `label`, `value` from a fixed list: busiest month, busiest day, longest streak, peak hour, longest session, built-in tools used, subagents launched, scheduled tasks, skills run, connectors used, projects worked in |
+| `highlights` | Rows of `id`, `label`, `value` from a fixed list: busiest month, busiest day, longest streak, peak hour, built-in tools used, subagents launched, scheduled tasks, skills run, projects worked in. Two more are in the table and not shown yet: connectors used (the logs name one connector several ways, so the count ran far too high on real data) and longest session (first message to last, which read as days for a session picked up again later) |
 | `extras` | Company: the operator's lines from `extras.json` |
 | `notes` | Fixed sentences about coverage, such as days missing, sessions not tagged and what a source couldn't see |
 
@@ -551,7 +570,7 @@ What a session was for. One tag per session, from this list and no other.
 | Research | Looking things up, reading sources, learning a subject |
 | Meetings and people | Preparing for or following up on meetings, calls, hiring and feedback |
 | Planning | Strategy, priorities, plans and decisions |
-| Automating | Setting up or running something that repeats: skills, scheduled tasks, connectors, workflows |
+| Automating | Building or setting up something that repeats: skills, scheduled tasks, connectors, workflows |
 | Reviewing | Checking, critiquing or testing someone's work, including Claude's |
 | Design | Layouts, visuals, slides and interfaces |
 | Everything else | Personal questions, and whatever fits none of the above |
@@ -626,7 +645,7 @@ A single HTML file with the card data inside it, like the dashboard page. The ca
 
 - `src/aicfo_spend/wrapped/`: `card.py` (the card file's shape, the tag list, the archetype, style and badge rules, and the check that refuses any other shape), `exports.py` (choosing export files and adding them up), `company.py`, `sessions.py` (reading a person's sessions into the digest), `person.py` (building a personal card from the digest, the tags and the Owner's file).
 - `skills/ai-wrapped/`: `SKILL.md`, and `scripts/build_card_page.py` with `card_page.html`. It runs the engine with the launcher in `skills/ai-spend-analysis/scripts/`, so in this version it works from a plugin install or a checkout, not as a skill folder copied on its own.
-- `demo/`: cards for the made-up company Acme, on the demo site.
+- `demo/`: cards for the made-up company Acme on the demo site are not built yet.
 
 ## Milestones
 

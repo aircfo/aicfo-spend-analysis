@@ -136,7 +136,7 @@ def test_activity_badges_follow_their_thresholds() -> None:
     assert badge_ids(None, Activity({START: 10}, {22: 3, 14: 7}), {}, 90) == ["night-owl"]
     assert badge_ids(None, Activity({START: 10}, {6: 3, 14: 7}), {}, 90) == ["early-bird"]
     saturday = date(2026, 9, 5)
-    assert badge_ids(None, Activity({saturday: 1, START: 3}, {}), {}, 90) == ["weekend-warrior"]
+    assert badge_ids(None, Activity({saturday: 3, START: 9}, {}), {}, 90) == ["weekend-warrior"]
     assert badge_ids(None, Activity({saturday: 1, START: 4}, {}), {}, 90) == []
 
 

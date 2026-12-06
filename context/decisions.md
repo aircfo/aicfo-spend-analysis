@@ -6,7 +6,7 @@ Entries before 2026-12-06 were gathered from dated notes in the design doc.
 
 ## 2026-12-06: Wrapped is built in this repo, as two analyses
 
-A year-in-review of Claude use ("Wrapped" is a working name) ships as a second skill in this plugin and a second group of engine commands. A company card is run by an Owner from usage exports and names no one; a personal card is run by each person from their own sessions. The contract is in [architecture.md](architecture.md#wrapped-working-name-not-built-yet).
+A year-in-review of Claude use ("Wrapped" is a working name) ships as a second skill in this plugin and a second group of engine commands. A company card is run by an Owner from usage exports and names no one; a personal card is run by each person from their own sessions. The contract is in [architecture.md](architecture.md#wrapped-working-name).
 
 - **Why this repo:** it reuses the export reader and the page builder's approach, and one plugin install carries both. **Turned down:** a separate repo that depended on this one, and a shared toolkit repo.
 - **Why people run their own card:** only a person's own sessions show what they used Claude for and how, and nobody's card is made for them. **Turned down:** the Owner making personal cards from a list of people who agreed.
@@ -14,7 +14,8 @@ A year-in-review of Claude use ("Wrapped" is a working name) ships as a second s
 - **Sessions are read where they are kept:** Claude Code and desktop Cowork on the person's computer, and Chat and Cowork on claude.ai from inside claude.ai, through Claude's past-chats tool. Tried on 2026-12-06, that tool listed conversations back to January.
 - **The Owner can hand each person a file of their own totals**, for exact request and token counts across products. It only exists where an Owner has been saving exports, which most companies won't have, so the company run writes the files only when asked.
 - **Archetypes, styles and badges follow fixed rules**, with no ranking of one person against another. **Turned down:** "top X%" claims.
-- **Drafted, not yet settled:** the work tags, the archetype, style and badge tables, and showing no dollar amounts on a card.
+- **The work tags, archetypes and styles were approved by the owner on 2026-12-06** and built as drafted. **Still open:** whether a card ever shows dollars (it shows none).
+- **The folder comes before the card's name in a command** (`wrapped <folder> company`), because the skill's launcher passes every command that way. **Turned down:** changing the launcher, which every install of the spend skill depends on.
 - **The public name is undecided** until teammates have seen a built version.
 
 ## 2026-12-06: Repo docs follow the airCFO layout

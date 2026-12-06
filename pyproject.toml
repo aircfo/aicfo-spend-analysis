@@ -49,7 +49,7 @@ ignore = ["UP031"]
 [tool.ty.environment]
 python-version = "3.10"
 # The skill's scripts run as plain files, so their tests import them by file name.
-extra-paths = ["skills/ai-spend-analysis/scripts"]
+extra-paths = ["skills/ai-spend-analysis/scripts", "skills/ai-wrapped/scripts"]
 
 # Only the optional Mac export script uses Playwright, and it brings its own copy
 # (`uv run --with playwright`), so the type check doesn't install it.
@@ -60,9 +60,9 @@ allowed-unresolved-imports = ["playwright.**"]
 python_version = "3.10"
 strict = true
 disallow_any_explicit = true
-files = ["src", "tests", "skills/ai-spend-analysis/scripts", "demo"]
+files = ["src", "tests", "skills/ai-spend-analysis/scripts", "skills/ai-wrapped/scripts", "demo"]
 # The skill's scripts run as plain files, so their tests import them by file name.
-mypy_path = "skills/ai-spend-analysis/scripts"
+mypy_path = "skills/ai-spend-analysis/scripts:skills/ai-wrapped/scripts"
 
 # Only the optional Mac export script uses Playwright, and it brings its own copy
 # (`uv run --with playwright`), so the type check doesn't install it.

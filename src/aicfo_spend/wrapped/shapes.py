@@ -44,7 +44,7 @@ def _read_json(path: Path, kind: str, what: str) -> dict[str, object]:
         document: object = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise InputError(f"no file at {path}") from None
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):
         raise InputError(f"{path.name} isn't {what}: it can't be read as JSON") from None
     if not isinstance(document, dict) or document.get("kind") != kind or document.get("format") != SHAPES_FORMAT:
         raise InputError(f"{path.name} isn't {what}")

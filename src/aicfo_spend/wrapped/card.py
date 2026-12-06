@@ -49,7 +49,7 @@ WORK_TAGS = (
     Label("research", "Research", "Looking things up, reading sources, learning a subject"),
     Label("meetings", "Meetings and people", "Preparing for or following up on meetings, calls, hiring and feedback"),
     Label("planning", "Planning", "Strategy, priorities, plans and decisions"),
-    Label("automating", "Automating", "Setting up or running something that repeats: skills, scheduled tasks, connectors, workflows"),
+    Label("automating", "Automating", "Building or setting up something that repeats: skills, scheduled tasks, connectors, workflows"),
     Label("reviewing", "Reviewing", "Checking, critiquing or testing someone's work, including Claude's"),
     Label("design", "Design", "Layouts, visuals, slides and interfaces"),
     Label("other", "Everything else", "Personal questions, and whatever fits none of the above"),
@@ -296,10 +296,12 @@ def style_for(habits: Habits, activity: Activity, start: date, end: date) -> Lab
         return MARATHONER
     busy_days = sorted(count for count in activity.sessions_by_day.values() if count > 0)
     # The middle day, the lower of the two when the count is even: a typical active day.
-    if busy_days and busy_days[(len(busy_days) - 1) // 2] >= SPRINTER_SESSIONS_A_DAY:
+    # A handful of sessions says nothing yet about how someone works.
+    enough = activity.sessions >= FEWEST_SESSIONS_FOR_A_SHARE
+    if enough and busy_days and busy_days[(len(busy_days) - 1) // 2] >= SPRINTER_SESSIONS_A_DAY:
         return SPRINTER
     active_weekdays = sum(1 for day, count in activity.sessions_by_day.items() if count > 0 and day.weekday() < 5 and start <= day <= end)
-    if percent(active_weekdays, weekdays_between(start, end)) >= REGULAR_WEEKDAY_PERCENT:
+    if enough and percent(active_weekdays, weekdays_between(start, end)) >= REGULAR_WEEKDAY_PERCENT:
         return REGULAR
     return OCCASIONAL
 
@@ -329,7 +331,7 @@ def badges_for(
             earned.add(FULL_TOOLBOX.id)
         if usage.output_tokens >= LONG_FORM_OUTPUT_TOKENS * usage.requests:
             earned.add(LONG_FORM.id)
-    if activity is not None and activity.sessions > 0:
+    if activity is not None and activity.sessions >= FEWEST_SESSIONS_FOR_A_SHARE:
         by_hour = activity.sessions_by_hour
         timed = sum(by_hour.values())
         weekend = sum(count for day, count in activity.sessions_by_day.items() if day.weekday() >= 5)
