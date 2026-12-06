@@ -167,7 +167,9 @@ def test_keeps_every_row_of_each_months_fullest_export_and_only_the_columns_the_
         assert len(kept.read_bytes()) < len(fullest.read_bytes()) * 0.85
 
 
-def test_the_stored_copy_is_smaller_for_dropping_the_columns_nothing_reads(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_stored_copy_is_smaller_for_dropping_the_columns_nothing_reads(
+    acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     slim = pack(acme, tmp_path / "slim", TODAY).characters
 
     monkeypatch.setattr("aicfo_spend.page_store.columns_read", lambda text: text)
@@ -250,7 +252,10 @@ def test_a_row_with_fewer_cells_than_the_header_keeps_the_cells_it_has(tmp_path:
     unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
     kept = spend_export_in(tmp_path / "rebuilt")
-    assert kept.read_bytes() == b"user_email,product,model,total_net_spend_usd\npat.lee@example.com,Chat,claude-sonnet,3.00\nsam.roe@example.com,Chat\n"
+    assert (
+        kept.read_bytes()
+        == b"user_email,product,model,total_net_spend_usd\npat.lee@example.com,Chat,claude-sonnet,3.00\nsam.roe@example.com,Chat\n"
+    )
     assert read_export_usage(kept) == read_export_usage(spend_export_in(workspace))
 
 
@@ -284,15 +289,39 @@ def big_company(folder: Path, people: int, keys: int) -> Path:
     create_workspace(folder, "Bigco")
     numbers = random.Random(7)
     models = ["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"]
-    rates = {(f"person{number:03d}.surname{number:03d}@bigco.example", model): numbers.randint(5, 400) for number in range(people) for model in models}
+    rates = {
+        (f"person{number:03d}.surname{number:03d}@bigco.example", model): numbers.randint(5, 400)
+        for number in range(people)
+        for model in models
+    }
     day = date(2026, 10, 1)
     while day <= date(2026, 11, 30):
         days = day.day
         saved_at = datetime(day.year, day.month, day.day, 13, 5, tzinfo=timezone.utc) + timedelta(days=1)
         export = usage_export(
-            *((email, "Chat", rate * days, rate * days * 9000, rate * days * 40000, rate * days * 700, f"{rate * days * numbers.randint(1, 40) / 100:.2f}") for (email, _), rate in rates.items())
+            *(
+                (
+                    email,
+                    "Chat",
+                    rate * days,
+                    rate * days * 9000,
+                    rate * days * 40000,
+                    rate * days * 700,
+                    f"{rate * days * numbers.randint(1, 40) / 100:.2f}",
+                )
+                for (email, _), rate in rates.items()
+            )
         )
-        answer = ramp_keys_answer(*(ramp_key(f"service-key-{number:03d}", days * (number + 1) * 317, owner_email=f"person{number:03d}.surname{number:03d}@bigco.example") for number in range(keys)))
+        answer = ramp_keys_answer(
+            *(
+                ramp_key(
+                    f"service-key-{number:03d}",
+                    days * (number + 1) * 317,
+                    owner_email=f"person{number:03d}.surname{number:03d}@bigco.example",
+                )
+                for number in range(keys)
+            )
+        )
         save_raw(folder, CLAUDE_SPEND_EXPORT, day.replace(day=1), day, export, saved_at=saved_at)
         save_raw(folder, RAMP_API_KEYS, day.replace(day=1), day, answer, saved_at=saved_at)
         save_raw(folder, RAMP_PROVIDER_TOTALS, day.replace(day=1), day, ramp_totals_answer(anthropic=f"{days * 900}.50"), saved_at=saved_at)
@@ -483,7 +512,9 @@ def test_says_when_there_is_no_file_at_the_path_given(acme: Path, tmp_path: Path
     assert "somewhere-else" not in str(refusal.value)
 
 
-def test_refuses_a_fetched_file_far_bigger_than_any_copy_without_reading_it(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_refuses_a_fetched_file_far_bigger_than_any_copy_without_reading_it(
+    acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pack(acme, tmp_path / "documents", TODAY)
     monkeypatch.setattr("aicfo_spend.page_store.MOST_FILE_CHARACTERS", 1000)
 
@@ -568,12 +599,17 @@ def test_refuses_a_file_whose_length_is_not_the_one_in_the_index(acme: Path, tmp
 def test_tells_a_page_stored_in_parts_by_an_earlier_version_to_set_up_again(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     folder = tmp_path / "documents" / COLLECTION
     folder.mkdir(parents=True)
-    (folder / "index.json").write_text(json.dumps({"format": 1, "packed_on": "2026-12-03", "parts": ["part-001"], "sha256": "0" * 64, "files": 15}), encoding="utf-8")
+    (folder / "index.json").write_text(
+        json.dumps({"format": 1, "packed_on": "2026-12-03", "parts": ["part-001"], "sha256": "0" * 64, "files": 15}), encoding="utf-8"
+    )
     (folder / "part-001.json").write_text(json.dumps({"content": "eA=="}), encoding="utf-8")
 
     assert engine(["unpack", str(tmp_path / "documents"), str(tmp_path / "rebuilt")]) == 1
 
-    assert capsys.readouterr().err == "aicfo-spend: This page was stored by an earlier version; set up again from stage 1. Nothing was rebuilt.\n"
+    assert (
+        capsys.readouterr().err
+        == "aicfo-spend: This page was stored by an earlier version; set up again from stage 1. Nothing was rebuilt.\n"
+    )
     assert not (tmp_path / "rebuilt").exists()
 
 
@@ -586,7 +622,9 @@ def test_refuses_an_index_in_a_format_it_does_not_read(acme: Path, tmp_path: Pat
         unpack(tmp_path / "documents", tmp_path / "rebuilt", fetched(tmp_path / "documents"))
 
 
-@pytest.mark.parametrize("name", ["../outside.json", "/tmp/outside.json", "notes.txt", "raw/2026-11/anything.sh", "out/2026-11/dashboard.html"])
+@pytest.mark.parametrize(
+    "name", ["../outside.json", "/tmp/outside.json", "notes.txt", "raw/2026-11/anything.sh", "out/2026-11/dashboard.html"]
+)
 def test_refuses_a_packed_file_that_does_not_belong_in_a_workspace(acme: Path, tmp_path: Path, name: str) -> None:
     pack(acme, tmp_path / "documents", TODAY)
     repack(tmp_path / "documents", archive_holding(name))
@@ -618,7 +656,9 @@ def test_packs_and_unpacks_from_the_command_line(acme: Path, tmp_path: Path, cap
     assert len(packed_archive(tmp_path / "documents")) > 1000
 
 
-def test_pack_prints_what_a_store_needs_and_the_files_name_exactly_once(acme: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_pack_prints_what_a_store_needs_and_the_files_name_exactly_once(
+    acme: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert engine(["pack", str(acme), str(tmp_path / "documents")]) == 0
 
     said = capsys.readouterr()
@@ -665,7 +705,9 @@ def test_carries_the_roster_defaults_and_the_page_link(tmp_path: Path) -> None:
         assert (tmp_path / "rebuilt" / name).read_bytes() == (workspace / name).read_bytes()
 
 
-def test_refuses_a_workspace_that_packs_to_a_file_too_big_to_fetch_back_and_says_what_to_remove(acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_refuses_a_workspace_that_packs_to_a_file_too_big_to_fetch_back_and_says_what_to_remove(
+    acme: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pack(acme, tmp_path / "documents", TODAY)
     before = stored(tmp_path / "documents")
     monkeypatch.setattr("aicfo_spend.page_store.MOST_FILE_CHARACTERS", 50_000)
@@ -825,9 +867,26 @@ def test_the_rebuilt_dashboard_holds_every_section_the_page_reads_and_they_match
     rebuilt = build_dashboard(tmp_path / "rebuilt", load_settings(tmp_path / "rebuilt"), NOVEMBER, TODAY)
 
     # Named one by one, so a section that came back empty on both sides can't pass for a match.
-    for section in ("headline", "actions", "savings", "teams", "people", "counts", "forecast_ahead", "daily", "checks", "usage", "tools_settings", "spend", "forecast", "history"):
+    for section in (
+        "headline",
+        "actions",
+        "savings",
+        "teams",
+        "people",
+        "counts",
+        "forecast_ahead",
+        "daily",
+        "checks",
+        "usage",
+        "tools_settings",
+        "spend",
+        "forecast",
+        "history",
+    ):
         assert original[section], section
-        assert json.dumps(rebuilt[section], sort_keys=True, default=str) == json.dumps(original[section], sort_keys=True, default=str), section
+        assert json.dumps(rebuilt[section], sort_keys=True, default=str) == json.dumps(original[section], sort_keys=True, default=str), (
+            section
+        )
 
 
 def test_a_tool_billed_yearly_reads_the_same_from_the_rebuilt_workspace_a_year_of_months_later(tmp_path: Path) -> None:
@@ -835,7 +894,10 @@ def test_a_tool_billed_yearly_reads_the_same_from_the_rebuilt_workspace_a_year_o
     assert engine(["tool", str(workspace), "Cursor", "--billing", "yearly"]) == 0
     settings_file = workspace / "aicfo-spend.json"
     # The choice starts in the month the command ran; move it back so November reads it.
-    settings_file.write_text(settings_file.read_text(encoding="utf-8").replace(f'"from": "{Month.of(date.today()).label}"', '"from": "2026-11"'), encoding="utf-8")
+    settings_file.write_text(
+        settings_file.read_text(encoding="utf-8").replace(f'"from": "{Month.of(date.today()).label}"', '"from": "2026-11"'),
+        encoding="utf-8",
+    )
     before = build_dashboard(workspace, load_settings(workspace), NOVEMBER, TODAY)
     tools = before["tools_settings"]
     assert isinstance(tools, dict)
@@ -857,7 +919,14 @@ def test_keeps_an_earlier_save_of_the_same_days_that_totals_more_so_the_report_s
     newest = max((workspace / "raw/2026-11").glob("ramp-api-keys_*.json"), key=lambda path: path.name)
     start, end = (date.fromisoformat(text) for text in newest.name.split("_")[1:3])
     # Saved again later the same day with less in it: a download cut short.
-    save_raw(workspace, RAMP_API_KEYS, start, end, ramp_keys_answer(ramp_key("prod-support-bot", 100)), saved_at=datetime(2026, 12, 1, 23, 0, tzinfo=timezone.utc))
+    save_raw(
+        workspace,
+        RAMP_API_KEYS,
+        start,
+        end,
+        ramp_keys_answer(ramp_key("prod-support-bot", 100)),
+        saved_at=datetime(2026, 12, 1, 23, 0, tzinfo=timezone.utc),
+    )
     assert "less than an earlier download's" in month_report(workspace, NOVEMBER)
 
     pack(workspace, tmp_path / "documents", TODAY)
@@ -874,9 +943,30 @@ def test_keeps_an_earlier_days_export_that_totals_more_than_any_kept_one(tmp_pat
     def at(day: int, hour: int) -> datetime:
         return datetime(2026, 11, day, hour, tzinfo=timezone.utc)
 
-    save_raw(workspace, CLAUDE_SPEND_EXPORT, first, date(2026, 11, 10), usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "500.00")), saved_at=at(11, 9))
-    save_raw(workspace, CLAUDE_SPEND_EXPORT, first, date(2026, 11, 10), usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "90.00")), saved_at=at(11, 15))
-    save_raw(workspace, CLAUDE_SPEND_EXPORT, first, date(2026, 11, 20), usage_export(("pat.lee@example.com", "Chat", 9, 10, 10, 10, "120.00")), saved_at=at(21, 9))
+    save_raw(
+        workspace,
+        CLAUDE_SPEND_EXPORT,
+        first,
+        date(2026, 11, 10),
+        usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "500.00")),
+        saved_at=at(11, 9),
+    )
+    save_raw(
+        workspace,
+        CLAUDE_SPEND_EXPORT,
+        first,
+        date(2026, 11, 10),
+        usage_export(("pat.lee@example.com", "Chat", 5, 10, 10, 10, "90.00")),
+        saved_at=at(11, 15),
+    )
+    save_raw(
+        workspace,
+        CLAUDE_SPEND_EXPORT,
+        first,
+        date(2026, 11, 20),
+        usage_export(("pat.lee@example.com", "Chat", 9, 10, 10, 10, "120.00")),
+        saved_at=at(21, 9),
+    )
     save_raw(workspace, RAMP_API_KEYS, first, date(2026, 11, 20), ramp_keys_answer(ramp_key("service-key", 100)), saved_at=at(21, 9))
     assert "less than an earlier download's $500.00" in month_report(workspace, NOVEMBER)
 

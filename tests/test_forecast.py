@@ -8,10 +8,10 @@ import pytest
 from aicfo_spend.cli import main
 from aicfo_spend.forecast import describe_forecast, describe_score, forecast_after
 from aicfo_spend.months import Month
+from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PEOPLE, RAMP_PROVIDER_TOTALS, save_raw
 from aicfo_spend.report import MonthSpend, build_month, total
 from aicfo_spend.settings import SETTINGS_FILE_NAME, load_settings
 from aicfo_spend.spend_table import PRODUCT_API, PRODUCT_EXTRA_USAGE, PRODUCT_SEATS, UNASSIGNED
-from aicfo_spend.raw_store import CLAUDE_SPEND_EXPORT, RAMP_API_KEYS, RAMP_PEOPLE, RAMP_PROVIDER_TOTALS, save_raw
 from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp_totals_answer, ramp_user, spend_export
 from tests.workspaces import SAVED_AT, SEPTEMBER, fill_september, new_workspace, save_month
 
@@ -69,18 +69,18 @@ def test_score_says_how_far_off_the_forecast_was(workspace: Path) -> None:
     score = describe_score(forecast, build_month(workspace, SEPTEMBER, settings))
 
     lines = score.splitlines()
-    assert lines[0] == (
-        "The forecast for 2026-09 was $285.00; actual spend was $483.00. Spend came in $198.00 (69.5%) over the forecast."
-    )
+    assert lines[0] == ("The forecast for 2026-09 was $285.00; actual spend was $483.00. Spend came in $198.00 (69.5%) over the forecast.")
     assert next(line for line in lines if line.startswith("Engineering")).split() == [
-        "Engineering", "$175.00", "$325.00", "+$150.00", "+85.7%"
+        "Engineering",
+        "$175.00",
+        "$325.00",
+        "+$150.00",
+        "+85.7%",
     ]
     assert "  - extra usage was averaged over 1 month of history, not 3; the score is a thin read" in lines
 
 
-def test_forecast_command_prints_the_forecast_and_its_score(
-    workspace: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_forecast_command_prints_the_forecast_and_its_score(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["forecast", str(workspace), "--as-of", "2026-08-31", "--score", "2026-09"]) == 0
 
     out = capsys.readouterr().out
@@ -89,9 +89,7 @@ def test_forecast_command_prints_the_forecast_and_its_score(
     assert "The forecast for 2026-09 was $285.00" in out
 
 
-def test_forecast_command_scores_only_the_month_it_forecasts(
-    workspace: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_forecast_command_scores_only_the_month_it_forecasts(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["forecast", str(workspace), "--as-of", "2026-08-31", "--score", "2026-10"]) == 1
 
     assert "is for 2026-09; score it against that month" in capsys.readouterr().err
@@ -113,8 +111,14 @@ def test_merges_a_team_spelled_differently_in_an_older_people_list(workspace: Pa
     july_first = date(2026, 7, 1)
     lower = ramp_people_answer(ramp_user("pat.lee@example.com", "sales"), ramp_user("sam.cho@example.com", "engineering"))
     save_raw(workspace, RAMP_PEOPLE, july_first, july_first, lower, saved_at=SAVED_AT)
-    save_raw(workspace, CLAUDE_SPEND_EXPORT, JUNE.first_day, JUNE.last_day,
-             spend_export(("pat.lee@example.com", "claude-opus", "30")), saved_at=SAVED_AT)
+    save_raw(
+        workspace,
+        CLAUDE_SPEND_EXPORT,
+        JUNE.first_day,
+        JUNE.last_day,
+        spend_export(("pat.lee@example.com", "claude-opus", "30")),
+        saved_at=SAVED_AT,
+    )
 
     forecast = forecast_after(workspace, load_settings(workspace), AUG_31)
 
@@ -149,9 +153,11 @@ def with_known_changes(folder: Path, *changes: dict[str, object]) -> None:
 
 
 def test_a_known_change_for_the_month_is_added_and_said(workspace: Path) -> None:
-    with_known_changes(workspace,
-                       {"month": "2026-09", "team": "Engineering", "product": "api", "amount_usd": 200, "note": "new review bot"},
-                       {"month": "2026-10", "team": "Engineering", "product": "api", "amount_usd": 999})
+    with_known_changes(
+        workspace,
+        {"month": "2026-09", "team": "Engineering", "product": "api", "amount_usd": 200, "note": "new review bot"},
+        {"month": "2026-10", "team": "Engineering", "product": "api", "amount_usd": 999},
+    )
 
     forecast = forecast_after(workspace, load_settings(workspace), AUG_31)
 
@@ -172,8 +178,14 @@ def save_october_through(folder: Path, day: int, backend_cents: int) -> None:
     october = Month(2026, 10)
     keys = ramp_keys_answer(ramp_key("backend", backend_cents, "sam.cho@example.com"))
     save_raw(folder, RAMP_API_KEYS, october.first_day, date(2026, 10, day), keys, saved_at=SAVED_AT)
-    save_raw(folder, RAMP_PROVIDER_TOTALS, october.first_day, date(2026, 10, day),
-             ramp_totals_answer(ANTHROPIC=f"{backend_cents / 100}"), saved_at=SAVED_AT)
+    save_raw(
+        folder,
+        RAMP_PROVIDER_TOTALS,
+        october.first_day,
+        date(2026, 10, day),
+        ramp_totals_answer(ANTHROPIC=f"{backend_cents / 100}"),
+        saved_at=SAVED_AT,
+    )
 
 
 def test_three_weeks_into_a_month_its_spend_so_far_scaled_up_sets_next_months_api(workspace: Path) -> None:

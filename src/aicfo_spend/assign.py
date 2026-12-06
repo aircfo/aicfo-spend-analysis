@@ -66,9 +66,7 @@ class Directory:
         return Placement(team) if team else Placement(UNASSIGNED, REASON_KEY_WITH_NO_TEAM)
 
 
-def untied_api_spend(
-    keys: Sequence[KeySpend], totals: Mapping[str, Decimal], label: str
-) -> tuple[dict[str, Decimal], list[str]]:
+def untied_api_spend(keys: Sequence[KeySpend], totals: Mapping[str, Decimal], label: str) -> tuple[dict[str, Decimal], list[str]]:
     """Each vendor's spend Ramp counts but can't tie to a current key, in cents, and notes on any mismatch.
 
     Keys adding up to clearly more than Ramp's own total point to a copying mistake in the
@@ -80,9 +78,7 @@ def untied_api_spend(
     untied: dict[str, Decimal] = {}
     notes: list[str] = []
     for vendor in sorted({*keys_by_vendor, *totals}):
-        difference = (totals.get(vendor, Decimal(0)) - keys_by_vendor.get(vendor, Decimal(0))).quantize(
-            CENT, ROUND_HALF_UP
-        )
+        difference = (totals.get(vendor, Decimal(0)) - keys_by_vendor.get(vendor, Decimal(0))).quantize(CENT, ROUND_HALF_UP)
         if difference > 0:
             untied[vendor] = difference
             if vendor not in keys_by_vendor:
@@ -140,9 +136,7 @@ def seat_rows(
     if not priced:
         notes.append(f"seats aren't set up yet: add seat prices to {SETTINGS_FILE_NAME} when you have them; until then seats are left out")
     elif not roster_set_up and any(plan.bought for plans in settings.seats.values() for plan in plans.values()):
-        notes.append(
-            "nobody is on the seats roster yet, so the seats bought show as Unassigned, not on a team, until it's set up"
-        )
+        notes.append("nobody is on the seats roster yet, so the seats bought show as Unassigned, not on a team, until it's set up")
     for vendor, plans in settings.seats.items():
         for seat_type, plan in plans.items():
             holders = held[(vendor, seat_type)]

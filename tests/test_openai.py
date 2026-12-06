@@ -45,12 +45,8 @@ def test_openai_shows_up_beside_anthropic_by_vendor(workspace: Path) -> None:
     summary = summarize(build_month(workspace, SEPTEMBER, load_settings(workspace)))
 
     lines = summary.splitlines()
-    assert next(line for line in lines if line.startswith("openai")).split() == [
-        "openai", "$30.00", "$0.00", "$9.08", "$39.08"
-    ]
-    assert next(line for line in lines if line.startswith("anthropic")).split() == [
-        "anthropic", "$75.00", "$100.50", "$300.00", "$475.50"
-    ]
+    assert next(line for line in lines if line.startswith("openai")).split() == ["openai", "$30.00", "$0.00", "$9.08", "$39.08"]
+    assert next(line for line in lines if line.startswith("anthropic")).split() == ["anthropic", "$75.00", "$100.50", "$300.00", "$475.50"]
 
 
 def test_a_chatgpt_seat_and_an_openai_key_land_on_their_teams(workspace: Path) -> None:

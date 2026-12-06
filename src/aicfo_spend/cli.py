@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
-from aicfo_spend import __version__
+from aicfo_spend import __version__, inbox, page_store, recommendations
 from aicfo_spend.bills import BILLS_FILE_NAME, check_bills, read_bills, summarize_bills
 from aicfo_spend.dashboard import build_dashboard, write_dashboard
 from aicfo_spend.errors import InputError, UserError
@@ -18,10 +18,18 @@ from aicfo_spend.months import Month
 from aicfo_spend.other_vendors import other_ai_spend, summarize_other_ai_spend
 from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of, saved_forecast
 from aicfo_spend.raw_store import DATES_IN_NAME, REPLACED_NOTE, SOURCES, save_raw
-from aicfo_spend import inbox, page_store, recommendations
 from aicfo_spend.report import build_month, describe_change, dollars, summarize
 from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Settings, load_settings
-from aicfo_spend.setup_state import IN_THE_CLOUD, NOT_SCHEDULED, ON_THIS_COMPUTER, describe_schedule, describe_setup, record_schedule, setup_problems, setup_stages
+from aicfo_spend.setup_state import (
+    IN_THE_CLOUD,
+    NOT_SCHEDULED,
+    ON_THIS_COMPUTER,
+    describe_schedule,
+    describe_setup,
+    record_schedule,
+    setup_problems,
+    setup_stages,
+)
 from aicfo_spend.spend_table import write_spend_csv
 from aicfo_spend.tool_settings import check_page_was_read, describe_from_page, set_tool, take_from_page, waiting_document
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
@@ -104,21 +112,22 @@ def _parser() -> argparse.ArgumentParser:
     )
     schedule.add_argument("folder", help="the workspace folder")
     schedule.add_argument(
-        "where", nargs="?", choices=(ON_THIS_COMPUTER, IN_THE_CLOUD, NOT_SCHEDULED),
+        "where",
+        nargs="?",
+        choices=(ON_THIS_COMPUTER, IN_THE_CLOUD, NOT_SCHEDULED),
         help="computer: a scheduled task on this computer; cloud: a cloud scheduled task; none: no task, or it was removed. "
         "Leave it out to see what's recorded",
     )
 
-    tool = commands.add_parser(
-        "tool", help="leave one of the other AI tools out of the analysis, count it again, or say how it's billed"
-    )
+    tool = commands.add_parser("tool", help="leave one of the other AI tools out of the analysis, count it again, or say how it's billed")
     tool.add_argument("folder", help="the workspace folder")
     tool.add_argument("vendor", help="the tool, as settings name it, like Cursor")
     counting = tool.add_mutually_exclusive_group()
     counting.add_argument("--exclude", action="store_true", help="leave its spend out of every total and forecast from this month on")
     counting.add_argument("--include", action="store_true", help="count its spend again from this month on")
     tool.add_argument(
-        "--billing", choices=BILLINGS,
+        "--billing",
+        choices=BILLINGS,
         help="monthly: each month counts what was paid; yearly: each charge counts a twelfth a month for twelve months",
     )
 
@@ -129,7 +138,10 @@ def _parser() -> argparse.ArgumentParser:
     from_page.add_argument("folder", help="the workspace folder")
     from_page.add_argument("documents", help="the folder the page's `tools` collection was read into")
     from_page.add_argument(
-        "--version", action="append", default=[], metavar="DOCUMENT=VERSION",
+        "--version",
+        action="append",
+        default=[],
+        metavar="DOCUMENT=VERSION",
         help="the version the database gave a document when it was read, like tool-cursor=12; give one for each document",
     )
 
@@ -350,8 +362,10 @@ def _run_report(args: argparse.Namespace) -> int:
     usage_output = output.with_name(USAGE_FILE_NAME)
     if usage.covers is not None:
         write_usage_csv(usage, usage_output)
-    print(f"\nWrote {output.relative_to(workspace)} ({len(spend.rows)} rows)"
-          + (f" and {usage_output.relative_to(workspace)} ({len(usage.rows)} rows)" if usage.covers else ""))
+    print(
+        f"\nWrote {output.relative_to(workspace)} ({len(spend.rows)} rows)"
+        + (f" and {usage_output.relative_to(workspace)} ({len(usage.rows)} rows)" if usage.covers else "")
+    )
     return 0
 
 
@@ -364,9 +378,7 @@ def _run_forecast(args: argparse.Namespace) -> int:
     if args.score:
         month = Month.parse(args.score)
         if month != forecast.month:
-            raise InputError(
-                f"a forecast made as of {as_of} is for {forecast.month.label}; score it against that month"
-            )
+            raise InputError(f"a forecast made as of {as_of} is for {forecast.month.label}; score it against that month")
         print("\n" + describe_score(forecast, build_month(workspace, month, settings), other_ai_spend(workspace, month, settings)))
         try:
             saved = saved_forecast(workspace, month)
@@ -463,7 +475,13 @@ def _run_unpack(args: argparse.Namespace) -> int:
 
 
 def _run_inbox(args: argparse.Namespace) -> int:
-    print(inbox.describe(inbox.take(Path(args.folder), Path(args.documents), date.today(), exports_only=args.exports_only, refuse_waiting=args.refuse_waiting)))
+    print(
+        inbox.describe(
+            inbox.take(
+                Path(args.folder), Path(args.documents), date.today(), exports_only=args.exports_only, refuse_waiting=args.refuse_waiting
+            )
+        )
+    )
     return 0
 
 

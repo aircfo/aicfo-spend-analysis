@@ -71,9 +71,21 @@ def spend_export(*rows: tuple[str, str, str]) -> bytes:
 
 
 USAGE_EXPORT_COLUMNS = [
-    "user_email", "account_uuid", "product", "model", "total_requests", "total_prompt_tokens", "total_completion_tokens",
-    "total_net_spend_usd", "total_gross_spend_usd", "user_id", "total_uncached_input_tokens", "total_cache_read_tokens",
-    "total_cache_write_5m_tokens", "total_cache_write_1h_tokens", "total_web_search_count",
+    "user_email",
+    "account_uuid",
+    "product",
+    "model",
+    "total_requests",
+    "total_prompt_tokens",
+    "total_completion_tokens",
+    "total_net_spend_usd",
+    "total_gross_spend_usd",
+    "user_id",
+    "total_uncached_input_tokens",
+    "total_cache_read_tokens",
+    "total_cache_write_5m_tokens",
+    "total_cache_write_1h_tokens",
+    "total_web_search_count",
 ]
 
 
@@ -84,8 +96,9 @@ def usage_export(*rows: tuple[str, str, int, int, int, int, str]) -> bytes:
     writer = csv.writer(buffer)
     writer.writerow(USAGE_EXPORT_COLUMNS)
     for email, product, requests, uncached, cache_read, output, net in rows:
-        writer.writerow([email, "", product, "claude-sonnet", requests, uncached + cache_read, output, net, net, "",
-                         uncached, cache_read, 0, 0, 0])
+        writer.writerow(
+            [email, "", product, "claude-sonnet", requests, uncached + cache_read, output, net, net, "", uncached, cache_read, 0, 0, 0]
+        )
     return buffer.getvalue().encode()
 
 
@@ -94,8 +107,13 @@ def ramp_vendor_spend_answer(*payees: tuple[str | None, str]) -> bytes:
     rows = []
     for payee, amount in payees:
         payee_cell = {"cell_type": "PAYEE", "name": payee, "uuid": "00000000-0000-0000-0000-000000000000"} if payee else None
-        rows.append({"cells": [
-            {"cell_data": payee_cell, "column_key": "PAYEE"},
-            {"cell_data": {"cell_type": "AMOUNT", "amount": float(amount), "currency": "USD"}, "column_key": "AMOUNT"},
-        ], "metadata": None})
+        rows.append(
+            {
+                "cells": [
+                    {"cell_data": payee_cell, "column_key": "PAYEE"},
+                    {"cell_data": {"cell_type": "AMOUNT", "amount": float(amount), "currency": "USD"}, "column_key": "AMOUNT"},
+                ],
+                "metadata": None,
+            }
+        )
     return json.dumps({"response": {"dataset": "spend", "table": {"data": rows, "page": {"next": None}}}}).encode()

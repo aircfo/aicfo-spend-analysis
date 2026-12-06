@@ -203,7 +203,9 @@ def test_a_reclaimed_seat_saves_its_price_each_whole_month_until_it_is_given_bac
     ledger, added = add_new([], found)
     reclaim = next(item for item in added if item.action == RECLAIM)
     ledger = decide(ledger, reclaim.id, DONE, date(2026, 10, 6), "")
-    (folder / PEOPLE_FILE_NAME).write_text(PEOPLE_CSV_HEADER + ROSTER.replace("idle@example.com,,,anthropic,standard\n", ""), encoding="utf-8")
+    (folder / PEOPLE_FILE_NAME).write_text(
+        PEOPLE_CSV_HEADER + ROSTER.replace("idle@example.com,,,anthropic,standard\n", ""), encoding="utf-8"
+    )
     with_standard_seats_bought(folder, 3)
 
     # Done in October, so November and December are the whole months since.
@@ -221,7 +223,9 @@ def test_a_reclaimed_seat_saves_nothing_while_the_seats_bought_are_unchanged(tmp
     ledger, added = add_new([], found)
     reclaim = next(item for item in added if item.action == RECLAIM)
     ledger = decide(ledger, reclaim.id, DONE, date(2026, 10, 6), "")
-    (folder / PEOPLE_FILE_NAME).write_text(PEOPLE_CSV_HEADER + ROSTER.replace("idle@example.com,,,anthropic,standard\n", ""), encoding="utf-8")
+    (folder / PEOPLE_FILE_NAME).write_text(
+        PEOPLE_CSV_HEADER + ROSTER.replace("idle@example.com,,,anthropic,standard\n", ""), encoding="utf-8"
+    )
 
     result = outcomes(folder, load_settings(folder), ledger, date(2027, 1, 10))
 

@@ -90,9 +90,7 @@ def months_ahead(forecast: Forecast, settings: Settings) -> list[MonthAhead]:
     return ahead
 
 
-def spent_to_date(
-    workspace: Path, settings: Settings, month: Month, so_far: Decimal, since: Month, build: MonthBuilder
-) -> SpentToDate:
+def spent_to_date(workspace: Path, settings: Settings, month: Month, so_far: Decimal, since: Month, build: MonthBuilder) -> SpentToDate:
     """Whole months saved from `since` up to the month before `month`, plus `month` so far."""
     total, months, first = so_far, 1, month
     earlier = month.previous_month()

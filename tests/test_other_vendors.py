@@ -31,8 +31,11 @@ def save_september(folder: Path, answer: bytes = ANSWER) -> None:
 def test_reads_ramps_answer_as_it_comes_or_cut_down_to_payee_and_amount() -> None:
     as_it_comes = parse_vendor_spend(json.loads(ANSWER, parse_float=Decimal), "answer")
     cut_down = parse_vendor_spend(
-        json.loads('{"data": [{"payee": "Cursor", "amount": 480}, {"payee": "Office Lunches", "amount": 1200.50},'
-                   ' {"payee": "Perplexity", "amount": 40}]}', parse_float=Decimal),
+        json.loads(
+            '{"data": [{"payee": "Cursor", "amount": 480}, {"payee": "Office Lunches", "amount": 1200.50},'
+            ' {"payee": "Perplexity", "amount": 40}]}',
+            parse_float=Decimal,
+        ),
         "answer",
     )
 
@@ -84,9 +87,11 @@ def test_report_counts_other_ai_vendors_as_company_wide_tools_in_the_total(tmp_p
 
     main(["report", str(folder), "2026-09"])
 
-    assert ("Company-wide tools: other AI vendors paid through Ramp, through 2026-09-28 (on no team; counted in the total below):\n"
-            "  Cursor: $480.00\n  Company-wide tools: $480.00\n"
-            "  All AI spend, the teams above and company-wide tools: $555.00") in capsys.readouterr().out
+    assert (
+        "Company-wide tools: other AI vendors paid through Ramp, through 2026-09-28 (on no team; counted in the total below):\n"
+        "  Cursor: $480.00\n  Company-wide tools: $480.00\n"
+        "  All AI spend, the teams above and company-wide tools: $555.00"
+    ) in capsys.readouterr().out
 
 
 def test_the_dashboard_shows_other_ai_vendors_in_the_team_view(tmp_path: Path) -> None:

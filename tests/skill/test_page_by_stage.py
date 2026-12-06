@@ -5,17 +5,18 @@ checks the words it shows. The script runs in Node against stand-in elements (ru
 this covers what the page says, not how it looks or anything that needs a click or its database.
 Without Node the page-script tests are skipped, and the data checks still run.
 """
+
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
 import re
+from collections.abc import Callable
 from datetime import date
 from pathlib import Path
 
+import build_dashboard_page as builder
 import pytest
 
-import build_dashboard_page as builder
 from aicfo_spend.bills import BILLS_FILE_NAME
 from aicfo_spend.dashboard import build_dashboard, write_dashboard
 from aicfo_spend.months import Month
@@ -26,8 +27,8 @@ from aicfo_spend.tool_settings import set_tool
 from aicfo_spend.workspace import create_workspace
 from demo.acme import THIS_MONTH, build_acme_demo
 from tests import test_page_data as workspaces
-from tests.skill.page_runner import needs_node, page_of, run_page, shown_by, shown_in
 from tests.factories import ramp_key, ramp_keys_answer, ramp_people_answer, ramp_user, ramp_vendor_spend_answer, usage_export
+from tests.skill.page_runner import needs_node, page_of, run_page, shown_by, shown_in
 from tests.workspaces import SAVED_AT, SEPTEMBER, save_month
 
 OCTOBER = Month(2026, 10)
@@ -67,7 +68,7 @@ def built(folder: Path, month: Month, today: date) -> tuple[dict[str, object], P
     page = folder / "out" / month.label / "dashboard.html"
     text = page.read_text(encoding="utf-8")
     start = text.index('id="spend-data">') + len('id="spend-data">')
-    data: object = json.loads(text[start:text.index("</script>", start)])
+    data: object = json.loads(text[start : text.index("</script>", start)])
     assert isinstance(data, dict)
     return data, page
 
@@ -110,7 +111,12 @@ def test_ramp_alone_hands_the_page_its_stages_and_what_savings_wait_on(ramp_only
     data, _ = ramp_only_page
 
     assert stages_done(data) == {
-        "ramp": True, "usage_export": False, "seat_prices": False, "roster": False, "bills": False, "schedule": False,
+        "ramp": True,
+        "usage_export": False,
+        "seat_prices": False,
+        "roster": False,
+        "bills": False,
+        "schedule": False,
     }
     assert part(data, "savings", "not_ready") == "Not set up yet: seat recommendations need the Claude usage export."
     assert part(data, "savings", "notes") == []
@@ -177,11 +183,21 @@ def test_part_way_hands_the_page_a_forecast_in_parts_and_bills_not_checked(part_
     data, _ = part_way_page
 
     assert stages_done(data) == {
-        "ramp": True, "usage_export": True, "seat_prices": False, "roster": False, "bills": True, "schedule": False,
+        "ramp": True,
+        "usage_export": True,
+        "seat_prices": False,
+        "roster": False,
+        "bills": True,
+        "schedule": False,
     }
     forecast = part(data, "headline", "forecast")
     assert isinstance(forecast, dict)
-    assert (forecast["total_cents"], forecast["made_as_of"], forecast["saved_on"], forecast["covers"]) == (30000, "2026-09-30", "2026-10-20", ["api"])
+    assert (forecast["total_cents"], forecast["made_as_of"], forecast["saved_on"], forecast["covers"]) == (
+        30000,
+        "2026-09-30",
+        "2026-10-20",
+        ["api"],
+    )
     assert part(data, "headline", "vs_forecast", "compared_cents") == 31000
     on_pace = part(data, "headline", "on_pace_for_cents")
     assert isinstance(on_pace, int) and on_pace > 31000
@@ -236,7 +252,9 @@ def test_part_way_says_how_many_months_savings_need_and_lists_only_the_stages_le
     assert shown["kpis"].endswith("Savings opportunities\nNot ready yet\n" + waiting)
     assert shown["setup-count"] == "3 of 6 steps done"
     assert [step.split(" · ")[0].lstrip("✓") for step in shown["setup-list"].splitlines() if "done" not in step.split(" · ")[1][:4]] == [
-        "Seat prices", "Teams and seats", "Daily refresh",
+        "Seat prices",
+        "Teams and seats",
+        "Daily refresh",
     ]
     # Extra usage is set up now, so it shows as money; seats still aren't, so they stay a dash.
     assert "Pat Lee | Sales | — | 400 | $60 | $0 | $60" in shown["people-table"]
@@ -273,7 +291,20 @@ def test_acme_shows_money_everywhere_and_nothing_as_not_set_up(acme_page: tuple[
     assert isinstance(opportunities, list) and isinstance(check_ins, list)
     assert len(shown["savings-list"].splitlines()) == len(opportunities) and len(shown["check-ins-list"].splitlines()) == len(check_ins)
     # The headings carry no counts or running commentary: the tables and lists say it.
-    for words in ("median person", "check-ins", "saved so far", "biggest first", "Biggest change first", "least-used of", "Most extra usage", "(made ", "Show as table", "What was forecast", "Mark done", "so far $"):
+    for words in (
+        "median person",
+        "check-ins",
+        "saved so far",
+        "biggest first",
+        "Biggest change first",
+        "least-used of",
+        "Most extra usage",
+        "(made ",
+        "Show as table",
+        "What was forecast",
+        "Mark done",
+        "so far $",
+    ):
         assert words not in everything
     assert shown["data-summary"].startswith("Data through Nov 23 · ")
 
@@ -302,7 +333,9 @@ def test_acme_lists_each_action_on_its_own_row_with_what_to_do_and_why(acme_page
 
 
 @needs_node
-def test_acme_heads_month_to_date_columns_with_the_month_and_totals_api_spend_under_its_bars(acme_page: tuple[dict[str, object], Path]) -> None:
+def test_acme_heads_month_to_date_columns_with_the_month_and_totals_api_spend_under_its_bars(
+    acme_page: tuple[dict[str, object], Path],
+) -> None:
     data, page = acme_page
     shown = shown_by(page)
 
@@ -398,7 +431,17 @@ def test_the_team_view_page_fills_every_tab_and_names_no_one(tmp_path: Path) -> 
 
     assert data["people"] is None
     everything = "\n".join(shown.values())
-    for filled in ("on-pace", "ov-teams", "teams-table", "vendors-table", "months", "next-table", "savings-list", "usage-team-table", "data-summary"):
+    for filled in (
+        "on-pace",
+        "ov-teams",
+        "teams-table",
+        "vendors-table",
+        "months",
+        "next-table",
+        "savings-list",
+        "usage-team-table",
+        "data-summary",
+    ):
         assert shown[filled], f"{filled} is empty in the team view"
     assert "people-table" not in shown and "least-table" not in shown
     assert len(people) > 10 and not [person for person in people if person in everything]
@@ -427,8 +470,9 @@ def test_a_month_under_its_forecast_reads_under_everywhere_with_one_sign(tmp_pat
 @needs_node
 def test_a_team_the_forecast_held_nothing_for_reads_not_in_forecast_and_never_over(tmp_path: Path) -> None:
     def a_new_teams_key(folder: Path) -> None:
-        workspaces.save_october_again(folder, ramp_key("backend", 21000, "sam.cho@example.com"),
-                                      ramp_key("lab-bot", 35000, None, "Research"))
+        workspaces.save_october_again(
+            folder, ramp_key("backend", 21000, "sam.cho@example.com"), ramp_key("lab-bot", 35000, None, "Research")
+        )
 
     dashboard = workspaces.built(tmp_path, workspaces.save_ramp, workspaces.save_the_forecast, a_new_teams_key)
     shown = shown_by(page_of(tmp_path / "page", dashboard))
@@ -441,10 +485,18 @@ def test_a_team_the_forecast_held_nothing_for_reads_not_in_forecast_and_never_ov
 @needs_node
 def test_a_month_that_has_ended_drops_on_pace_and_so_far_for_what_it_came_to(tmp_path: Path) -> None:
     def an_unowned_key_too(folder: Path) -> None:
-        workspaces.save_keys(folder, OCTOBER, OCTOBER.last_day, ramp_key("backend", 66000, "sam.cho@example.com"),
-                             ramp_key("orphan", 20000, None, "Engineering"), saved_at=workspaces.LATER)
+        workspaces.save_keys(
+            folder,
+            OCTOBER,
+            OCTOBER.last_day,
+            ramp_key("backend", 66000, "sam.cho@example.com"),
+            ramp_key("orphan", 20000, None, "Engineering"),
+            saved_at=workspaces.LATER,
+        )
 
-    dashboard = workspaces.built(tmp_path, workspaces.save_ramp, workspaces.save_the_forecast, an_unowned_key_too, today=workspaces.NOVEMBER_5)
+    dashboard = workspaces.built(
+        tmp_path, workspaces.save_ramp, workspaces.save_the_forecast, an_unowned_key_too, today=workspaces.NOVEMBER_5
+    )
     shown = shown_by(page_of(tmp_path / "page", dashboard))
 
     assert (shown["hero-label"], shown["on-pace"]) == ("Ended at", "$860")
@@ -482,8 +534,14 @@ def test_a_spend_type_with_nothing_saved_this_month_yet_reads_no_data_yet_and_ne
 
 @needs_node
 def test_a_tool_billed_once_a_year_says_so_beside_the_twelfth_it_counts(tmp_path: Path) -> None:
-    folder = workspaces.started(tmp_path, workspaces.save_ramp, workspaces.october_to_its_end, workspaces.a_yearly_cursor_bill,
-                                workspaces.cursor_is_yearly_from_november, workspaces.november_so_far)
+    folder = workspaces.started(
+        tmp_path,
+        workspaces.save_ramp,
+        workspaces.october_to_its_end,
+        workspaces.a_yearly_cursor_bill,
+        workspaces.cursor_is_yearly_from_november,
+        workspaces.november_so_far,
+    )
     dashboard = workspaces.build(folder, workspaces.NOVEMBER, workspaces.NOVEMBER_5)
     shown = shown_by(page_of(tmp_path / "page", dashboard))
 
@@ -499,10 +557,22 @@ def test_a_tool_billed_once_a_year_says_so_beside_the_twelfth_it_counts(tmp_path
 def test_a_forecast_that_covers_one_tool_of_two_says_some_tools_and_which_one_it_leaves_out(tmp_path: Path) -> None:
     def two_tools(folder: Path) -> None:
         workspaces.write_settings(folder, other_ai_vendors=["Cursor", "Perplexity"])
-        save_raw(folder, RAMP_VENDOR_SPEND, SEPTEMBER.first_day, SEPTEMBER.last_day,
-                 ramp_vendor_spend_answer(("Cursor", "4800"), ("Perplexity", "120")), saved_at=SAVED_AT)
-        save_raw(folder, RAMP_VENDOR_SPEND, workspaces.OCTOBER.first_day, workspaces.THROUGH,
-                 ramp_vendor_spend_answer(("Cursor", "0"), ("Perplexity", "120")), saved_at=workspaces.LATER)
+        save_raw(
+            folder,
+            RAMP_VENDOR_SPEND,
+            SEPTEMBER.first_day,
+            SEPTEMBER.last_day,
+            ramp_vendor_spend_answer(("Cursor", "4800"), ("Perplexity", "120")),
+            saved_at=SAVED_AT,
+        )
+        save_raw(
+            folder,
+            RAMP_VENDOR_SPEND,
+            workspaces.OCTOBER.first_day,
+            workspaces.THROUGH,
+            ramp_vendor_spend_answer(("Cursor", "0"), ("Perplexity", "120")),
+            saved_at=workspaces.LATER,
+        )
 
     folder = workspaces.started(tmp_path, workspaces.save_ramp, two_tools, workspaces.save_the_forecast)
     set_tool(folder, "Cursor", workspaces.OCTOBER, billing="yearly")
@@ -554,8 +624,10 @@ def test_ramp_alone_says_what_the_months_ahead_leave_out_beside_every_total(ramp
     data, page = ramp_only_page
     shown = shown_by(page)
 
-    assert shown["forecast-partial"] == part(data, "forecast_ahead", "not_set_up_text") == (
-        "Seats and extra usage aren't set up yet, so the months ahead leave them out."
+    assert (
+        shown["forecast-partial"]
+        == part(data, "forecast_ahead", "not_set_up_text")
+        == ("Seats and extra usage aren't set up yet, so the months ahead leave them out.")
     )
     assert "Next three months\n$930\nNov–Jan · set-up spend only" in shown["forecast-kpis"]
     assert "about $3,700\na year · set-up spend only" in shown["forecast-kpis"]
@@ -563,7 +635,9 @@ def test_ramp_alone_says_what_the_months_ahead_leave_out_beside_every_total(ramp
 
 
 @needs_node
-def test_acme_rounds_the_yearly_rate_and_leads_the_forecast_tab_with_the_engines_sentence(acme_page: tuple[dict[str, object], Path]) -> None:
+def test_acme_rounds_the_yearly_rate_and_leads_the_forecast_tab_with_the_engines_sentence(
+    acme_page: tuple[dict[str, object], Path],
+) -> None:
     data, page = acme_page
     shown = shown_by(page)
 
@@ -579,7 +653,9 @@ def test_acme_rounds_the_yearly_rate_and_leads_the_forecast_tab_with_the_engines
 
 
 @needs_node
-def test_a_section_the_page_cant_read_leaves_the_other_panels_drawn_and_says_so(acme_page: tuple[dict[str, object], Path], tmp_path: Path) -> None:
+def test_a_section_the_page_cant_read_leaves_the_other_panels_drawn_and_says_so(
+    acme_page: tuple[dict[str, object], Path], tmp_path: Path
+) -> None:
     broken: dict[str, object] = json.loads(json.dumps(acme_page[0]))
     broken["daily"] = {"days": [{"day": 7, "total_cents": "lots"}, None, "x"], "spikes": 3, "forecast_line": []}
     broken["usage"] = {"teams": "none", "models": [None, 4], "by_product": {}, "seats": 9, "mostly": []}
@@ -596,9 +672,15 @@ def test_a_section_the_page_cant_read_leaves_the_other_panels_drawn_and_says_so(
     assert shown["daily-panel"] == ""
 
 
-@pytest.mark.parametrize("element, panel", [
-    ("months", "the monthly chart"), ("keys-table", "the API keys"), ("vendors-table", "spend by vendor"), ("mix-bar", "the spend types"),
-])
+@pytest.mark.parametrize(
+    "element, panel",
+    [
+        ("months", "the monthly chart"),
+        ("keys-table", "the API keys"),
+        ("vendors-table", "spend by vendor"),
+        ("mix-bar", "the spend types"),
+    ],
+)
 @needs_node
 def test_a_panel_that_fails_is_named_at_the_foot_and_every_other_panel_is_still_drawn(
     acme_page: tuple[dict[str, object], Path], element: str, panel: str
@@ -607,13 +689,44 @@ def test_a_panel_that_fails_is_named_at_the_foot_and_every_other_panel_is_still_
     shown = shown_in(run_page(acme_page[1], {"fault": element}), damaged=True)
 
     assert shown["not-drawn"] == f"Part of this page couldn't be drawn from its data ({panel}). Ask Claude to refresh the dashboard."
-    drawn = ("on-pace", "kpis", "actions", "ov-teams", "teams-table", "people-table", "next-table", "savings-list", "usage-kpis", "data-summary")
+    drawn = (
+        "on-pace",
+        "kpis",
+        "actions",
+        "ov-teams",
+        "teams-table",
+        "people-table",
+        "next-table",
+        "savings-list",
+        "usage-kpis",
+        "data-summary",
+    )
     for other in drawn:
         assert shown[other] == whole[other] != "", other
 
 
-@pytest.mark.parametrize("section", ["headline", "teams", "spend", "forecast_ahead", "savings", "counts", "checks", "people", "usage", "daily", "actions", "setup", "forecast", "seat_types"])
-@pytest.mark.parametrize("junk", [None, 7, "text", [], [None], {"rows": 7, "months": "x", "by_type": {}, "opportunities": [3], "stages": [None, 2]}])
+@pytest.mark.parametrize(
+    "section",
+    [
+        "headline",
+        "teams",
+        "spend",
+        "forecast_ahead",
+        "savings",
+        "counts",
+        "checks",
+        "people",
+        "usage",
+        "daily",
+        "actions",
+        "setup",
+        "forecast",
+        "seat_types",
+    ],
+)
+@pytest.mark.parametrize(
+    "junk", [None, 7, "text", [], [None], {"rows": 7, "months": "x", "by_type": {}, "opportunities": [3], "stages": [None, 2]}]
+)
 @needs_node
 def test_any_one_section_holding_junk_never_stops_the_page_or_blanks_the_tabs(
     acme_page: tuple[dict[str, object], Path], tmp_path: Path, section: str, junk: object
@@ -634,16 +747,23 @@ def test_any_one_section_holding_junk_never_stops_the_page_or_blanks_the_tabs(
             assert shown.get("not-drawn", "") == ""
             return
         assert shown["not-drawn"].startswith("Part of this page couldn't be drawn from its data (") and shown["not-drawn"].endswith(
-            "). Ask Claude to refresh the dashboard.")
+            "). Ask Claude to refresh the dashboard."
+        )
         said = "\n".join(text for name, text in shown.items() if text != whole.get(name))
         for false_fact in ("None right now", "Not set up yet", "No data saved yet", "No spend is saved"):
             assert false_fact not in said, (false_fact, section)
 
 
-@pytest.mark.parametrize("section, words, place", [
-    ("savings", "the savings", "savings-list"), ("teams", "the teams", "ov-teams"), ("counts", "the seat counts", "seat-summary"),
-    ("usage", "usage", "usage-empty"), ("checks", "the data checks", "data-summary"),
-])
+@pytest.mark.parametrize(
+    "section, words, place",
+    [
+        ("savings", "the savings", "savings-list"),
+        ("teams", "the teams", "ov-teams"),
+        ("counts", "the seat counts", "seat-summary"),
+        ("usage", "usage", "usage-empty"),
+        ("checks", "the data checks", "data-summary"),
+    ],
+)
 @needs_node
 def test_a_part_of_the_wrong_kind_is_named_at_the_foot_and_its_panel_says_it_couldnt_be_read(
     acme_page: tuple[dict[str, object], Path], tmp_path: Path, section: str, words: str, place: str
@@ -684,11 +804,14 @@ def with_an_earlier_month_that_is_no_row(dashboard: dict[str, object]) -> None:
     history[0] = None
 
 
-@pytest.mark.parametrize(("damage", "words"), [
-    (with_text_for_a_headline_amount, "the month's headline"),
-    (with_text_for_the_forecast_total, "the month's headline"),
-    (with_an_earlier_month_that_is_no_row, "the earlier months"),
-])
+@pytest.mark.parametrize(
+    ("damage", "words"),
+    [
+        (with_text_for_a_headline_amount, "the month's headline"),
+        (with_text_for_the_forecast_total, "the month's headline"),
+        (with_an_earlier_month_that_is_no_row, "the earlier months"),
+    ],
+)
 @needs_node
 def test_an_amount_that_is_text_or_an_earlier_month_that_is_no_row_is_named_at_the_foot(
     acme_page: tuple[dict[str, object], Path], tmp_path: Path, damage: Callable[[dict[str, object]], None], words: str
@@ -704,8 +827,8 @@ def test_an_amount_that_is_text_or_an_earlier_month_that_is_no_row_is_named_at_t
 
 def test_the_page_and_its_builder_hold_the_same_table_of_parts() -> None:
     template = builder.TEMPLATE.read_text(encoding="utf-8")
-    table = template[template.index("const SECTION_KINDS = {"):]
-    in_page = dict(re.findall(r'(\w+): "(part or nothing|part|list|rows)"', table[:table.index("};")]))
+    table = template[template.index("const SECTION_KINDS = {") :]
+    in_page = dict(re.findall(r'(\w+): "(part or nothing|part|list|rows)"', table[: table.index("};")]))
 
     assert in_page == builder.SECTION_KINDS
 

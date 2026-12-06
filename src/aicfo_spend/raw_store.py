@@ -29,7 +29,11 @@ RAMP_VENDOR_SPEND = "ramp-vendor-spend"
 CLAUDE_SPEND_EXPORT = "claude-spend-export"
 
 EXTENSIONS = {
-    RAMP_API_KEYS: "json", RAMP_PROVIDER_TOTALS: "json", RAMP_PEOPLE: "json", RAMP_VENDOR_SPEND: "json", CLAUDE_SPEND_EXPORT: "csv",
+    RAMP_API_KEYS: "json",
+    RAMP_PROVIDER_TOTALS: "json",
+    RAMP_PEOPLE: "json",
+    RAMP_VENDOR_SPEND: "json",
+    CLAUDE_SPEND_EXPORT: "csv",
 }
 SOURCES = tuple(EXTENSIONS)
 MONTH_TO_DATE_SOURCES = (RAMP_API_KEYS, RAMP_PROVIDER_TOTALS, RAMP_VENDOR_SPEND, CLAUDE_SPEND_EXPORT)
@@ -55,9 +59,7 @@ class SavedFile:
     saved_at: str  # sortable: 20261027T150102Z
 
 
-def save_raw(
-    workspace: Path, source: str, start: date, end: date, content: bytes, saved_at: datetime | None = None
-) -> Path:
+def save_raw(workspace: Path, source: str, start: date, end: date, content: bytes, saved_at: datetime | None = None) -> Path:
     if source not in EXTENSIONS:
         raise InputError(f"unknown source {source!r}; it can be one of {list(SOURCES)}")
     problem = _range_problem(source, start, end)

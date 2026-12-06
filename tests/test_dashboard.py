@@ -6,8 +6,8 @@ import pytest
 
 from aicfo_spend.cli import main
 from aicfo_spend.dashboard import build_dashboard, without_emails
-from aicfo_spend.names import OTHER_SMALL_TEAMS
 from aicfo_spend.months import Month
+from aicfo_spend.names import OTHER_SMALL_TEAMS
 from aicfo_spend.pace import pace_of
 from aicfo_spend.raw_store import RAMP_API_KEYS, RAMP_PEOPLE, save_raw
 from aicfo_spend.settings import SETTINGS_FILE_NAME, load_settings
@@ -140,10 +140,21 @@ def test_the_person_view_shows_every_team_person_and_key(workspace: Path) -> Non
     assert list(by_name(spend["by_team"], "team")) == ["Engineering", "Sales", "Support", UNASSIGNED]
     assert by_name(spend["by_person"], "person")["pat.lee@example.com"]["total_cents"] == 12550
     assert as_list(spend["api_keys"]) == [
-        {"api_key": "backend", "vendor": "anthropic", "owner": "sam.cho@example.com", "team": "Engineering",
-         "total_cents": 30000, "owner_status": "owned", "cost_category": "Uncategorized", "last_month_cents": None,
-         "last_month_same_days_cents": None, "last_month_same_days_through": None, "change_cents": None, "new": False,
-             "risen": False}
+        {
+            "api_key": "backend",
+            "vendor": "anthropic",
+            "owner": "sam.cho@example.com",
+            "team": "Engineering",
+            "total_cents": 30000,
+            "owner_status": "owned",
+            "cost_category": "Uncategorized",
+            "last_month_cents": None,
+            "last_month_same_days_cents": None,
+            "last_month_same_days_through": None,
+            "change_cents": None,
+            "new": False,
+            "risen": False,
+        }
     ]
 
 
@@ -155,8 +166,7 @@ def test_amounts_are_whole_cents_that_add_up_to_the_total(workspace: Path) -> No
     assert spend["total_cents"] == 58000
     assert sum(int(str(team["total_cents"])) for team in teams) == 58000
     engineering = teams[0]
-    assert engineering == {"team": "Engineering", "seats_cents": 7500, "extra_usage_cents": 0, "api_cents": 30000,
-                           "total_cents": 37500}
+    assert engineering == {"team": "Engineering", "seats_cents": 7500, "extra_usage_cents": 0, "api_cents": 30000, "total_cents": 37500}
 
 
 def test_a_spike_in_a_small_team_is_reported_under_other(workspace: Path) -> None:
@@ -182,8 +192,7 @@ def test_a_note_about_a_shrinking_download_names_no_small_team(workspace: Path) 
 
     dashboard = build_dashboard(workspace, load_settings(workspace), OCTOBER, EARLY_OCTOBER)
 
-    assert any(f"shows less than the download before it for {OTHER_SMALL_TEAMS}" in note
-               for note in strings(dashboard["notes"]))
+    assert any(f"shows less than the download before it for {OTHER_SMALL_TEAMS}" in note for note in strings(dashboard["notes"]))
     assert "Sales" not in json.dumps(dashboard)
 
 
@@ -200,8 +209,7 @@ def test_change_from_last_month_folds_both_months_the_same_way(workspace: Path) 
 
 def test_a_team_spelled_differently_last_month_is_one_team(workspace: Path) -> None:
     respelled = ramp_people_answer(*(ramp_user(email, team.lower()) for email, team in TEAMS.items()))
-    save_raw(workspace, RAMP_PEOPLE, date(2026, 10, 1), date(2026, 10, 1), respelled,
-             saved_at=SAVED_AT.replace(hour=10))
+    save_raw(workspace, RAMP_PEOPLE, date(2026, 10, 1), date(2026, 10, 1), respelled, saved_at=SAVED_AT.replace(hour=10))
     october = ramp_people_answer(*(ramp_user(email, team) for email, team in TEAMS.items()))
     save_raw(workspace, RAMP_PEOPLE, EARLY_OCTOBER, EARLY_OCTOBER, october, saved_at=SAVED_AT.replace(day=5))
 
@@ -242,8 +250,10 @@ def test_the_team_view_says_a_known_change_for_its_folded_team_without_the_opera
 
 def test_the_forecast_carries_known_changes_by_folded_team_for_the_scenario(workspace: Path) -> None:
     settings = json.loads((workspace / SETTINGS_FILE_NAME).read_text(encoding="utf-8"))
-    changes = [{"month": "2026-10", "team": "Sales", "product": "api", "amount_usd": 400},
-               {"month": "2026-10", "team": "Engineering", "product": "extra usage", "amount_usd": -50}]
+    changes = [
+        {"month": "2026-10", "team": "Sales", "product": "api", "amount_usd": 400},
+        {"month": "2026-10", "team": "Engineering", "product": "extra usage", "amount_usd": -50},
+    ]
     (workspace / SETTINGS_FILE_NAME).write_text(json.dumps({**settings, "known_changes": changes}), encoding="utf-8")
 
     dashboard = build_dashboard(workspace, load_settings(workspace), SEPTEMBER, EARLY_OCTOBER)

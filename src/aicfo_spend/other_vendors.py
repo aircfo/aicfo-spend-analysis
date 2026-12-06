@@ -142,7 +142,11 @@ class ToolsPace:
 
 
 def tools_pace(
-    workspace: Path, month: Month, settings: Settings, forecast: dict[str, Decimal] | None = None, closed: bool = False,
+    workspace: Path,
+    month: Month,
+    settings: Settings,
+    forecast: dict[str, Decimal] | None = None,
+    closed: bool = False,
     forecast_yearly: Collection[str] = (),
 ) -> ToolsPace | None:
     """None when settings name no other AI vendors. `forecast` is the saved forecast's amount

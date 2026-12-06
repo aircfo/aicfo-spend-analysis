@@ -37,8 +37,7 @@ def create_workspace(folder: Path, company_name: str) -> list[Path]:
     repo = git_repo_containing(folder)
     if repo is not None:
         raise WorkspaceError(
-            f"{folder} is inside the git repo at {repo}. A workspace holds a company's "
-            "spend data, so it has to live outside any repo."
+            f"{folder} is inside the git repo at {repo}. A workspace holds a company's spend data, so it has to live outside any repo."
         )
     if folder.exists() and not folder.is_dir():
         raise WorkspaceError(f"{folder} is a file, not a folder")
