@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 ### Changed
 
 - The repo follows the airCFO engineering baseline for its checks. One command, `scripts/check.sh`, runs everything CI runs (Ruff, ty, mypy and the tests), and a pre-commit hook runs the fast part. CI's job is named `Check`. `uv.toml` refuses any package version less than 5 days old, and `renovate.json` proposes dependency updates weekly. The code is formatted with Ruff; nothing the tool does or prints has changed.
+- The repo's docs follow the airCFO layout. The design doc is now `context/architecture.md` and the release steps are `context/deploy-setup.md`; `context/data-storage.md` maps where data lives and `context/decisions.md` logs choices by date. `CLAUDE.md` follows the shared outline, and `.github/CODEOWNERS` names who approves changes to CI, dependencies and the plugin files.
 
 ### Removed
 

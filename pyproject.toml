@@ -18,7 +18,7 @@ dev = ["pytest>=8.3", "mypy>=1.13", "ruff>=0.17", "ty>=1.0"]
 
 [build-system]
 # Pinned exactly: the wheel's metadata names the hatchling that built it, so any other
-# version gives a different file and a different fingerprint (docs/releasing.md).
+# version gives a different file and a different fingerprint (context/deploy-setup.md).
 requires = ["hatchling==1.32.4"]
 build-backend = "hatchling.build"
 

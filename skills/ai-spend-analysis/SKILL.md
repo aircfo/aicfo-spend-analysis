@@ -14,7 +14,7 @@ description: >
 
 This skill gathers the inputs and shows the answers. The math is done by the open-source
 engine that ships beside it in [aicfo-spend-analysis](https://github.com/aircfo/aicfo-spend-analysis),
-which runs without Claude. Its design is that repo's `docs/design.md`; read it when a number
+which runs without Claude. Its design is that repo's `context/architecture.md`; read it when a number
 needs explaining.
 
 **The company's folder lives with the dashboard page**, and nowhere else: it is one file
