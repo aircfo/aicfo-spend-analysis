@@ -1,4 +1,14 @@
-# Releasing
+# Deploy and setup
+
+**Where it runs.** Nowhere of ours. There is no server: the engine runs on the operator's own computer or in a Claude cloud task, started by the skill, and each company's dashboard is a Claude artifact the operator publishes.
+
+**How a merge reaches users.** Merging to `main` changes nothing for users, because plugin installs get the release tag the marketplace file names. A release, below, is what ships. The one thing a merge does on its own is rebuild [the demo dashboard](https://aircfo.github.io/aicfo-spend-analysis/) on GitHub Pages (`.github/workflows/demo.yml`), from made-up data.
+
+**Secrets.** None. CI and the demo build use no secrets, and the tool never holds a key: Ramp holds the Admin keys.
+
+**Rolling back.** Not yet needed or rehearsed. Installs follow the tag named in `.claude-plugin/marketplace.json` on `main`, so the way back is a pull request that reverts the release commit, putting the four versions and the pinned fingerprint back to the earlier release. The earlier tag and its wheel stay on GitHub Releases.
+
+## Releasing
 
 A release is one version of the engine and the skill together. Plugin installs get the release tag the marketplace file names, never `main`, so nothing reaches users until these steps finish. Copies of the skill folder on their own download the release's wheel and check it against the fingerprint pinned in the launcher, so the fingerprint must be the uploaded file's.
 

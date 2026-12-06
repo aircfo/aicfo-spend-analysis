@@ -1,0 +1,17 @@
+# Paths where a mistake is expensive: a change needs one of these owners' approval.
+# GitHub only enforces this once branch protection on main requires code owner review.
+
+# CI and what it runs
+/.github/            @aicfo-2024 @yaviner
+/scripts/check.sh    @aicfo-2024 @yaviner
+/.githooks/          @aicfo-2024 @yaviner
+
+# Dependencies and the package age limit
+/pyproject.toml      @aicfo-2024 @yaviner
+/uv.toml             @aicfo-2024 @yaviner
+/uv.lock             @aicfo-2024 @yaviner
+/renovate.json       @aicfo-2024 @yaviner
+
+# What an install gets: the plugin, its release tag and the pinned wheel fingerprint
+/.claude-plugin/     @aicfo-2024 @yaviner
+/skills/ai-spend-analysis/scripts/run_engine.py  @aicfo-2024 @yaviner

@@ -22,4 +22,11 @@ dist/
 evals/results/
 
 # A local worklog the owner's editor hooks write; it belongs to one machine, never the repo
-context/
+context/worklog.md
+
+# Secrets and per-machine Claude settings
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+.claude/worktrees/
