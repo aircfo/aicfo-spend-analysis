@@ -534,7 +534,7 @@ One per person, by fixed rules over that person's share of requests by product i
 | 5 | The Thinker | Chat holds the most |
 | 6 | The Explorer | Any other product holds the most |
 
-Tried on airCFO's eleven export files (2026-12-06): on one full month the rules gave 32 Operators, 14 All-Rounders, 11 Thinkers and 5 Builders among 62 people.
+Tried on one company's real exports (2026-12-06), where the rules gave every archetype a share and no single one more than about half.
 
 ### Badges
 
