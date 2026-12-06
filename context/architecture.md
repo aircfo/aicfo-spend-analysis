@@ -446,6 +446,131 @@ There are no parts and no five-part limit any more. The limit is now on the one 
 
 **The skill's job** is to set up a company's folder and keep it with the page, save the Ramp data and spend export into `raw/`, run the tool, and show the results and drafts. It runs the tool it shipped with, and runs no other.
 
+## Wrapped (working name; not built yet)
+
+**Status:** contract drafted 2026-12-06, before any code, and waiting on the owner's review of the archetypes, badges and the open questions at the end. "Wrapped" is a working label: the public name is undecided, and the command, skill folder and file names below change with it.
+
+A year-in-review of how a company, and each person in it, used Claude: shareable cards, built from numbers the company or the person already has. It is a second skill in this plugin and a second group of engine commands. It needs no Ramp, no workspace folder and no dashboard, and it shows no dollar amounts.
+
+There are two analyses, run by different people in different places:
+
+| | Company card | Personal card |
+| --- | --- | --- |
+| Who runs it | An Owner of the Claude Team plan | Each person, for themselves |
+| Where | The Owner's computer | That person's computer |
+| Reads | claude.ai usage exports the Owner downloaded | One file from the Owner, when there is one, and the Claude Code logs already on the computer |
+| Names people | Never | Only the person running it |
+
+### Inputs
+
+- **Usage exports** (company card). The same claude.ai export the spend analysis reads, parsed by the same reader (`vendors/anthropic/spend_export.py`). An export holds totals for the days it covers and no dates inside, so each file's name must end in the days it covers, `<start>-to-<end>.csv` or `<start>_to_<end>.csv`, as claude.ai names it. A file named any other way is refused in plain words.
+- **Exports are never added twice.** Two exports that share a day can't be summed. The engine uses the set of files that covers the most days with no day shared (between two sets that cover the same days, the one with fewer files, then the one whose files start earliest), says which files it left out, and counts the days no file covers. The card prints the days it covers and how many are missing. An export reaches back about 90 days, so a company that never saved one gets about the last three months.
+- **A person's own logs** (personal card), all already on their computer:
+  - Claude Code's session logs under `~/.claude/projects/`, which hold the most detail. Claude Code deletes them after 30 days unless the person changed `cleanupPeriodDays`, so most people have about a month of them.
+  - Claude Code's own running totals in `~/.claude/stats-cache.json` (activity by day and hour, tokens by model) and the times in `~/.claude/history.jsonl`. Claude Code keeps both until the person deletes them, so they reach back further than the session logs. The totals file is only as fresh as the last time Claude Code updated it, so the card uses it for days the session logs no longer cover.
+  - **Cowork's logs are not read.** On the one computer checked (2026-12-06), Cowork's local session logs stopped in September although its owner kept using Cowork every month after, and their folder is not documented by Anthropic. So a person's Cowork use comes only from the Owner's file.
+  - Chat on the web and phone leaves nothing on the computer and is not counted; the card says so. A member of a Team plan has no way to get their own Chat numbers: the usage page shows only the current limits, and the yearly recap is not offered on Team plans (checked against Anthropic's help pages on 2026-12-06).
+- **A file from the Owner** (personal card). The company run can write one small file per person holding that person's own totals, every product included: for the whole period and for each export file used, so a card can name a busiest month where the exports are monthly. The Owner hands each person their own file, and the person's run reads it. This is the only way a personal card gets Chat, Cowork or more than about a month of history, so for anyone who mostly works in Cowork or Chat it is the card's main source. It exists only where an Owner has been saving exports, so the company run writes these files only when asked.
+- **Extras** (company card, optional). A hand-made `extras.json` with up to four lines, each a short label and a number, for facts the exports don't hold. Nothing in this repo fetches them.
+
+### What a number means, and which source wins
+
+- **A request** is one call to a model. From an export it is `total_requests`. From Claude Code's session logs it is one distinct request id among the model's replies. On the one computer compared, a month of logs held 83% of the requests the export gave that person for Claude Code; the rest ran on other computers or in the cloud. Claude Code's running totals count messages, not requests, so they are used for days, hours and streaks and never added to requests.
+- **Tokens** are everything a model read or wrote: fresh input, cache reads, cache writes and output, from either source.
+- **The two sources are never added together.** With the Owner's file, the totals, products, models, archetype and the first five badges come from that file alone, and the logs add only what a file can't know: days, hours, streaks, sessions and tools. Without it, everything comes from the logs and the card says it covers Claude Code only.
+- **Three personal cards are possible**, and the card says which it is:
+
+| Built from | Shows |
+| --- | --- |
+| The Owner's file and the logs | Everything |
+| The Owner's file alone (no Claude Code logs on the computer, or run inside Cowork, which can't see them) | Totals, products, models, archetype, the first five badges, busiest month |
+| The logs alone | Claude Code only: totals, models, the log badges and highlights; the archetype is The Builder, or Just Getting Started |
+
+### What is read from a person's logs, and what never is
+
+Only these fields are read: the time of each entry, which app it came from, the model's name, the token counts, the names of built-in tools, and the day and hour counts Claude Code already keeps. Prompt text, replies, file contents, folder names, project names, connector names and skill names are never read into the card's data. Projects, connectors and skills are counted, never named.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `aicfo-spend wrapped company <folder> [--name <company>] [--people-files]` | Reads `<folder>/exports/*.csv` and `<folder>/extras.json` if present; writes `<folder>/out/company-card.json`, and with `--people-files`, `<folder>/out/people/<email>.json` |
+| `aicfo-spend wrapped me <folder> [--name <first name>] [--owner-file <path>] [--claude-home <path>]` | Reads the person's logs and the Owner's file if given; writes `<folder>/out/my-card.json` |
+
+The skill's page builder then turns a card file into `company-card.html` or `my-card.html` beside it.
+
+### The card file
+
+One JSON shape for both cards, written only by the engine. It holds numbers and labels from fixed tables; the one piece of text from outside is the name on the card, which must pass the engine's short-plain-name rule.
+
+| Field | Holds |
+| --- | --- |
+| `format` | `1` |
+| `kind` | `company` or `person` |
+| `name` | The company's name or the person's first name, as given with `--name`; may be empty |
+| `period` | `start`, `end`, `days_covered`, `days_missing`, and `sources`: which of `usage export`, `owner file`, `Claude Code logs` it was built from |
+| `totals` | `requests`, `tokens`; company: `people_active`; person, from logs: `active_days`, `sessions` |
+| `products` | Up to five rows of `name`, `requests`, `share`, largest first; names outside the engine's fixed table read `Other` |
+| `models` | Rows of `family` (Fable, Opus, Sonnet, Haiku, Other), `requests`, `share` |
+| `archetype` | Person: `id`, `name`, `line` |
+| `archetype_mix` | Company: rows of `id`, `name`, `people`; a row under 3 people is folded into `Other` |
+| `badges` | Up to three rows of `id`, `name`, `line` |
+| `highlights` | Rows of `id`, `label`, `value` from a fixed list: busiest month; and from logs, busiest day, longest streak, peak hour, longest session, built-in tools used, subagents launched, skills run, connectors used, projects worked in |
+| `extras` | Company: the operator's lines from `extras.json` |
+| `notes` | Fixed sentences about coverage, such as days missing and that Chat is not counted |
+
+No dollar amount appears anywhere in the file.
+
+### Archetypes
+
+One per person, by fixed rules over that person's share of requests by product in the period. The first rule that fits wins. Nobody is ranked against anybody: there is no "top 10%". Late in 2026 claude.ai began reporting some use as "Chat and Cowork unified"; those requests are shared between Chat and Cowork in the proportion of the person's other Chat and Cowork requests, and count as Chat when there are none.
+
+| Order | Archetype | Rule |
+| --- | --- | --- |
+| 1 | Just Getting Started | Fewer than 50 requests in the period |
+| 2 | The All-Rounder | Two or more products each hold at least 25% |
+| 3 | The Builder | Claude Code holds the most |
+| 4 | The Operator | Cowork holds the most |
+| 5 | The Thinker | Chat holds the most |
+| 6 | The Explorer | Any other product holds the most |
+
+Tried on airCFO's eleven export files (2026-12-06): on one full month the rules gave 32 Operators, 14 All-Rounders, 11 Thinkers and 5 Builders among 62 people.
+
+### Badges
+
+Up to three, in this order, each by a fixed rule. The first five work from an export or the Owner's file; the rest need a person's Claude Code logs.
+
+| Badge | Rule |
+| --- | --- |
+| Daily Driver | 100 or more requests per day covered, on average |
+| Model Mixer | Three or more model families each hold at least 5% of requests |
+| One True Model | One model family holds at least 95% |
+| Full Toolbox | Used four or more products |
+| Long-Form | 1,000 or more output tokens per request, on average |
+| On a Streak | Active 14 or more days in a row |
+| Night Owl | 30% or more of activity between 9pm and 5am, the computer's time |
+| Early Bird | 30% or more of activity between 5am and 8am |
+| Weekend Warrior | 25% or more of activity on Saturday and Sunday |
+| Delegator | Launched 50 or more subagents |
+
+### The card page
+
+A single HTML file with the card data inside it, like the dashboard page. The card is drawn as an SVG, 1080 by 1350, using only fonts every computer has and pictures stored inside the file. A "Save image" button draws that SVG to a PNG in the browser, so no package is needed to make an image. Tried on 2026-12-06 in a Chromium browser from a local page; not yet tried in Safari or inside a published Claude artifact.
+
+### Not yet known
+
+- Whether every Team plan can download the usage export. Anthropic's help page describes it as part of usage credits, so a company that never turned those on may have nothing to read. To be checked with a company outside airCFO before the public release.
+- How much history a typical teammate's computer holds. To be checked on teammates' computers in the first trial.
+- How each person gets their own file from the Owner. The engine writes one file per person; sending 60 of them is a step the skill has to make easy without putting anyone's file where others can read it.
+- Whether a card should ever show dollars. The draft shows none.
+- Whether "Save image" works inside a published Claude artifact and in Safari.
+
+### Where the code goes
+
+- `src/aicfo_spend/wrapped/`: `card.py` (the card file's shape, the archetype and badge rules, and the check that refuses any other shape), `exports.py` (choosing export files and adding them up), `company.py`, `person.py` (reading a person's logs).
+- `skills/ai-wrapped/`: `SKILL.md`, and `scripts/build_card_page.py` with `card_page.html`. It runs the engine with the launcher in `skills/ai-spend-analysis/scripts/`, so in this version it works from a plugin install or a checkout, not as a skill folder copied on its own.
+- `demo/`: cards for the made-up company Acme, on the demo site.
+
 ## Milestones
 
 Five milestones, each ending at a gate.

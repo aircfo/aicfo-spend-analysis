@@ -41,7 +41,11 @@ The page is a Claude artifact. The workspace is stored with it as one packed fil
 - **Ramp** holds the Admin keys and the AI spend. Claude fetches it through the Ramp connector; the engine only reads the files `save` filed under `raw/`.
 - **claude.ai** holds the spend export. It reaches back 90 days, so it is saved at least monthly.
 
-## 4. This repository
+## 4. Wrapped (working name; not built yet)
+
+A separate folder per run, holding no workspace: `exports/` (usage exports the Owner saved), `extras.json`, and `out/` with the card files. A personal run reads Claude's own logs on that person's computer and copies none of them. The shapes are in [architecture.md](architecture.md#wrapped-working-name-not-built-yet) until the code exists.
+
+## 5. This repository
 
 - `tests/` holds made-up data only.
 - GitHub Releases holds each version's wheel; the launcher pins its fingerprint ([deploy-setup.md](deploy-setup.md)).
