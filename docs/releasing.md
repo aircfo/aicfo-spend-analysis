@@ -15,7 +15,7 @@ A release is one version of the engine and the skill together. Plugin installs g
    shasum -a 256 dist/aicfo_spend_analysis-X.Y.Z-py3-none-any.whl
    ```
    Put that hash in `WHEEL_SHA256` in `run_engine.py`. The launcher isn't in the wheel, so this edit doesn't change the hash. `pyproject.toml` pins hatchling exactly; a different hatchling writes a different file. Keep this exact file for step 6.
-5. **Check and merge.** `uv run pytest && uv run mypy`, then a pull request and its review.
+5. **Check and merge.** `scripts/check.sh`, then a pull request and its review.
 6. **Tag and publish right after the merge.** Until the tag exists, a new install fails, because the marketplace file already names it.
    ```
    git tag vX.Y.Z <merge commit> && git push origin vX.Y.Z
