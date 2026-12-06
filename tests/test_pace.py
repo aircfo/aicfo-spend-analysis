@@ -101,10 +101,7 @@ def test_projects_the_month_from_the_last_14_days(workspace: Path) -> None:
 def test_flags_a_run_of_spike_days_as_one_alert(workspace: Path) -> None:
     pace = pace_of(workspace, load_settings(workspace), OCTOBER, TODAY)
 
-    assert (
-        "Spike: Engineering spent up to $40.00 a day from 2026-10-15 to 2026-10-21, against a usual day of $10.00."
-        in pace.alerts
-    )
+    assert "Spike: Engineering spent up to $40.00 a day from 2026-10-15 to 2026-10-21, against a usual day of $10.00." in pace.alerts
 
 
 def test_days_spread_over_a_gap_neither_spike_nor_set_what_is_normal(tmp_path: Path) -> None:
@@ -123,10 +120,7 @@ def test_flags_a_month_on_pace_well_over_its_plan(workspace: Path) -> None:
     pace = pace_of(workspace, load_settings(workspace), OCTOBER, TODAY)
 
     assert pace.plan is not None and pace.plan.total == Decimal("375.00")
-    assert (
-        "Over pace: 2026-10 is on pace for $745.00, 99% above the $375.00 forecast for it made as of 2026-09-30."
-        in pace.alerts
-    )
+    assert "Over pace: 2026-10 is on pace for $745.00, 99% above the $375.00 forecast for it made as of 2026-09-30." in pace.alerts
 
 
 def test_the_plan_is_saved_once_and_never_moves(workspace: Path) -> None:
@@ -204,9 +198,7 @@ def test_a_month_with_nothing_saved_projects_seats_only(tmp_path: Path) -> None:
     assert "no api is saved for 2026-10 yet, so the projection leaves it out" in pace.notes
 
 
-def test_pace_command_rewrites_the_alert_drafts_every_time(
-    workspace: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_pace_command_rewrites_the_alert_drafts_every_time(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
     drafts = workspace / "out/2026-10/alerts.txt"
 
     assert main(["pace", str(workspace), "2026-10"]) == 0
@@ -238,8 +230,7 @@ def test_pace_leaves_untied_spend_out_when_the_newest_download_has_no_totals_lik
 
     assert pace.so_far[UNASSIGNED] == Decimal("25.00")  # the empty seat only
     assert (
-        "no Ramp provider totals are saved for 2026-10-01 to 2026-10-21, so API spend Ramp can't tie to a key isn't counted"
-        in pace.notes
+        "no Ramp provider totals are saved for 2026-10-01 to 2026-10-21, so API spend Ramp can't tie to a key isn't counted" in pace.notes
     )
 
 
@@ -265,7 +256,9 @@ def test_a_closed_month_says_how_the_forecast_did_against_doing_nothing(tmp_path
 
     assert check is not None
     lines = check.splitlines()
-    assert lines[1].startswith("  forecast $225.00 (replayed with today's downloads, as no forecast was saved); actual $375.00, $150.00 (67%) over it")
+    assert lines[1].startswith(
+        "  forecast $225.00 (replayed with today's downloads, as no forecast was saved); actual $375.00, $150.00 (67%) over it"
+    )
     assert lines[2] == "  doing nothing, calling it 2026-08's $225.00: actual was $150.00 (67%) over it"
     assert "same as doing nothing" in lines[3]
 
@@ -276,11 +269,22 @@ def test_the_check_uses_the_plan_saved_at_the_months_start(tmp_path: Path) -> No
     save_month(folder, SEPTEMBER, backend_cents=30000)
     plan = folder / "out/2026-09/plan.json"
     plan.parent.mkdir(parents=True)
-    plan.write_text(json.dumps({"month": "2026-09", "made_as_of": "2026-08-31", "saved_on": "2026-09-01",
-                                "total_usd": "350.00", "by_team": {},
-                                "parts": {product: {"added_on": "2026-09-01", "by_team": {"Engineering": amount}}
-                                          for product, amount in (("seats", "75.00"), ("extra usage", "0"), ("api", "275.00"))}}),
-                    encoding="utf-8")
+    plan.write_text(
+        json.dumps(
+            {
+                "month": "2026-09",
+                "made_as_of": "2026-08-31",
+                "saved_on": "2026-09-01",
+                "total_usd": "350.00",
+                "by_team": {},
+                "parts": {
+                    product: {"added_on": "2026-09-01", "by_team": {"Engineering": amount}}
+                    for product, amount in (("seats", "75.00"), ("extra usage", "0"), ("api", "275.00"))
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     settings = load_settings(folder)
 
     check = describe_forecast_check(folder, settings, build_month(folder, SEPTEMBER, settings))
@@ -308,8 +312,10 @@ def test_a_month_saved_only_in_part_isnt_scored(tmp_path: Path) -> None:
 
     check = describe_forecast_check(folder, settings, build_month(folder, SEPTEMBER, settings))
 
-    assert check == ("How the forecast did for 2026-09: not scored, because api for 2026-09 is saved only through "
-                     "2026-09-10. Save those months whole to score it.")
+    assert check == (
+        "How the forecast did for 2026-09: not scored, because api for 2026-09 is saved only through "
+        "2026-09-10. Save those months whole to score it."
+    )
 
 
 def test_a_month_that_has_ended_is_printed_and_alerted_in_the_past_tense(tmp_path: Path) -> None:

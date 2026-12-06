@@ -1,4 +1,5 @@
 """What the skill's steps and its page promise about who can read and write the page's database."""
+
 from __future__ import annotations
 
 import json
@@ -73,16 +74,16 @@ FLAT = flat(SKILL)
 
 
 def test_the_page_is_read_before_any_tool_command_and_in_every_session_a_person_may_change_a_tool() -> None:
-    assert "**Read the page's waiting choices first, every time** (Daily refresh step 5, \"Reading the tool choices\")" in FLAT
+    assert '**Read the page\'s waiting choices first, every time** (Daily refresh step 5, "Reading the tool choices")' in FLAT
     assert "`tool` refuses until `tools-from-page` has run that day" in FLAT
     # Setup stages, "continue setup" and "Any time after stage 1" all start by reading them.
-    assert "**and then read the tool choices waiting on the page** (Daily refresh step 5, \"Reading the tool choices\")" in FLAT
-    assert "(Daily refresh steps 1 to 3, then \"Reading the tool choices\" in step 5), then run `setup`" in FLAT
-    assert "Each starts as a stage does (Daily refresh steps 1 to 3, then \"Reading the tool choices\" in step 5)" in FLAT
+    assert '**and then read the tool choices waiting on the page** (Daily refresh step 5, "Reading the tool choices")' in FLAT
+    assert '(Daily refresh steps 1 to 3, then "Reading the tool choices" in step 5), then run `setup`' in FLAT
+    assert 'Each starts as a stage does (Daily refresh steps 1 to 3, then "Reading the tool choices" in step 5)' in FLAT
 
 
 def test_tools_from_page_is_given_every_documents_version_and_runs_even_when_nothing_waits() -> None:
-    assert "`tools-from-page \"$TOOLS\" --version <document>=<version>`, with one `--version` for every document the read returned" in FLAT
+    assert '`tools-from-page "$TOOLS" --version <document>=<version>`, with one `--version` for every document the read returned' in FLAT
     assert "run it even when the read returned nothing" in FLAT
     assert "a document it has already applied, saying the same thing at that version, is left alone" in FLAT
     assert "pass the version exactly as the read gave it" in FLAT
@@ -142,7 +143,7 @@ def test_marking_the_drops_and_deleting_tool_choices_follow_every_store_not_only
     after = SKILL.index("**Only once the folder is stored,** mark the drops")
     assert first_store < after
     # It is its own paragraph of step 7, not part of the first-store bullet.
-    assert SKILL[after - 5:after] == "\n\n   "
+    assert SKILL[after - 5 : after] == "\n\n   "
 
 
 def test_opening_a_tab_never_scrolls_the_header_out_of_view() -> None:
@@ -200,11 +201,11 @@ def test_only_files_the_run_listed_before_the_switch_are_removed_and_never_one_t
 
 
 def test_the_data_file_is_fetched_to_disk_and_never_read_inline() -> None:
-    assert "**Fetch that file from `$PAGE` to disk** (the tools table, \"Fetch a file to disk\"), never with an inline read" in FLAT
+    assert '**Fetch that file from `$PAGE` to disk** (the tools table, "Fetch a file to disk"), never with an inline read' in FLAT
     assert "**Never `read_file` with `path`**" in FLAT
     assert "in Cowork that means `read_file` with `paths`, never with `path`" in hard_rules()
     # The index is the only thing read from `workspace`: no step lists the collection to rebuild from.
-    assert "`unpack \"$STORE\"`" not in SKILL
+    assert '`unpack "$STORE"`' not in SKILL
 
 
 def test_unpack_is_given_the_documents_first_and_the_fetched_file() -> None:
@@ -214,7 +215,14 @@ def test_unpack_is_given_the_documents_first_and_the_fetched_file() -> None:
 def test_the_data_files_name_is_kept_out_of_everything_a_viewer_or_a_log_could_show() -> None:
     rules = hard_rules()
     assert "**The data file's name goes nowhere.**" in rules
-    for place in ("the status", "the page's HTML", "a summary or message to the operator", "a scheduled task's output", "a commit", "a log"):
+    for place in (
+        "the status",
+        "the page's HTML",
+        "a summary or message to the operator",
+        "a scheduled task's output",
+        "a commit",
+        "a log",
+    ):
         assert place in rules.split("**Never put it in ", 1)[1].split("**", 1)[0], place
     assert "The page's HTML never refers to anything under `d/`." in rules
     assert "which must print 0" in FLAT
@@ -267,7 +275,10 @@ def test_each_operation_is_given_for_claude_code_and_for_cowork() -> None:
 
 
 def test_cowork_declares_all_the_rules_together_after_the_first_publish() -> None:
-    assert "`declare_capabilities` with `base_version` and `capabilities`, after the first publish, **always all the rules together**; publishing again keeps them" in FLAT
+    assert (
+        "`declare_capabilities` with `base_version` and `capabilities`, after the first publish, **always all the rules together**; publishing again keeps them"
+        in FLAT
+    )
 
 
 def test_a_refusal_that_looks_like_not_found_counts_only_when_the_owner_can_read_the_document() -> None:
@@ -276,12 +287,24 @@ def test_a_refusal_that_looks_like_not_found_counts_only_when_the_owner_can_read
 
 
 def test_nothing_is_left_of_storing_the_folder_in_parts() -> None:
-    for leftover in ("parts first", "stored part", "in part", "parts than", "parts `pack`", "part-", "five parts", "one `ArtifactData` `batch`: a `set`"):
+    for leftover in (
+        "parts first",
+        "stored part",
+        "in part",
+        "parts than",
+        "parts `pack`",
+        "part-",
+        "five parts",
+        "one `ArtifactData` `batch`: a `set`",
+    ):
         assert leftover not in FLAT, leftover
 
 
 def test_a_page_stored_another_way_is_left_alone_and_nothing_is_moved_over() -> None:
-    assert "**Its `format` is anything but 0 or 2:** an earlier version of this skill stored the folder another way, and nothing is moved over from it." in FLAT
+    assert (
+        "**Its `format` is anything but 0 or 2:** an earlier version of this skill stored the folder another way, and nothing is moved over from it."
+        in FLAT
+    )
 
 
 def test_the_morning_task_is_made_with_the_downloads_folder_and_only_with_a_yes() -> None:
@@ -315,9 +338,14 @@ def test_the_operator_is_told_that_anyone_the_page_is_shared_with_may_read_the_f
 
 def test_a_store_stops_on_a_public_page_where_the_tools_can_tell() -> None:
     step = flat(store_step())
-    assert step.index("**First check who the page is open to**, before every store, where the tools can tell you.") < step.index("**(a) Publish the new file")
+    assert step.index("**First check who the page is open to**, before every store, where the tools can tell you.") < step.index(
+        "**(a) Publish the new file"
+    )
     assert "`owner`, `users` and `org` carry on; **`public` stops the store.**" in step
-    assert "**A run nobody is watching can't check**: it carries on, and says in its summary that it couldn't check whether the page is public." in step
+    assert (
+        "**A run nobody is watching can't check**: it carries on, and says in its summary that it couldn't check whether the page is public."
+        in step
+    )
     assert "needs `shared_live` with that value on every `publish_files` and `declare_capabilities`" in step
     rules = hard_rules()
     assert "**Nothing is stored on a page known to be public.**" in rules
@@ -327,7 +355,10 @@ def test_a_store_stops_on_a_public_page_where_the_tools_can_tell() -> None:
 
 def test_a_public_page_that_already_holds_a_folder_is_said_to_be_open_now() -> None:
     step = flat(store_step())
-    assert "so the copy of the company's data already stored with it is open to them now. Nothing new was stored and nothing was removed." in step
+    assert (
+        "so the copy of the company's data already stored with it is open to them now. Nothing new was stored and nothing was removed."
+        in step
+    )
     assert "Making the page private again, in its Share menu, is what closes it" in step
     assert '"The page is open to anyone with the link, and so is the company data stored with it. Nothing new was stored.' in step
     assert "**On a public page,** store nothing, remove nothing and don't update the page." in step
@@ -351,7 +382,10 @@ def test_a_rebuild_that_fails_reads_the_index_again_before_calling_the_folder_un
 
 
 def test_the_data_file_is_republished_only_by_a_run_that_packed_it() -> None:
-    assert "**After this step's publish, in a run that stored** (step 7): if it's gone, publish it again at once from that store's `$STORE-new/files`" in FLAT
+    assert (
+        "**After this step's publish, in a run that stored** (step 7): if it's gone, publish it again at once from that store's `$STORE-new/files`"
+        in FLAT
+    )
     assert "**After step 2's publish that put the rules back,** nothing is packed yet" in FLAT
 
 
@@ -368,7 +402,10 @@ def test_the_security_overview_says_who_may_read_the_stored_folder() -> None:
 
 
 def test_the_morning_task_is_always_created_with_the_downloads_folder_named() -> None:
-    assert "**the Downloads folder's absolute path in `folders`, always**: a folder connected to this conversation does not carry over to the task" in FLAT
+    assert (
+        "**the Downloads folder's absolute path in `folders`, always**: a folder connected to this conversation does not carry over to the task"
+        in FLAT
+    )
     assert "the task gets the folders connected to this conversation" not in FLAT
     assert "**read `create_trigger`'s result for the task's folders.**" in FLAT
     assert "say plainly that you couldn't confirm the folder is attached" in FLAT
@@ -382,7 +419,10 @@ def test_a_time_the_operator_names_is_scheduled_exactly() -> None:
 
 def test_chrome_is_checked_again_in_the_same_conversation_before_a_new_one_is_asked_for() -> None:
     assert "**check again in this same conversation**" in FLAT
-    assert "Only if they still aren't there after that, say that Claude in Chrome has to be connected in the app and that a new conversation is needed." in FLAT
+    assert (
+        "Only if they still aren't there after that, say that Claude in Chrome has to be connected in the app and that a new conversation is needed."
+        in FLAT
+    )
     assert "Mention once that stage 2 will need Chrome open and signed in to claude.ai" in FLAT
 
 
@@ -394,10 +434,16 @@ def test_downloads_access_is_asked_for_once_and_a_suffixed_export_is_saved_as_do
 
 
 def test_a_bills_amount_is_before_tax_and_a_charge_the_check_doesnt_compare_gets_no_row() -> None:
-    assert "`amount_usd` is the charge **before tax**, because the check compares it with seats bought times a before-tax price. Put the tax in `note`." in FLAT
+    assert (
+        "`amount_usd` is the charge **before tax**, because the check compares it with seats bought times a before-tax price. Put the tax in `note`."
+        in FLAT
+    )
     assert "gets no row, and no `kind` of its own. Name it to the operator in the summary as something to look at." in FLAT
 
 
 def test_stages_in_one_sitting_share_a_scratch_folder_and_an_unattended_run_always_cleans_up() -> None:
-    assert "**Stages done in one sitting with a person may share one `$RUN`**: it is cleaned up when the sitting ends or the person stops, not after every reply. A run nobody is watching always cleans up at its end." in FLAT
+    assert (
+        "**Stages done in one sitting with a person may share one `$RUN`**: it is cleaned up when the sitting ends or the person stops, not after every reply. A run nobody is watching always cleans up at its end."
+        in FLAT
+    )
     assert "for a run nobody is watching, always at its end" in hard_rules()

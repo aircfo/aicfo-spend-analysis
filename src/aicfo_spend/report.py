@@ -141,7 +141,9 @@ def summarize(spend: MonthSpend, company_name: str = "") -> str:
         lines = [title, "", f"Nothing is saved for {spend.month.label} yet, so there's no spend to show."]
         return "\n".join(lines + (["", "Notes:", *(f"  - {note}" for note in spend.notes)] if spend.notes else []))
     # A usage type with no download for this month has nothing to count, which isn't the same as $0.
-    not_saved = [product for product in (PRODUCT_EXTRA_USAGE, PRODUCT_API) if product not in spend.coverage and product not in spend.not_set_up]
+    not_saved = [
+        product for product in (PRODUCT_EXTRA_USAGE, PRODUCT_API) if product not in spend.coverage and product not in spend.not_set_up
+    ]
     lines = [title, "", *breakdown("Team", team_order(by_team), by_team, with_total=True, not_set_up=spend.not_set_up, not_saved=not_saved)]
     lines += ["", *breakdown("Vendor", vendors, by_vendor, with_total=False, not_set_up=spend.not_set_up, not_saved=not_saved)]
     if by_reason:
@@ -158,7 +160,7 @@ def summarize(spend: MonthSpend, company_name: str = "") -> str:
         lines += ["", "API by cost category:"]
         lines += [f"  {category}: {dollars(amount)}" for category, amount in by_category]
         if any(category == UNCATEGORIZED for category, _ in by_category):
-            lines.append("  (Give a key a category with a \"Cost category\" tag in Ramp, or in settings' api_cost_categories.)")
+            lines.append('  (Give a key a category with a "Cost category" tag in Ramp, or in settings\' api_cost_categories.)')
     if spend.notes:
         lines += ["", "Notes:"]
         lines += [f"  - {note}" for note in spend.notes]
@@ -176,9 +178,7 @@ def api_by_cost_category(rows: Iterable[SpendRow]) -> list[tuple[str, Decimal]]:
     return named + [(category, totals[category]) for category in last if category in totals]
 
 
-def _extra_usage_rows(
-    workspace: Path, month: Month, directory: Directory, notes: list[str]
-) -> tuple[list[SpendRow], SavedFile | None]:
+def _extra_usage_rows(workspace: Path, month: Month, directory: Directory, notes: list[str]) -> tuple[list[SpendRow], SavedFile | None]:
     files = saved_files(workspace, CLAUDE_SPEND_EXPORT, month)
     export = fullest_in_month(files, month)
     if export is None:
@@ -245,8 +245,7 @@ def _api_rows(
                 team=placement.team,
                 reason=placement.reason,
                 api_key=key.key_name,
-                cost_category=key.cost_category_tag
-                or settings.api_cost_categories.get(key.key_name.strip().lower(), UNCATEGORIZED),
+                cost_category=key.cost_category_tag or settings.api_cost_categories.get(key.key_name.strip().lower(), UNCATEGORIZED),
             )
         )
     untied, untied_notes = _untied_rows(workspace, month, saved, keys)
@@ -258,15 +257,12 @@ def _totals_beside(workspace: Path, month: Month, keys_download: SavedFile) -> S
     return partner_for(keys_download, saved_files(workspace, RAMP_PROVIDER_TOTALS, month))
 
 
-def _untied_rows(
-    workspace: Path, month: Month, saved: SavedFile, keys: list[KeySpend]
-) -> tuple[list[SpendRow], list[str]]:
+def _untied_rows(workspace: Path, month: Month, saved: SavedFile, keys: list[KeySpend]) -> tuple[list[SpendRow], list[str]]:
     """Unassigned rows for each vendor's spend Ramp counts but no current key carries."""
     totals = _totals_beside(workspace, month, saved)
     if totals is None:
         return [], [
-            f"no Ramp provider totals are saved for {saved.start} to {saved.end}, "
-            "so API spend Ramp can't tie to a key isn't counted"
+            f"no Ramp provider totals are saved for {saved.start} to {saved.end}, so API spend Ramp can't tie to a key isn't counted"
         ]
     untied, notes = untied_api_spend(keys, read_provider_totals(totals.path), totals.path.name)
     rows = [
@@ -380,9 +376,7 @@ def change_notes(current: MonthSpend, previous: MonthSpend) -> list[str]:
     return notes
 
 
-def _biggest_moves(
-    before: list[SpendRow], after: list[SpendRow], name_of: Callable[[SpendRow], str], limit: int = 8
-) -> list[str]:
+def _biggest_moves(before: list[SpendRow], after: list[SpendRow], name_of: Callable[[SpendRow], str], limit: int = 8) -> list[str]:
     old: dict[str, Decimal] = defaultdict(lambda: ZERO)
     new: dict[str, Decimal] = defaultdict(lambda: ZERO)
     for rows, amounts in ((before, old), (after, new)):
@@ -418,6 +412,7 @@ def breakdown(
 ) -> list[str]:
     """A table of names by spend type. A type that isn't set up yet, or has nothing saved for
     the month, shows a dash, since a $0 there would read as a finding."""
+
     def cell(product: str, amount: Decimal) -> str:
         return NOT_SET_UP_CELL if (product in not_set_up or product in not_saved) and not amount else dollars(amount)
 
@@ -426,8 +421,13 @@ def breakdown(
         table.append([name, *(cell(product, amounts[name][product]) for product in PRODUCTS), dollars(total(amounts[name]))])
     if with_total:
         column_totals = [sum((amounts[name][product] for name in names), ZERO) for product in PRODUCTS]
-        table.append(["Total", *(cell(product, amount) for product, amount in zip(PRODUCTS, column_totals)),
-                      dollars(sum(column_totals, ZERO))])
+        table.append(
+            [
+                "Total",
+                *(cell(product, amount) for product, amount in zip(PRODUCTS, column_totals, strict=False)),
+                dollars(sum(column_totals, ZERO)),
+            ]
+        )
     lines = aligned(table)
     for products, why in ((not_set_up, "not set up yet"), (not_saved, "nothing saved for this month yet")):
         if any(product in products for product in PRODUCTS):
@@ -445,6 +445,6 @@ def aligned(table: list[list[str]]) -> list[str]:
     widths = [max(len(row[column]) for row in table) for column in range(len(table[0]))]
     lines = []
     for row in table:
-        cells = [row[0].ljust(widths[0])] + [cell.rjust(width) for cell, width in zip(row[1:], widths[1:])]
+        cells = [row[0].ljust(widths[0])] + [cell.rjust(width) for cell, width in zip(row[1:], widths[1:], strict=False)]
         lines.append("  ".join(cells))
     return lines

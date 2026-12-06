@@ -111,8 +111,11 @@ class Spike:
 
 
 def _plan_of(
-    parts: dict[str, PlanPart], made_as_of: date, saved_on: date,
-    other_tools: dict[str, Decimal] | None = None, other_tools_added_on: date | None = None,
+    parts: dict[str, PlanPart],
+    made_as_of: date,
+    saved_on: date,
+    other_tools: dict[str, Decimal] | None = None,
+    other_tools_added_on: date | None = None,
     other_tools_yearly: tuple[str, ...] = (),
 ) -> Plan:
     by_team: dict[str, Decimal] = defaultdict(lambda: ZERO)
@@ -120,8 +123,17 @@ def _plan_of(
         for team, amount in part.by_team.items():
             by_team[team] += amount
     by_product = {product: sum(parts[product].by_team.values(), ZERO) for product in PRODUCTS if product in parts}
-    return Plan(sum(by_product.values(), ZERO), made_as_of, saved_on, by_product, dict(by_team), parts,
-                other_tools, other_tools_added_on, other_tools_yearly)
+    return Plan(
+        sum(by_product.values(), ZERO),
+        made_as_of,
+        saved_on,
+        by_product,
+        dict(by_team),
+        parts,
+        other_tools,
+        other_tools_added_on,
+        other_tools_yearly,
+    )
 
 
 @dataclass(frozen=True)
@@ -181,8 +193,11 @@ class Pace:
         tools it covered, or None without one."""
         if self.plan is None:
             return None
-        types = self.plan.total if not self.waiting else sum(
-            (amount for product, amount in self.plan.by_product.items() if product in self.compares), ZERO)
+        types = (
+            self.plan.total
+            if not self.waiting
+            else sum((amount for product, amount in self.plan.by_product.items() if product in self.compares), ZERO)
+        )
         return types + ((self.tools.forecast if self.tools else None) or ZERO)
 
     @property
@@ -190,8 +205,9 @@ class Pace:
         """On pace for what the forecast is compared on, like against like: the spend types it
         has a part for and the month has a download for, and the tools it has an amount for.
         Anything else is left out, so it can neither read as overspending nor hide it."""
-        return (sum((amount for product, amount in self.projected_by_product.items() if product in self.compares), ZERO)
-                + (self.tools.on_pace_with_a_forecast if self.tools else ZERO))
+        return sum((amount for product, amount in self.projected_by_product.items() if product in self.compares), ZERO) + (
+            self.tools.on_pace_with_a_forecast if self.tools else ZERO
+        )
 
     @property
     def covered_names(self) -> list[str]:
@@ -210,8 +226,11 @@ class Pace:
         each tool named after it was saved."""
         if self.plan is None:
             return []
-        out = [(_product_name(product), amount) for product, amount in self.projected_by_product.items()
-               if product not in self.plan.covers and amount]
+        out = [
+            (_product_name(product), amount)
+            for product, amount in self.projected_by_product.items()
+            if product not in self.plan.covers and amount
+        ]
         if self.tools is not None:
             uncovered = [tool for tool in self.tools.vendors if tool.forecast is None and tool.on_pace]
             if uncovered and self.tools.forecast is None:
@@ -301,9 +320,9 @@ def pace_of(
     tools_forecast_yearly: tuple[str, ...] = ()
     if plan is not None:
         waiting = tuple(
-            product for product in USAGE_PRODUCTS
-            if product in plan.covers and product not in through
-            and not any(cells.get(product) for cells in rounded_projected.values())
+            product
+            for product in USAGE_PRODUCTS
+            if product in plan.covers and product not in through and not any(cells.get(product) for cells in rounded_projected.values())
         )
         if waiting:
             notes.append(
@@ -311,8 +330,10 @@ def pace_of(
                 "forecast is compared without it until one is"
             )
         compares = [product for product in plan.covers if product not in waiting]
-        compared = {team: sum((amount for product, amount in cells.items() if product in compares), ZERO)
-                    for team, cells in rounded_projected.items()}
+        compared = {
+            team: sum((amount for product, amount in cells.items() if product in compares), ZERO)
+            for team, cells in rounded_projected.items()
+        }
         tools_forecast_by_vendor = plan.other_tools
         tools_forecast_yearly = plan.other_tools_yearly
     daily: dict[date, Decimal] = defaultdict(lambda: ZERO)
@@ -320,20 +341,30 @@ def pace_of(
         for day, by_team in series.days.items():
             daily[day] += sum(by_team.values(), ZERO)
     pace = Pace(
-        month, through, _by_team(rounded_so_far), _by_team(rounded_projected), plan,
-        [_spike_alert(spike) for spike in spikes], notes,
-        _by_product(rounded_so_far), _by_product(rounded_projected), compared, rounded_so_far, rounded_projected,
-        tools_pace(workspace, month, settings, tools_forecast_by_vendor, closed=month.last_day < today,
-                   forecast_yearly=tools_forecast_yearly),
-        spikes, dict(sorted(daily.items())), waiting,
+        month,
+        through,
+        _by_team(rounded_so_far),
+        _by_team(rounded_projected),
+        plan,
+        [_spike_alert(spike) for spike in spikes],
+        notes,
+        _by_product(rounded_so_far),
+        _by_product(rounded_projected),
+        compared,
+        rounded_so_far,
+        rounded_projected,
+        tools_pace(
+            workspace, month, settings, tools_forecast_by_vendor, closed=month.last_day < today, forecast_yearly=tools_forecast_yearly
+        ),
+        spikes,
+        dict(sorted(daily.items())),
+        waiting,
     )
     pace.alerts.extend(_over_pace(pace, settings.alerts))
     return pace
 
 
-def plan_for(
-    workspace: Path, settings: Settings, month: Month, needed: Iterable[str], today: date
-) -> tuple[Plan | None, list[str]]:
+def plan_for(workspace: Path, settings: Settings, month: Month, needed: Iterable[str], today: date) -> tuple[Plan | None, list[str]]:
     """The month's saved plan, with any part that can be added now, and notes on what it lacks.
 
     `needed` is the usage products with any download saved. A plan is first saved once at
@@ -367,7 +398,8 @@ def plan_for(
     parts = dict(saved.parts) if saved is not None else {}
     added = {
         product: PlanPart(today, {team: amounts[product] for team, amounts in sorted(forecast.by_team.items()) if amounts[product]})
-        for product in available if product not in parts
+        for product in available
+        if product not in parts
     }
     without_history = {product for product in needed if product not in parts and product not in added}
     if saved is None:
@@ -395,8 +427,9 @@ def plan_for(
         assert saved is not None
         return saved, _plan_notes(saved, month, needed, without_history)
     parts.update(added)
-    plan = _plan_of(parts, made_as_of, saved.saved_on if saved is not None else today, other_tools, other_tools_added_on,
-                    other_tools_yearly)
+    plan = _plan_of(
+        parts, made_as_of, saved.saved_on if saved is not None else today, other_tools, other_tools_added_on, other_tools_yearly
+    )
     document: dict[str, object] = {
         "month": month.label,
         "made_as_of": made_as_of.isoformat(),
@@ -405,8 +438,10 @@ def plan_for(
         "by_team": {team: f"{amount:f}" for team, amount in sorted(plan.by_team.items())},
         "by_product": {product: f"{amount:f}" for product, amount in plan.by_product.items()},
         "parts": {
-            product: {"added_on": part.added_on.isoformat(),
-                      "by_team": {team: f"{amount:f}" for team, amount in sorted(part.by_team.items())}}
+            product: {
+                "added_on": part.added_on.isoformat(),
+                "by_team": {team: f"{amount:f}" for team, amount in sorted(part.by_team.items())},
+            }
             for product, part in plan.parts.items()
         },
     }
@@ -439,7 +474,8 @@ def _plan_notes(plan: Plan, month: Month, needed: list[str], without_history: se
     if missing:
         names = " and ".join(missing)
         why = (
-            f"no complete month of it is saved from before {month.label}" if any(product in without_history for product in missing)
+            f"no complete month of it is saved from before {month.label}"
+            if any(product in without_history for product in missing)
             else f"it wasn't set up before {month.label} ended"
         )
         notes.append(
@@ -476,7 +512,7 @@ def _by_product(cells: dict[str, dict[str, Decimal]]) -> dict[str, Decimal]:
 
 
 def whole_percent(part: Decimal, whole: Decimal) -> str:
-    """"37": a whole percent, halves rounded up, as the page rounds them."""
+    """ "37": a whole percent, halves rounded up, as the page rounds them."""
     return f"{(part / whole * 100).quantize(Decimal(1), ROUND_HALF_UP)}"
 
 
@@ -485,8 +521,11 @@ def describe_pace(pace: Pace) -> str:
     reached = f" through {min(pace.through.values())}" if pace.through else ""
     # A month counted to its last day has no pace left: it ended at what was spent.
     ended = pace.ended
-    lines = [f"{pace.month.label}{reached}: ended at {dollars(projected_total)}" if ended
-             else f"{pace.month.label}{reached}: {dollars(so_far_total)} so far, on pace for {dollars(projected_total)}"]
+    lines = [
+        f"{pace.month.label}{reached}: ended at {dollars(projected_total)}"
+        if ended
+        else f"{pace.month.label}{reached}: {dollars(so_far_total)} so far, on pace for {dollars(projected_total)}"
+    ]
     if not pace.projected:
         lines = [f"{pace.month.label}: nothing is saved for this month yet, so there's no pace to show."]
         if pace.notes:
@@ -497,15 +536,17 @@ def describe_pace(pace: Pace) -> str:
         left_out = pace.left_out
         whole = not left_out and not pace.waiting and set(pace.compares) == set(PRODUCTS)
         covers = "" if whole else f" for {_joined(pace.covered_names)}"
-        lines.append(
-            f"Forecast: {dollars(forecast_total)}{covers} (made as of {pace.plan.made_as_of}, saved {pace.plan.saved_on})"
-        )
+        lines.append(f"Forecast: {dollars(forecast_total)}{covers} (made as of {pace.plan.made_as_of}, saved {pace.plan.saved_on})")
         if not whole:
             # The one number to hold against the forecast, so the total above is never read against it.
             lines.append(f"{'Spent on' if ended else 'On pace for'} what the forecast covers: {dollars(pace.projected_against_forecast)}")
         if left_out:
-            lines.append("Not in the forecast: " + "; ".join(
-                f"{name}, {dollars(amount)}" if ended else f"{name}, on pace for {dollars(amount)}" for name, amount in left_out))
+            lines.append(
+                "Not in the forecast: "
+                + "; ".join(
+                    f"{name}, {dollars(amount)}" if ended else f"{name}, on pace for {dollars(amount)}" for name, amount in left_out
+                )
+            )
         if pace.waiting:
             lines.append(f"Not compared yet: {_listed(pace.waiting)}, with nothing saved for {pace.month.label}")
     lines.append("")
@@ -621,20 +662,21 @@ def _over_pace(pace: Pace, thresholds: AlertThresholds) -> list[str]:
     # Once the month is counted to its last day there's no pace: it ended over its forecast.
     opening = f"Over forecast: {pace.month.label} ended at" if pace.ended else f"Over pace: {pace.month.label} is on pace for"
     if not left_out and not pace.waiting:
-        return [
-            f"{opening} {dollars(compared)}, {over}% above the "
-            f"{dollars(forecast_total)} forecast for it made as of {plan.made_as_of}."
-        ]
+        return [f"{opening} {dollars(compared)}, {over}% above the {dollars(forecast_total)} forecast for it made as of {plan.made_as_of}."]
     alert = (
         f"{opening} {dollars(compared)} of {_joined(pace.covered_names)}, {over}% above the "
         f"{dollars(forecast_total)} forecast for it made as of {plan.made_as_of}."
     )
     if left_out:
         amount = sum((on_pace for _, on_pace in left_out), ZERO)
-        alert += (f" The forecast doesn't cover {_joined([name for name, _ in left_out])}, so the {dollars(amount)} "
-                  f"{'spent' if pace.ended else 'on pace'} there isn't counted on either side.")
+        alert += (
+            f" The forecast doesn't cover {_joined([name for name, _ in left_out])}, so the {dollars(amount)} "
+            f"{'spent' if pace.ended else 'on pace'} there isn't counted on either side."
+        )
     if pace.waiting:
-        alert += f" No {' or '.join(_product_name(product) for product in pace.waiting)} is saved for the month yet, so that isn't compared."
+        alert += (
+            f" No {' or '.join(_product_name(product) for product in pace.waiting)} is saved for the month yet, so that isn't compared."
+        )
     return [alert]
 
 
@@ -681,8 +723,7 @@ def score_saved_forecast(workspace: Path, settings: Settings, plan: Plan, actual
     tools_in_time = late or plan.other_tools_added_on is None or plan.other_tools_added_on <= by_day
     # A tool whose billing was changed after the forecast was saved has no amount to compare, so it's in neither number.
     compared = tuple(tool.vendor for tool in tools.vendors if tool.forecast is not None) if tools is not None else ()
-    with_tools = (bool(plan.other_tools) and tools_in_time and tools is not None and tools.through == month.last_day
-                  and bool(compared))
+    with_tools = bool(plan.other_tools) and tools_in_time and tools is not None and tools.through == month.last_day and bool(compared)
     tools_actual = ZERO
     if tools is not None and with_tools:
         forecast += tools.forecast or ZERO
@@ -691,8 +732,15 @@ def score_saved_forecast(workspace: Path, settings: Settings, plan: Plan, actual
     elif tools is not None:
         partial = partial or bool(tools.so_far)
     return ForecastScore(
-        forecast, spent + tools_actual, covers, with_tools, tools_actual, partial, late,
-        compared if with_tools else (), tools is None or len(compared) == len(tools.vendors),
+        forecast,
+        spent + tools_actual,
+        covers,
+        with_tools,
+        tools_actual,
+        partial,
+        late,
+        compared if with_tools else (),
+        tools is None or len(compared) == len(tools.vendors),
     )
 
 
@@ -746,7 +794,11 @@ def read_plan(path: Path) -> Plan:
                 continue
             by_team = part.get("by_team") if isinstance(part, dict) else None
             added_on = part.get("added_on") if isinstance(part, dict) else None
-            if not isinstance(by_team, dict) or not isinstance(added_on, str) or not all(isinstance(value, str) for value in by_team.values()):
+            if (
+                not isinstance(by_team, dict)
+                or not isinstance(added_on, str)
+                or not all(isinstance(value, str) for value in by_team.values())
+            ):
                 raise InputError(problem)
             parts[product] = PlanPart(date.fromisoformat(added_on), {str(team): Decimal(value) for team, value in by_team.items()})
         # The totals are worked out from the parts, so the file can't say one thing in two places.
@@ -786,8 +838,7 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
     ]
     if partial:
         return (
-            f"How the forecast did for {actual.month.label}: not scored, because {'; '.join(partial)}. "
-            "Save those months whole to score it."
+            f"How the forecast did for {actual.month.label}: not scored, because {'; '.join(partial)}. Save those months whole to score it."
         )
     plan = saved_forecast(workspace, actual.month)
     covered: tuple[str, ...] = PRODUCTS
@@ -801,7 +852,9 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
         held = [*(_product_name(product) for product in covered), *([tools_name] if score.with_tools else [])]
         if set(covered) != set(PRODUCTS) or score.with_tools:
             # Scored on what the forecast held at the month's start, like against like.
-            source += f", for {_joined(held)}" if score.with_tools and set(covered) == set(PRODUCTS) else f", which covers {_joined(held)} only"
+            source += (
+                f", for {_joined(held)}" if score.with_tools and set(covered) == set(PRODUCTS) else f", which covers {_joined(held)} only"
+            )
         if score.late:
             source += f"; it was saved with {actual.month.label} already under way, so this isn't a true test of it"
         if score.with_tools:
@@ -825,12 +878,14 @@ def describe_forecast_check(workspace: Path, settings: Settings, actual: MonthSp
         verdict = "The forecast did better than doing nothing."
     else:
         verdict = "Doing nothing did better, so the forecast method needs a look."
-    return "\n".join([
-        f"How the forecast did for {actual.month.label}:",
-        f"  forecast {dollars(forecast_total)} ({source}); actual {dollars(actual_total)}, {off_forecast(actual_total, forecast_total)}",
-        f"  doing nothing, calling it {previous.month.label}'s {dollars(naive_total)}: actual was {off_forecast(actual_total, naive_total)}",
-        f"  {verdict}",
-    ])
+    return "\n".join(
+        [
+            f"How the forecast did for {actual.month.label}:",
+            f"  forecast {dollars(forecast_total)} ({source}); actual {dollars(actual_total)}, {off_forecast(actual_total, forecast_total)}",
+            f"  doing nothing, calling it {previous.month.label}'s {dollars(naive_total)}: actual was {off_forecast(actual_total, naive_total)}",
+            f"  {verdict}",
+        ]
+    )
 
 
 def off_forecast(actual: Decimal, forecast: Decimal) -> str:

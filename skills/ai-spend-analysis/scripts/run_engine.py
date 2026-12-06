@@ -17,6 +17,7 @@ working folder, so in practice that's one download a refresh. A file that doesn'
 never run. Either way the engine is
 plain Python, so it runs with nothing installed, the same in Cowork's shell and on a Mac.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -45,8 +46,7 @@ BUNDLED_SOURCE = Path(__file__).resolve().parent.parent.parent.parent / "src"
 # PYTHON* settings out of its import path, so a stray aicfo_spend folder in the company's
 # folder can never run in place of the engine the launcher picked.
 START_ENGINE = (
-    "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); "
-    "runpy.run_module('aicfo_spend', run_name='__main__', alter_sys=True)"
+    "import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module('aicfo_spend', run_name='__main__', alter_sys=True)"
 )
 
 

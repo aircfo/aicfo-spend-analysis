@@ -8,8 +8,8 @@ import pytest
 
 from aicfo_spend.cli import main as engine
 from aicfo_spend.forecast import describe_forecast, forecast_after
-from aicfo_spend.report import build_month
 from aicfo_spend.pace import describe_forecast_check, describe_pace, pace_of
+from aicfo_spend.report import build_month
 from aicfo_spend.settings import load_settings
 from aicfo_spend.workspace import PEOPLE_FILE_NAME
 from demo.acme import THIS_MONTH, TODAY, build_acme_demo, main
@@ -53,7 +53,10 @@ def test_is_dated_the_fixed_day_whenever_it_is_built(dashboard: dict[str, object
     about = part(dashboard, "about")
 
     assert (part(about, "company"), part(about, "month"), part(about, "made_on"), part(about, "view")) == (
-        "Acme", THIS_MONTH.label, TODAY.isoformat(), "person",
+        "Acme",
+        THIS_MONTH.label,
+        TODAY.isoformat(),
+        "person",
     )
 
 
@@ -75,10 +78,17 @@ def test_puts_spend_on_teams_people_and_keys_with_every_unassigned_reason(dashbo
     assert len(rows(spend, "by_person")) >= 35
     assert {row["vendor"] for row in rows(spend, "api_keys")} == {"anthropic", "openai"}
     assert {row["reason"] for row in rows(spend, "unassigned_by_reason")} == {
-        "API spend not tied to a current key", "empty seat", "key with no team", "no team on the people list",
+        "API spend not tied to a current key",
+        "empty seat",
+        "key with no team",
+        "no team on the people list",
     }
     assert [row["category"] for row in rows(spend, "api_by_cost_category")] == [
-        "Cost of revenue", "R&D", "Sales and marketing", "Uncategorized", "Not tied to a current key",
+        "Cost of revenue",
+        "R&D",
+        "Sales and marketing",
+        "Uncategorized",
+        "Not tied to a current key",
     ]
     for product in ("seats_cents", "extra_usage_cents", "api_cents"):
         assert sum(number(row, product) for row in rows(spend, "by_team")) > 0
@@ -215,10 +225,25 @@ NEW_SECTIONS = ("headline", "actions", "teams", "people", "counts", "forecast_ah
 
 def test_has_something_in_every_section_the_redesigned_page_reads(dashboard: dict[str, object]) -> None:
     assert [name for name in NEW_SECTIONS if not dashboard.get(name)] == []
-    for keys in (("actions", "items"), ("teams", "rows"), ("people", "rows"), ("people", "least_used", "rows"), ("counts", "seats"),
-                 ("forecast_ahead", "accuracy"), ("forecast_ahead", "method"), ("daily", "days"), ("daily", "spikes"),
-                 ("checks", "to_fix"), ("checks", "bills", "months"), ("savings", "opportunities"), ("savings", "check_ins"),
-                 ("savings", "already_made"), ("savings", "renewals"), ("usage", "models"), ("usage", "teams")):
+    for keys in (
+        ("actions", "items"),
+        ("teams", "rows"),
+        ("people", "rows"),
+        ("people", "least_used", "rows"),
+        ("counts", "seats"),
+        ("forecast_ahead", "accuracy"),
+        ("forecast_ahead", "method"),
+        ("daily", "days"),
+        ("daily", "spikes"),
+        ("checks", "to_fix"),
+        ("checks", "bills", "months"),
+        ("savings", "opportunities"),
+        ("savings", "check_ins"),
+        ("savings", "already_made"),
+        ("savings", "renewals"),
+        ("usage", "models"),
+        ("usage", "teams"),
+    ):
         assert rows(dashboard, *keys), f"{'.'.join(keys)} is empty"
 
 
@@ -243,7 +268,9 @@ def test_every_action_rule_finds_something_to_do(dashboard: dict[str, object]) -
     assert actions[0]["title"] == "Give 3 API keys an owner and a monthly limit"
     assert str(actions[0]["detail"]).startswith("prod-support-bot, ")
     # One key with no owner is under the floor, so it's listed as a key and isn't an action.
-    assert number(dashboard, "spend", "api_keys_summary", "with_no_owner") > number(dashboard, "spend", "api_keys_summary", "needing_an_owner")
+    assert number(dashboard, "spend", "api_keys_summary", "with_no_owner") > number(
+        dashboard, "spend", "api_keys_summary", "needing_an_owner"
+    )
     assert all(action["who"] in ("Team lead", "Ramp admin", "claude.ai admin") for action in actions)
 
 

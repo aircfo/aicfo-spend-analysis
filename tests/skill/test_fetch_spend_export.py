@@ -1,4 +1,5 @@
 """The export script's choices that don't need a browser: which days to fetch, and what counts as an export."""
+
 from __future__ import annotations
 
 import datetime
@@ -8,6 +9,7 @@ from pathlib import Path
 
 import fetch_spend_export as export
 import run_engine
+
 from tests.factories import spend_export
 
 day = datetime.date
@@ -56,10 +58,8 @@ class ExportTest(unittest.TestCase):
 
         self.assertEqual(
             url,
-            "https://claude.ai/api/organizations/org-123/analytics/spend-report-export"
-            "?start_date=2026-10-01&end_date=2026-10-14",
+            "https://claude.ai/api/organizations/org-123/analytics/spend-report-export?start_date=2026-10-01&end_date=2026-10-14",
         )
-
 
 
 class SaveTest(unittest.TestCase):

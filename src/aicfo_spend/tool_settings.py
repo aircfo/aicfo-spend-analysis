@@ -19,11 +19,11 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
+from aicfo_spend.errors import InputError
 from aicfo_spend.months import Month
 from aicfo_spend.names import bounded, month_name
 from aicfo_spend.other_vendors import YEARLY, charges_due_again, charges_in_force, last_charges
 from aicfo_spend.raw_store import RAMP_VENDOR_SPEND, fullest_in_month, saved_files
-from aicfo_spend.errors import InputError
 from aicfo_spend.settings import BILLINGS, SETTINGS_FILE_NAME, Billing, Settings, SettingsError, ToolChoice, load_settings, parse_settings
 from aicfo_spend.setup_state import read_roster_record, write_roster_record
 from aicfo_spend.sources.ramp import read_vendor_spend
@@ -192,10 +192,14 @@ def take_from_page(
     if target.resolve() in (source.resolve(), *source.resolve().parents):
         raise SettingsError(f"{source} is inside {target}, which this command clears; read the collection into another folder")
     if target.is_symlink() or (target.exists() and not target.is_dir()):
-        raise SettingsError(f"{target} should be a plain folder this command can clear, and it's a link or a file; remove it and run this again")
-    for name, version in (versions or {}).items():
+        raise SettingsError(
+            f"{target} should be a plain folder this command can clear, and it's a link or a file; remove it and run this again"
+        )
+    for version in (versions or {}).values():
         if VERSION.fullmatch(version) is None:
-            raise SettingsError("a --version is a document's name, an equals sign and the version the database gave it, like tool-cursor=12")
+            raise SettingsError(
+                "a --version is a document's name, an equals sign and the version the database gave it, like tool-cursor=12"
+            )
     record = read_roster_record(workspace)
     if target.exists():
         # Only an earlier read's batch: written again now, it could delete a choice made since.
@@ -296,7 +300,7 @@ class Seen:
     version: str | None
     contents: str
 
-    def same_document_as(self, earlier: "Seen") -> bool:
+    def same_document_as(self, earlier: Seen) -> bool:
         # It must say the same thing, and where both reads had a version, be at the same one.
         if self.contents != earlier.contents:
             return False
@@ -345,8 +349,10 @@ def describe_applied(applied: Applied, month: Month | None = None) -> str:
         recorded += f", from {month_name(month)} on"
     parts = [recorded]
     if applied.skipped:
-        parts.append(f"{applied.skipped} skipped because {'it' if applied.skipped == 1 else 'they'} didn't name a tool "
-                     "in settings or held something other than included and billing")
+        parts.append(
+            f"{applied.skipped} skipped because {'it' if applied.skipped == 1 else 'they'} didn't name a tool "
+            "in settings or held something other than included and billing"
+        )
     return "; ".join(parts) + "."
 
 
@@ -369,22 +375,24 @@ def tools_section(workspace: Path, settings: Settings, month: Month) -> Json | N
         if choice.billing == YEARLY and spread is None and name in due_again:
             charge, spread = due_again[name], due_again[name].amount
         yearly = choice.billing == YEARLY and spread is not None
-        rows.append({
-            "vendor": bounded(name),
-            # The document in the page's `tools` collection a choice for this tool is saved to.
-            "id": ids[name],
-            "included": choice.included,
-            "billing": choice.billing,
-            # None when no spend by vendor is saved for the month, which isn't the same as $0.
-            "paid_this_month_cents": _cents(paid.get(name.lower(), Decimal(0))) if saved is not None else None,
-            "last_paid_cents": _cents(charge.amount) if charge else None,
-            "last_paid_month": charge.month.label if charge else None,
-            # What's being spread at a twelfth a month: every charge in the last twelve months. Set only for a tool billed yearly.
-            "yearly_charge_cents": _cents(spread) if yearly and spread is not None else None,
-            # A choice recorded for a later month than this page shows: a refresh on the 1st still
-            # shows the month just ended, and a choice never reaches back into it.
-            "later": _later_choice(settings, name, month),
-        })
+        rows.append(
+            {
+                "vendor": bounded(name),
+                # The document in the page's `tools` collection a choice for this tool is saved to.
+                "id": ids[name],
+                "included": choice.included,
+                "billing": choice.billing,
+                # None when no spend by vendor is saved for the month, which isn't the same as $0.
+                "paid_this_month_cents": _cents(paid.get(name.lower(), Decimal(0))) if saved is not None else None,
+                "last_paid_cents": _cents(charge.amount) if charge else None,
+                "last_paid_month": charge.month.label if charge else None,
+                # What's being spread at a twelfth a month: every charge in the last twelve months. Set only for a tool billed yearly.
+                "yearly_charge_cents": _cents(spread) if yearly and spread is not None else None,
+                # A choice recorded for a later month than this page shows: a refresh on the 1st still
+                # shows the month just ended, and a choice never reaches back into it.
+                "later": _later_choice(settings, name, month),
+            }
+        )
     return {"rows": rows, "billings": list(BILLINGS), "text": SECTION_TEXT}
 
 

@@ -118,9 +118,7 @@ def read_bills(workspace: Path, settings: Settings) -> list[Bill]:
             where = f"{BILLS_FILE_NAME} line {line_number}"
             bill = _bill(record, where, vendors)
             if bill.charge_id and bill.charge_id in seen:
-                raise InputError(
-                    f"{where} repeats charge {bill.charge_id} from line {seen[bill.charge_id]}; each charge goes in once"
-                )
+                raise InputError(f"{where} repeats charge {bill.charge_id} from line {seen[bill.charge_id]}; each charge goes in once")
             if bill.charge_id:
                 seen[bill.charge_id] = line_number
             bills.append(bill)
@@ -155,8 +153,9 @@ def _bill(record: dict[str, str | None], where: str, vendors: list[str]) -> Bill
     vendor = cell("vendor").lower()
     if vendor not in vendors:
         raise InputError(f"{where}: vendor must be one of {', '.join(vendors)}, as the tool names them, not {cell('vendor')!r}")
-    return Bill(month, vendor, product, amount, int(months_text), kind, cell("note"),
-                amount if credit is None else credit, cell("charge_id"))
+    return Bill(
+        month, vendor, product, amount, int(months_text), kind, cell("note"), amount if credit is None else credit, cell("charge_id")
+    )
 
 
 def _dollars(text: str, where: str) -> Decimal | None:
@@ -189,8 +188,19 @@ def check_bills(spend: MonthSpend, bills: list[Bill], settings: Settings) -> lis
         short_of_month_end = through is not None and through[1] < spend.month.last_day
         seats_not_priced = product == PRODUCT_SEATS and not settings.seats.get(vendor)
         export_not_set_up = product == PRODUCT_EXTRA_USAGE and PRODUCT_EXTRA_USAGE in spend.not_set_up
-        checks.append(BillCheck(vendor, product, kind, amount, counted, credit[(vendor, product, kind)],
-                                through[1] if through and short_of_month_end else None, seats_not_priced, export_not_set_up))
+        checks.append(
+            BillCheck(
+                vendor,
+                product,
+                kind,
+                amount,
+                counted,
+                credit[(vendor, product, kind)],
+                through[1] if through and short_of_month_end else None,
+                seats_not_priced,
+                export_not_set_up,
+            )
+        )
     return checks
 
 
@@ -201,13 +211,17 @@ def summarize_bills(month: Month, checks: list[BillCheck]) -> str:
     for check in checks:
         name = f"{check.vendor} {check.product}"
         if check.kind == KIND_CREDITS and check.not_checked:
-            lines.append(f"  {name}: {dollars(check.billed)} paid for {dollars(check.credit)} of credits; what was used isn't known, because {check.not_checked}")
+            lines.append(
+                f"  {name}: {dollars(check.billed)} paid for {dollars(check.credit)} of credits; what was used isn't known, because {check.not_checked}"
+            )
         elif check.kind == KIND_CREDITS:
             lines.append(f"  {name}: {dollars(check.billed)} paid for {dollars(check.credit)} of credits, {dollars(check.counted)} used")
         elif check.not_checked:
             lines.append(f"  {name}: billed {dollars(check.billed)}; not checked, because {check.not_checked}")
         elif check.counted_through is not None:
-            lines.append(f"  {name}: billed {dollars(check.billed)}; counted {dollars(check.counted)} through {check.counted_through}, so it can't tie yet")
+            lines.append(
+                f"  {name}: billed {dollars(check.billed)}; counted {dollars(check.counted)} through {check.counted_through}, so it can't tie yet"
+            )
         elif check.ties:
             lines.append(f"  {name}: ties (billed {dollars(check.billed)}, counted {dollars(check.counted)})")
         else:
@@ -217,7 +231,9 @@ def summarize_bills(month: Month, checks: list[BillCheck]) -> str:
                 f"{dollars(abs(check.difference))} {direction} than the bill"
             )
     if any(check.kind == KIND_CREDITS for check in checks):
-        lines.append("  Credits tie over time, not each month: the credit bought less what's used should match the balance the vendor shows.")
+        lines.append(
+            "  Credits tie over time, not each month: the credit bought less what's used should match the balance the vendor shows."
+        )
     if any(check.ties is False and check.product == PRODUCT_SEATS for check in checks):
         lines.append("  A seat line that doesn't tie usually means the seats bought or their prices in settings are out of date.")
     return "\n".join(lines)

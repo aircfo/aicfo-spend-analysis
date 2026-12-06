@@ -4,15 +4,16 @@ The page's script draws everything, so these tests read the built file: the data
 is hidden until the script or the viewer's rights say otherwise, and that nothing from the data
 can become markup.
 """
+
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
 
+import build_dashboard_page as builder
 import pytest
 
-import build_dashboard_page as builder
 from demo.acme import build_acme_demo
 from tests import test_page_data as workspaces
 
@@ -28,13 +29,13 @@ Json = dict[str, object]
 
 def embedded(page: str) -> object:
     start = page.index(DATA_OPENS) + len(DATA_OPENS)
-    return json.loads(page[start:page.index("</script>", start)])
+    return json.loads(page[start : page.index("</script>", start)])
 
 
 def around_the_data(page: str) -> str:
     """The page with the embedded data cut out: the template's own markup, styles and script."""
     start = page.index(DATA_OPENS) + len(DATA_OPENS)
-    return page[:start] + page[page.index("</script>", start):]
+    return page[:start] + page[page.index("</script>", start) :]
 
 
 def opening_tag(page: str, element_id: str) -> str:
@@ -43,7 +44,8 @@ def opening_tag(page: str, element_id: str) -> str:
     return found.group(0)
 
 
-def stages(dashboard: Json) -> dict[str, bool]:
+def stages(dashboard: object) -> dict[str, bool]:
+    assert isinstance(dashboard, dict)
     setup = dashboard["setup"]
     assert isinstance(setup, dict)
     return {stage["id"]: stage["done"] for stage in setup["stages"]}
@@ -83,7 +85,7 @@ def test_the_acme_page_is_built_from_the_keys_the_new_page_reads(acme: Json) -> 
 def test_a_ramp_only_page_carries_the_setup_stages_that_arent_done(ramp_only: Json) -> None:
     page = builder.build_page(ramp_only, TEMPLATE)
 
-    done = stages(embedded(page))  # type: ignore[arg-type]
+    done = stages(embedded(page))
     assert done["ramp"] is True
     assert [stage for stage, finished in done.items() if not finished] == ["usage_export", "seat_prices", "roster", "bills", "schedule"]
     assert not re.findall(r"__[A-Z_]+__", around_the_data(page))
@@ -92,7 +94,7 @@ def test_a_ramp_only_page_carries_the_setup_stages_that_arent_done(ramp_only: Js
 def test_a_mid_setup_page_carries_what_is_done_and_what_is_next(mid_setup: Json) -> None:
     page = builder.build_page(mid_setup, TEMPLATE)
 
-    done = stages(embedded(page))  # type: ignore[arg-type]
+    done = stages(embedded(page))
     assert (done["ramp"], done["usage_export"], done["seat_prices"], done["roster"]) == (True, True, True, False)
     assert embedded(page) == mid_setup
 
@@ -112,7 +114,7 @@ def test_the_tabs_are_overview_spend_forecast_savings_usage_with_settings_last()
 
 def test_settings_holds_the_drop_panel_and_the_roster() -> None:
     start = TEMPLATE.index('id="page-settings"')
-    settings = TEMPLATE[start:TEMPLATE.index("</main>", start)]
+    settings = TEMPLATE[start : TEMPLATE.index("</main>", start)]
 
     assert 'id="drop-panel"' in settings
     assert "Files for the Next Refresh" in settings
@@ -123,7 +125,7 @@ def test_settings_holds_the_drop_panel_and_the_roster() -> None:
 
 
 def test_settings_opens_only_after_the_viewer_is_known_to_be_an_editor() -> None:
-    script = TEMPLATE[TEMPLATE.index("</script>", TEMPLATE.index(DATA_OPENS)):]
+    script = TEMPLATE[TEMPLATE.index("</script>", TEMPLATE.index(DATA_OPENS)) :]
     shows = [match.start() for match in re.finditer(r'byId\("tab-page-settings"\)\.hidden = false', script)]
 
     assert shows, "nothing ever shows the Settings link"
@@ -133,8 +135,20 @@ def test_settings_opens_only_after_the_viewer_is_known_to_be_an_editor() -> None
 
 
 def test_no_value_is_ever_written_as_markup() -> None:
-    for unsafe in ("innerHTML", "outerHTML", "insertAdjacentHTML", "setHTMLUnsafe", "setHTML", "parseHTMLUnsafe", "DOMParser",
-                   "document.write", "createContextualFragment", "srcdoc", "eval(", "new Function"):
+    for unsafe in (
+        "innerHTML",
+        "outerHTML",
+        "insertAdjacentHTML",
+        "setHTMLUnsafe",
+        "setHTML",
+        "parseHTMLUnsafe",
+        "DOMParser",
+        "document.write",
+        "createContextualFragment",
+        "srcdoc",
+        "eval(",
+        "new Function",
+    ):
         assert unsafe not in TEMPLATE, f"the page uses {unsafe}"
 
 
@@ -145,7 +159,13 @@ def test_hostile_names_stay_inside_the_data_as_text(acme: Json) -> None:
     spend = hostile["spend"]
     usage = hostile["usage"]
     ahead = hostile["forecast_ahead"]
-    assert isinstance(about, dict) and isinstance(teams, dict) and isinstance(spend, dict) and isinstance(usage, dict) and isinstance(ahead, dict)
+    assert (
+        isinstance(about, dict)
+        and isinstance(teams, dict)
+        and isinstance(spend, dict)
+        and isinstance(usage, dict)
+        and isinstance(ahead, dict)
+    )
     about["company"] = HOSTILE
     teams["rows"][0]["team"] = HOSTILE
     spend["api_keys"][0]["api_key"] = HOSTILE
@@ -160,7 +180,7 @@ def test_hostile_names_stay_inside_the_data_as_text(acme: Json) -> None:
     assert "<img src=x" not in page
     assert "<title>&lt;img src=x onerror=&quot;alert(1)&quot;&gt;" in page
     start = page.index(DATA_OPENS) + len(DATA_OPENS)
-    assert "<" not in page[start:page.index("</script>", start)]
+    assert "<" not in page[start : page.index("</script>", start)]
 
 
 def test_a_hostile_name_cannot_turn_the_drop_control_on(acme: Json) -> None:
@@ -187,7 +207,7 @@ def test_the_page_stores_nothing_new_in_the_database() -> None:
 
 
 def test_both_themes_and_reduced_motion_are_designed() -> None:
-    assert '@media (prefers-color-scheme: dark)' in TEMPLATE
+    assert "@media (prefers-color-scheme: dark)" in TEMPLATE
     assert ':root:not([data-theme="light"])' in TEMPLATE
     assert ':root[data-theme="dark"]' in TEMPLATE
     for animated in re.finditer(r"animation:|transition:", TEMPLATE):

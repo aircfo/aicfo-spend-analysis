@@ -53,9 +53,7 @@ def daily_usage(
     names the caller shows.
     """
     name_of = team_name or _unchanged
-    return {
-        product: _daily(workspace, month, source, directory, notes, name_of) for product, source in SOURCE_OF.items()
-    }
+    return {product: _daily(workspace, month, source, directory, notes, name_of) for product, source in SOURCE_OF.items()}
 
 
 def _daily(
@@ -98,20 +96,17 @@ def _daily(
         previous_end, previous_totals = end, totals
     # One note for the run, however many days it happened on: credits can lower a total every day.
     if len(shrank) == 1:
-        (name, teams), = shrank.items()
+        ((name, teams),) = shrank.items()
         notes.append(f"{name} shows less than the download before it for {', '.join(sorted(teams))}, so those days count as $0")
     elif shrank:
         everyone = sorted({team for teams in shrank.values() for team in teams})
         notes.append(
-            f"{len(shrank)} downloads each show less than the download before it for {', '.join(everyone)}, "
-            "so those days count as $0"
+            f"{len(shrank)} downloads each show less than the download before it for {', '.join(everyone)}, so those days count as $0"
         )
     return DailySeries(daily, frozenset(observed), previous_totals)
 
 
-def _team_totals(
-    saved: SavedFile, source: str, directory: Directory, name_of: Callable[[str], str]
-) -> dict[str, Decimal]:
+def _team_totals(saved: SavedFile, source: str, directory: Directory, name_of: Callable[[str], str]) -> dict[str, Decimal]:
     totals: dict[str, Decimal] = {}
 
     def add(team: str, amount: Decimal) -> None:

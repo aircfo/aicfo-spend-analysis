@@ -128,7 +128,7 @@ def parse_vendor_spend(document: object, label: str) -> dict[str, Decimal]:
     rows hold a payee cell and an amount cell, or cut down to {"data": [{"payee", "amount"}]}.
     """
     response = document.get("response") if isinstance(document, dict) else None
-    table = (response if isinstance(response, dict) else document)
+    table = response if isinstance(response, dict) else document
     table = table.get("table") if isinstance(table, dict) else None
     spend: dict[str, Decimal] = {}
     if isinstance(table, dict):
@@ -199,9 +199,7 @@ def _list(document: object, key: str, label: str) -> list[object]:
         entries = document.get(key)
         if isinstance(entries, list):
             return list(entries)
-    raise InputError(
-        f'{label} should be Ramp\'s answer with a "{key}" list (join every page into that one list before saving)'
-    )
+    raise InputError(f'{label} should be Ramp\'s answer with a "{key}" list (join every page into that one list before saving)')
 
 
 def _object(value: object, label: str) -> dict[str, object]:

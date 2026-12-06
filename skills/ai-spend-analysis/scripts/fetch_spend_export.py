@@ -19,6 +19,7 @@ session and nothing to approve. It makes one kind of request, the GET behind the
 spend report button, and saves the bytes as received. That endpoint is UNDOCUMENTED and can change;
 every failure says so plainly, and the export button is always the fallback.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -69,9 +70,7 @@ def save_export(folder: Path, span: Span, content: bytes) -> int:
     download = inbox / f"{SOURCE}_{span[0]}_{span[1]}.csv"
     download.write_bytes(content)
     try:
-        return run_engine.main(
-            [str(folder), "save", SOURCE, "--start", str(span[0]), "--end", str(span[1]), "--file", str(download)]
-        )
+        return run_engine.main([str(folder), "save", SOURCE, "--start", str(span[0]), "--end", str(span[1]), "--file", str(download)])
     finally:
         download.unlink(missing_ok=True)
 

@@ -23,7 +23,13 @@ Visibility = Literal["team", "person"]
 VISIBILITIES: tuple[Visibility, ...] = ("team", "person")
 
 TOP_LEVEL_KEYS = (
-    "company_name", "visibility", "seats", "alerts", "known_changes", "api_cost_categories", "other_ai_vendors",
+    "company_name",
+    "visibility",
+    "seats",
+    "alerts",
+    "known_changes",
+    "api_cost_categories",
+    "other_ai_vendors",
     "seat_renewals",
 )
 KNOWN_CHANGE_KEYS = ("month", "team", "product", "amount_usd", "note")
@@ -116,16 +122,12 @@ def load_settings(workspace: Path) -> Settings:
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        raise SettingsError(
-            f"no settings file at {path}. Run `aicfo-spend init {workspace}` to create one."
-        ) from None
+        raise SettingsError(f"no settings file at {path}. Run `aicfo-spend init {workspace}` to create one.") from None
     try:
         # Dollar amounts stay exact: 25.10 is read as Decimal("25.10"), never a float.
         raw: object = json.loads(text, parse_float=Decimal)
     except json.JSONDecodeError as error:
-        raise SettingsError(
-            f"{path} isn't valid JSON (line {error.lineno}, column {error.colno}): {error.msg}"
-        ) from None
+        raise SettingsError(f"{path} isn't valid JSON (line {error.lineno}, column {error.colno}): {error.msg}") from None
     return parse_settings(raw)
 
 
@@ -226,9 +228,7 @@ def _object(value: object, where: str) -> dict[str, object]:
 def _reject_unknown_keys(values: Mapping[str, object], allowed: tuple[str, ...], where: str) -> None:
     unknown = sorted(set(values) - set(allowed))
     if unknown:
-        raise SettingsError(
-            f"{where} has unexpected keys {unknown}; the keys it can have are {list(allowed)}"
-        )
+        raise SettingsError(f"{where} has unexpected keys {unknown}; the keys it can have are {list(allowed)}")
 
 
 def _text(value: object, where: str) -> str:
@@ -293,9 +293,7 @@ def _alerts(value: object) -> AlertThresholds:
     return AlertThresholds(
         spike_multiple=_positive(fields.get("spike_multiple", defaults.spike_multiple), "alerts.spike_multiple"),
         spike_min_usd=_money(fields.get("spike_min_usd", defaults.spike_min_usd), "alerts.spike_min_usd"),
-        over_pace_percent=_positive(
-            fields.get("over_pace_percent", defaults.over_pace_percent), "alerts.over_pace_percent"
-        ),
+        over_pace_percent=_positive(fields.get("over_pace_percent", defaults.over_pace_percent), "alerts.over_pace_percent"),
     )
 
 
@@ -319,11 +317,13 @@ def _known_changes(value: object) -> tuple[KnownChange, ...]:
         # bool is a subclass of int in Python, so true/false must be ruled out first.
         if isinstance(amount, bool) or not isinstance(amount, (int, Decimal)):
             raise SettingsError(f"{where}.amount_usd must be a dollar amount, like 300 or -120.50")
-        changes.append(KnownChange(
-            month=month,
-            team=_text(fields.get("team"), f"{where}.team").strip(),
-            product=str(product),
-            amount_usd=Decimal(amount),
-            note=_text(fields.get("note", ""), f"{where}.note"),
-        ))
+        changes.append(
+            KnownChange(
+                month=month,
+                team=_text(fields.get("team"), f"{where}.team").strip(),
+                product=str(product),
+                amount_usd=Decimal(amount),
+                note=_text(fields.get("note", ""), f"{where}.note"),
+            )
+        )
     return tuple(changes)

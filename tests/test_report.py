@@ -92,8 +92,7 @@ def test_notes_when_a_newer_download_shows_less_than_an_earlier_one(workspace: P
     spend = build_month(workspace, SEPTEMBER, load_settings(workspace))
 
     assert (
-        "the newest Ramp API spend totals $10.00, less than an earlier download's $303.00; "
-        "check that the latest download is complete"
+        "the newest Ramp API spend totals $10.00, less than an earlier download's $303.00; check that the latest download is complete"
     ) in spend.notes
     assert team_totals(workspace)["Engineering"] == Decimal("35.00")
 
@@ -109,9 +108,7 @@ def test_an_older_download_it_cannot_read_only_earns_a_note(workspace: Path) -> 
     assert sum(row.amount_usd for row in spend.rows) == Decimal("483.00")
 
 
-def test_report_command_writes_a_spend_table_that_adds_up(
-    workspace: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_report_command_writes_a_spend_table_that_adds_up(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["report", str(workspace), "2026-09"]) == 0
 
     with (workspace / "out/2026-09/spend.csv").open(newline="", encoding="utf-8") as handle:
@@ -149,9 +146,7 @@ def test_save_command_explains_bad_arguments(
     assert message in capsys.readouterr().err
 
 
-def test_save_command_refuses_a_folder_that_isnt_a_workspace(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_save_command_refuses_a_folder_that_isnt_a_workspace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert main(["save", str(tmp_path), "ramp-api-keys", "--start", "2026-09-01", "--file", "x.json"]) == 1
 
     assert "isn't a workspace" in capsys.readouterr().err
@@ -180,10 +175,7 @@ def test_spend_no_current_key_carries_says_which_vendor_and_the_usual_cause(tmp_
 
     summary = summarize(build_month(folder, SEPTEMBER, load_settings(folder)))
 
-    assert (
-        "  API spend not tied to a current key: $125.00 (anthropic $125.00), usually a key deleted or rotated this month"
-        in summary
-    )
+    assert "  API spend not tied to a current key: $125.00 (anthropic $125.00), usually a key deleted or rotated this month" in summary
 
 
 def test_keys_adding_up_to_clearly_more_than_ramps_total_earn_a_note(tmp_path: Path) -> None:
@@ -214,8 +206,7 @@ def test_says_so_when_no_provider_totals_are_saved(tmp_path: Path) -> None:
     spend = build_month(folder, SEPTEMBER, load_settings(folder))
 
     assert (
-        "no Ramp provider totals are saved for 2026-09-01 to 2026-09-30, so API spend Ramp can't tie to a key isn't counted"
-        in spend.notes
+        "no Ramp provider totals are saved for 2026-09-01 to 2026-09-30, so API spend Ramp can't tie to a key isn't counted" in spend.notes
     )
 
 
@@ -242,11 +233,13 @@ def test_change_from_last_month_shows_each_teams_move(workspace: Path) -> None:
     lines = change.splitlines()
     assert lines[0] == "Change from 2026-08"
     assert next(line for line in lines if line.startswith("Engineering")).split() == [
-        "Engineering", "$175.00", "$325.00", "+$150.00", "(+86%)"
+        "Engineering",
+        "$175.00",
+        "$325.00",
+        "+$150.00",
+        "(+86%)",
     ]
-    assert next(line for line in lines if line.startswith("Total")).split() == [
-        "Total", "$285.00", "$483.00", "+$198.00", "(+69%)"
-    ]
+    assert next(line for line in lines if line.startswith("Total")).split() == ["Total", "$285.00", "$483.00", "+$198.00", "(+69%)"]
     assert "  claude-opus: $60.00 to $100.50, +$40.50 (+68%)" in lines
     assert "  claude-sonnet: $0.00 to $4.50, +$4.50 (new)" in lines
     assert "By person" not in change
@@ -308,9 +301,7 @@ def test_a_team_that_spent_the_same_shows_no_change(workspace: Path) -> None:
     assert next(line for line in change.splitlines() if line.startswith("Engineering")).endswith("no change")
 
 
-def test_report_still_succeeds_when_last_months_files_cant_be_read(
-    workspace: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_report_still_succeeds_when_last_months_files_cant_be_read(workspace: Path, capsys: pytest.CaptureFixture[str]) -> None:
     broken = workspace / "raw/2026-08/ramp-api-keys_2026-08-31_2026-08-31_saved-20260901T090000Z.json"
     broken.parent.mkdir(parents=True, exist_ok=True)
     broken.write_bytes(ramp_keys_answer())

@@ -76,9 +76,7 @@ def build_usage(workspace: Path, month: Month) -> MonthUsage:
     notes: list[str] = []
     people_file = read_people_file(workspace)
     directory = month_directory(workspace, month, people_file, [])
-    seat_holders = {
-        row.email: directory.place_person(row.email).team for row in people_file if row.vendor == "anthropic"
-    }
+    seat_holders = {row.email: directory.place_person(row.email).team for row in people_file if row.vendor == "anthropic"}
     export = fullest_in_month(saved_files(workspace, CLAUDE_SPEND_EXPORT, month), month)
     if export is None and not saved_files(workspace, CLAUDE_SPEND_EXPORT):
         notes.append("not set up yet: who uses Claude, and how much, comes from the claude.ai spend export, and none is saved")
@@ -146,8 +144,9 @@ def write_usage_csv(usage: MonthUsage, path: Path) -> None:
         writer = csv.writer(handle)
         writer.writerow(COLUMNS)
         for row in usage.rows:
-            writer.writerow([row.person, row.team, row.product, row.model, row.requests, row.fresh_tokens,
-                             row.cache_read_tokens, f"{row.extra_usd:f}"])
+            writer.writerow(
+                [row.person, row.team, row.product, row.model, row.requests, row.fresh_tokens, row.cache_read_tokens, f"{row.extra_usd:f}"]
+            )
 
 
 # An agent reads this summary, and an export chooses its own product and model names, so
@@ -182,8 +181,10 @@ def summarize_usage(usage: MonthUsage) -> str:
     lines += ["", "  By product:"]
     lines += _busiest(
         by_product,
-        lambda product, totals: f"    {product}: {totals.fresh_tokens / fresh:.0%} of fresh tokens, "
-        f"{people(len(totals.people))}, ${totals.extra_usd:,.2f} extra usage",
+        lambda product, totals: (
+            f"    {product}: {totals.fresh_tokens / fresh:.0%} of fresh tokens, "
+            f"{people(len(totals.people))}, ${totals.extra_usd:,.2f} extra usage"
+        ),
     )
     lines += ["", "  By model:"]
     lines += _busiest(

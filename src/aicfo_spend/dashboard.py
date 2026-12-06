@@ -25,8 +25,8 @@ from aicfo_spend.errors import InputError
 from aicfo_spend.forecast import USAGE_PRODUCTS, Forecast, forecast_after, known_change_note
 from aicfo_spend.months import Month
 from aicfo_spend.names import OTHER_SMALL_TEAMS, bounded
-from aicfo_spend.page_data import Context, api_keys, api_keys_summary, page_sections, savings_extras, usage_extras
 from aicfo_spend.pace import Pace, pace_of
+from aicfo_spend.page_data import Context, api_keys, api_keys_summary, page_sections, savings_extras, usage_extras
 from aicfo_spend.raw_store import RAMP_PEOPLE, saved_files, snapshot_for
 from aicfo_spend.recommendations import (
     BUNDLES,
@@ -102,19 +102,29 @@ def build_dashboard(workspace: Path, settings: Settings, month: Month, today: da
     # The same gap can surface in the month, its pace and the forecast; say it once.
     # A known change's note is the operator's own words and its team may be one that folds, so
     # the team view says only the folded team and the amount.
-    change_notes = [
-        known_change_note(team_name(team), change, with_note=show_people)
-        for team, change in forecast.known_changes
-    ]
+    change_notes = [known_change_note(team_name(team), change, with_note=show_people) for team, change in forecast.known_changes]
     notes = list(dict.fromkeys([*notes, *pace.notes, *forecast.notes, *change_notes]))
     people_names = _people_names(workspace, month)
     forecast_by_team = _forecast_by_team(pace, team_name)
     context = Context(
-        workspace=workspace, settings=settings, month=month, today=today, spend=spend, previous=previous,
-        rows=rows, previous_rows=renamed(previous.rows, team_name), pace=pace, forecast=forecast, usage=usage,
-        people_file=read_people_file(workspace), people_names=people_names, team_name=team_name,
-        show_people=show_people, done=frozenset(done_stages(workspace, settings, today)),
-        forecast_by_team=forecast_by_team, build_month=lambda earlier: build_month(workspace, earlier, settings),
+        workspace=workspace,
+        settings=settings,
+        month=month,
+        today=today,
+        spend=spend,
+        previous=previous,
+        rows=rows,
+        previous_rows=renamed(previous.rows, team_name),
+        pace=pace,
+        forecast=forecast,
+        usage=usage,
+        people_file=read_people_file(workspace),
+        people_names=people_names,
+        team_name=team_name,
+        show_people=show_people,
+        done=frozenset(done_stages(workspace, settings, today)),
+        forecast_by_team=forecast_by_team,
+        build_month=lambda earlier: build_month(workspace, earlier, settings),
         not_set_up=_not_set_up(workspace, settings, pace, forecast),
     )
     spend_section = _spend_section(spend, rows, show_people)
@@ -168,10 +178,12 @@ def _not_set_up(workspace: Path, settings: Settings, pace: Pace, forecast: Forec
 def _setup_section(workspace: Path, settings: Settings, today: date) -> Json:
     """Which setup stages are done, for the page's checklist. The words are the engine's own and
     name no one, so both views show the same thing."""
-    return {"stages": [
-        {"id": stage.id, "label": stage.label, "done": stage.done, "adds": stage.adds}
-        for stage in setup_stages(workspace, settings, today)
-    ]}
+    return {
+        "stages": [
+            {"id": stage.id, "label": stage.label, "done": stage.done, "adds": stage.adds}
+            for stage in setup_stages(workspace, settings, today)
+        ]
+    }
 
 
 def write_dashboard(workspace: Path, month: Month, dashboard: Json) -> Path:
@@ -247,13 +259,9 @@ def _spend_section(spend: MonthSpend, rows: list[SpendRow], show_people: bool) -
         "total_cents": _total_cents(by_team),
         "by_team": _table("team", by_team, team_order(by_team)),
         "by_vendor": _table("vendor", by_vendor, sorted(by_vendor, key=lambda vendor: -total(by_vendor[vendor]))),
-        "unassigned_by_reason": [
-            {"reason": reason, "total_cents": cents(amount)} for reason, amount in sorted(unassigned.items())
-        ],
+        "unassigned_by_reason": [{"reason": reason, "total_cents": cents(amount)} for reason, amount in sorted(unassigned.items())],
         # What API spend was for. A category names no one, so the team view shows it too.
-        "api_by_cost_category": [
-            {"category": category, "total_cents": cents(amount)} for category, amount in api_by_cost_category(rows)
-        ],
+        "api_by_cost_category": [{"category": category, "total_cents": cents(amount)} for category, amount in api_by_cost_category(rows)],
     }
     if show_people:
         by_person = totals_by((row for row in rows if row.person), lambda row: row.person)
@@ -269,8 +277,7 @@ def _spend_section(spend: MonthSpend, rows: list[SpendRow], show_people: bool) -
         # Spend no current key carries is in Unassigned by reason; this table is the keys themselves.
         api_rows = sorted((row for row in rows if row.api_key), key=lambda row: -row.amount_usd)
         section["api_keys"] = [
-            {"api_key": row.api_key, "vendor": row.vendor, "owner": row.person, "team": row.team,
-             "total_cents": cents(row.amount_usd)}
+            {"api_key": row.api_key, "vendor": row.vendor, "owner": row.person, "team": row.team, "total_cents": cents(row.amount_usd)}
             for row in api_rows
         ]
     return section
@@ -360,9 +367,12 @@ def _usage_section(context: Context) -> Json | None:
         "active_seat_holders": len(active),
         "busiest_tenth_share_percent": None if share is None else int((share * 100).quantize(Decimal(1), ROUND_HALF_UP)),
         "by_team": [
-            {"team": team, "seat_holders": len(holders_by_team.get(team, [])),
-             "active_seat_holders": sum(person in active for person in holders_by_team.get(team, [])),
-             **_usage_cells(by_team.get(team, Totals()))}
+            {
+                "team": team,
+                "seat_holders": len(holders_by_team.get(team, [])),
+                "active_seat_holders": sum(person in active for person in holders_by_team.get(team, [])),
+                **_usage_cells(by_team.get(team, Totals())),
+            }
             for team in teams
         ],
         "by_product": [
@@ -370,8 +380,7 @@ def _usage_section(context: Context) -> Json | None:
             for product, totals in sorted(by_product.items(), key=lambda item: -item[1].fresh_tokens)
         ],
         "by_model": [
-            {"model": model, **_usage_cells(totals)}
-            for model, totals in sorted(by_model.items(), key=lambda item: -item[1].fresh_tokens)
+            {"model": model, **_usage_cells(totals)} for model, totals in sorted(by_model.items(), key=lambda item: -item[1].fresh_tokens)
         ],
         # How many products and models the team view leaves out for having fewer than 3 people.
         "left_out": {
@@ -384,16 +393,24 @@ def _usage_section(context: Context) -> Json | None:
         # Seat holders who never used Claude are listed too, from the roster.
         team_of = {row.person: row.team for row in usage.rows} | usage.seat_holders
         section["by_person"] = [
-            {"person": person, "team": team_name(team_of[person]), "claude_seat_holder": person in usage.seat_holders,
-             **_usage_cells(by_person.get(person, Totals()))}
+            {
+                "person": person,
+                "team": team_name(team_of[person]),
+                "claude_seat_holder": person in usage.seat_holders,
+                **_usage_cells(by_person.get(person, Totals())),
+            }
             for person in sorted(team_of, key=lambda person: -by_person.get(person, Totals()).fresh_tokens)
         ]
     return {**section, **usage_extras(context, product_rows, model_rows)}
 
 
 def _usage_cells(totals: Totals) -> Json:
-    return {"requests": totals.requests, "fresh_tokens": totals.fresh_tokens,
-            "cache_read_tokens": totals.cache_read_tokens, "extra_usage_cents": cents(totals.extra_usd)}
+    return {
+        "requests": totals.requests,
+        "fresh_tokens": totals.fresh_tokens,
+        "cache_read_tokens": totals.cache_read_tokens,
+        "extra_usage_cents": cents(totals.extra_usd),
+    }
 
 
 def _seat_types(settings: Settings, people_file: list[PeopleFileRow], usage: MonthUsage) -> Json:
@@ -405,9 +422,13 @@ def _seat_types(settings: Settings, people_file: list[PeopleFileRow], usage: Mon
     active = Counter((row.vendor, row.seat_type) for row in people_file if row.vendor and row.email in using)
     return {
         vendor: [
-            {"seat_type": seat_type, "bought": plan.bought, "held": held[(vendor, seat_type)],
-             "active": active[(vendor, seat_type)] if vendor == "anthropic" and usage.covers else None,
-             "price_cents": cents(plan.price_usd)}
+            {
+                "seat_type": seat_type,
+                "bought": plan.bought,
+                "held": held[(vendor, seat_type)],
+                "active": active[(vendor, seat_type)] if vendor == "anthropic" and usage.covers else None,
+                "price_cents": cents(plan.price_usd),
+            }
             for seat_type, plan in sorted(plans.items())
         ]
         for vendor, plans in sorted(settings.seats.items())
@@ -426,14 +447,18 @@ def _history_section(workspace: Path, settings: Settings, month: Month, previous
         if not spend.coverage:
             continue
         by_product = {product: sum((row.amount_usd for row in spend.rows if row.product == product), ZERO) for product in PRODUCTS}
-        history.append({
-            "month": spend.month.label,
-            "total_cents": sum(cents(amount) for amount in by_product.values()),
-            **{f"{product.replace(' ', '_')}_cents": cents(amount) for product, amount in by_product.items()},
-            # Whole only if every usage product the folder has ever saved covers the month to its
-            # last day: a month with the export saved but no Ramp download is part of a month.
-            "whole": all(product in spend.coverage and spend.coverage[product][1] == spend.month.last_day for product in saved_products),
-        })
+        history.append(
+            {
+                "month": spend.month.label,
+                "total_cents": sum(cents(amount) for amount in by_product.values()),
+                **{f"{product.replace(' ', '_')}_cents": cents(amount) for product, amount in by_product.items()},
+                # Whole only if every usage product the folder has ever saved covers the month to its
+                # last day: a month with the export saved but no Ramp download is part of a month.
+                "whole": all(
+                    product in spend.coverage and spend.coverage[product][1] == spend.month.last_day for product in saved_products
+                ),
+            }
+        )
     return history
 
 
@@ -461,10 +486,22 @@ def _savings_section(context: Context) -> Json:
 
     def history(person: str) -> list[Json]:
         if person:
-            return [{"month": read.label, "requests": by_person.get(person, PersonMonth()).requests,
-                     "extra_cents": cents(by_person.get(person, PersonMonth()).extra_usd)} for read, by_person in months]
-        return [{"month": read.label, "requests": sum(use.requests for use in by_person.values()),
-                 "extra_cents": cents(sum((use.extra_usd for use in by_person.values()), ZERO))} for read, by_person in months]
+            return [
+                {
+                    "month": read.label,
+                    "requests": by_person.get(person, PersonMonth()).requests,
+                    "extra_cents": cents(by_person.get(person, PersonMonth()).extra_usd),
+                }
+                for read, by_person in months
+            ]
+        return [
+            {
+                "month": read.label,
+                "requests": sum(use.requests for use in by_person.values()),
+                "extra_cents": cents(sum((use.extra_usd for use in by_person.values()), ZERO)),
+            }
+            for read, by_person in months
+        ]
 
     ledger = read_ledger(workspace)
     decided = {(item.person, item.action) for item in ledger if item.status in (DONE, DECLINED)}
@@ -473,17 +510,31 @@ def _savings_section(context: Context) -> Json:
     results = outcomes(workspace, settings, ledger, today)
     return {
         "open": [
-            {"person": item.person, "action": item.action, "from_seat": item.from_seat, "to_seat": item.to_seat,
-             "monthly_cents": cents(item.monthly_usd) if item.monthly_usd is not None else None,
-             "at_most": item.action == UPGRADE, "why": item.why, "months": history(item.person)}
+            {
+                "person": item.person,
+                "action": item.action,
+                "from_seat": item.from_seat,
+                "to_seat": item.to_seat,
+                "monthly_cents": cents(item.monthly_usd) if item.monthly_usd is not None else None,
+                "at_most": item.action == UPGRADE,
+                "why": item.why,
+                "months": history(item.person),
+            }
             for item in sorted(shown, key=lambda item: (-(item.monthly_usd or ZERO), item.action != BUNDLES))
         ],
         "about_people": len(open_items) - len(shown),
         "done": [
-            {"person": result.recommendation.person if show_people else "", "action": result.recommendation.action,
-             "saved_cents": cents(result.saved_usd), "months": result.months, "problem": result.problem}
+            {
+                "person": result.recommendation.person if show_people else "",
+                "action": result.recommendation.action,
+                "saved_cents": cents(result.saved_usd),
+                "months": result.months,
+                "problem": result.problem,
+            }
             for result in results
-        ] if show_people else [],
+        ]
+        if show_people
+        else [],
         "saved_cents": sum(cents(result.saved_usd) for result in results),
         # With nothing to show because the rules can't run yet, the reason is the whole message.
         "notes": [] if waiting_on and not shown else notes,

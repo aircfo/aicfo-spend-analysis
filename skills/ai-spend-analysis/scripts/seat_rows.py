@@ -22,6 +22,7 @@ is named so the operator can say which team they're on.
 --existing is the seat roster as ArtifactData saved it with `out_dir`. Anyone already on it is
 left out, so a refresh adds only people new to Ramp and never overwrites a seat someone set.
 """
+
 from __future__ import annotations
 
 import json
@@ -102,7 +103,7 @@ def write_batches(rows: list[Row], out: Path) -> list[Path]:
     batches = []
     for number, start in enumerate(range(0, len(writes), BATCH_SIZE), start=1):
         batch = out / f"batch-{number}.json"
-        batch.write_text(json.dumps(writes[start:start + BATCH_SIZE], indent=1), encoding="utf-8")
+        batch.write_text(json.dumps(writes[start : start + BATCH_SIZE], indent=1), encoding="utf-8")
         batches.append(batch)
     return batches
 
@@ -119,7 +120,7 @@ def existing_emails(path: Path) -> set[str]:
 def read_members(path: Path) -> dict[str, dict[str, str]]:
     document = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(document, dict):
-        raise SeatRowsError("the member lists file should hold {\"anthropic\": {email: seat type}, ...}")
+        raise SeatRowsError('the member lists file should hold {"anthropic": {email: seat type}, ...}')
     members: dict[str, dict[str, str]] = {}
     for vendor, listed in document.items():
         if not isinstance(listed, dict):
@@ -137,9 +138,7 @@ def read_defaults(folder: Path) -> dict[str, str]:
     return {str(vendor).lower(): str(seat).strip() for vendor, seat in defaults.items()}
 
 
-def _unpriced(
-    vendors: list[str], priced: dict[str, set[str]], defaults: dict[str, str], members: dict[str, dict[str, str]]
-) -> list[str]:
+def _unpriced(vendors: list[str], priced: dict[str, set[str]], defaults: dict[str, str], members: dict[str, dict[str, str]]) -> list[str]:
     problems = []
     for vendor in vendors:
         allowed = priced[vendor] | {NO_SEAT}
@@ -167,12 +166,10 @@ def main(argv: Sequence[str]) -> int:
         raise SystemExit(__doc__)
     folder, out = Path(positional[0]).expanduser(), Path(positional[1]).expanduser()
     try:
-        members_file, existing_rows = options["--members"], options["--existing"]
+        members_file, existing_rows = options.get("--members"), options.get("--existing")
         members = read_members(Path(members_file).expanduser()) if members_file else {}
         existing = existing_emails(Path(existing_rows).expanduser()) if existing_rows else set()
-        rows, notes = build_rows(
-            roster.ramp_users(folder), roster.priced_seats(folder), read_defaults(folder), members, existing
-        )
+        rows, notes = build_rows(roster.ramp_users(folder), roster.priced_seats(folder), read_defaults(folder), members, existing)
     except SeatRowsError as error:
         raise SystemExit(f"seat_rows: {error}") from None
     batches = write_batches(rows, out)

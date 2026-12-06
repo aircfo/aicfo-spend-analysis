@@ -5,6 +5,7 @@ records every read and write of the page's database. So these check who is shown
 read for whom, and exactly what a click writes; they don't check Claude's real database rules,
 which the skill proves on the published page.
 """
+
 from __future__ import annotations
 
 import json
@@ -21,8 +22,14 @@ SEATS: Json = {
     "sam-cho": {"name": "Sam Cho", "email": "sam.cho@acme.example", "team": "Engineering", "anthropic": "premium", "openai": "business"},
 }
 WAITING_EXPORT: Json = {
-    "type": "drop", "format": 1, "kind": "export", "name": "spend-report-2026-11-01-to-2026-11-20.csv",
-    "size": 120, "parts": 1, "dropped_on": "2026-11-21", "state": "waiting",
+    "type": "drop",
+    "format": 1,
+    "kind": "export",
+    "name": "spend-report-2026-11-01-to-2026-11-20.csv",
+    "size": 120,
+    "parts": 1,
+    "dropped_on": "2026-11-21",
+    "state": "waiting",
 }
 EXPORT_FILE: Json = {"name": "spend-report-acme-2026-11-01-to-2026-11-23.csv", "text": "user_email,product,model\n" + "x" * 400}
 CURSOR_YEARLY: Json = {"vendor": "Cursor", "included": True, "billing": "yearly"}
@@ -142,8 +149,14 @@ def test_a_roster_name_holding_markup_is_shown_as_the_text_it_is(page: Path) -> 
 
 @needs_node
 def test_a_dropped_files_name_holding_markup_is_shown_as_the_text_it_is(page: Path) -> None:
-    drop = {**WAITING_EXPORT, "name": HOSTILE + ".csv", "state": "refused", "reason": HOSTILE, "kind": HOSTILE,
-            "prices": [{"vendor": HOSTILE, "seat_type": HOSTILE, "invoice_usd": "30.00", "settings_usd": "25.00"}]}
+    drop = {
+        **WAITING_EXPORT,
+        "name": HOSTILE + ".csv",
+        "state": "refused",
+        "reason": HOSTILE,
+        "kind": HOSTILE,
+        "prices": [{"vendor": HOSTILE, "seat_type": HOSTILE, "invoice_usd": "30.00", "settings_usd": "25.00"}],
+    }
     did = run_page(page, editor(inbox={"drop-1": drop}))
 
     assert did["markup"] == []
@@ -167,18 +180,26 @@ def test_the_roster_has_nothing_to_change_until_edit_roster_is_clicked(page: Pat
     assert open_fields(before) == []
     assert "Claude Standard" not in shown_in(before)["roster-body"] and "Standard" in shown_in(before)["roster-body"]
     assert sorted(open_fields(after)) == [
-        "seat-anthropic-pat-lee", "seat-anthropic-sam-cho", "seat-openai-pat-lee", "seat-openai-sam-cho",
+        "seat-anthropic-pat-lee",
+        "seat-anthropic-sam-cho",
+        "seat-openai-pat-lee",
+        "seat-openai-sam-cho",
     ]
     assert writes(after) == []
 
 
 @needs_node
 def test_saving_a_correction_updates_that_one_field_of_that_one_person(page: Path) -> None:
-    did = run_page(page, editor(steps=[
-        {"click": "roster-edit"},
-        {"set": "seat-anthropic-pat-lee", "value": "premium", "fire": "change"},
-        {"click": "roster-save"},
-    ]))
+    did = run_page(
+        page,
+        editor(
+            steps=[
+                {"click": "roster-edit"},
+                {"set": "seat-anthropic-pat-lee", "value": "premium", "fire": "change"},
+                {"click": "roster-save"},
+            ]
+        ),
+    )
 
     # An update of one field: setting the row would wipe the name, team and the other vendor's seat.
     assert writes(did) == [{"op": "update", "path": "seats/pat-lee", "data": {"anthropic": "premium"}}]
@@ -188,22 +209,33 @@ def test_saving_a_correction_updates_that_one_field_of_that_one_person(page: Pat
 
 @needs_node
 def test_undo_changes_writes_nothing(page: Path) -> None:
-    did = run_page(page, editor(steps=[
-        {"click": "roster-edit"},
-        {"set": "seat-anthropic-pat-lee", "value": "premium", "fire": "change"},
-        {"click": "roster-undo"},
-    ]))
+    did = run_page(
+        page,
+        editor(
+            steps=[
+                {"click": "roster-edit"},
+                {"set": "seat-anthropic-pat-lee", "value": "premium", "fire": "change"},
+                {"click": "roster-undo"},
+            ]
+        ),
+    )
 
     assert writes(did) == [] and open_fields(did) == []
 
 
 @needs_node
 def test_a_save_the_database_refuses_says_the_row_is_gone_or_access_was_lost(page: Path) -> None:
-    did = run_page(page, editor(refuse_writes=True, steps=[
-        {"click": "roster-edit"},
-        {"set": "seat-openai-sam-cho", "value": "none", "fire": "change"},
-        {"click": "roster-save"},
-    ]))
+    did = run_page(
+        page,
+        editor(
+            refuse_writes=True,
+            steps=[
+                {"click": "roster-edit"},
+                {"set": "seat-openai-sam-cho", "value": "none", "fire": "change"},
+                {"click": "roster-save"},
+            ],
+        ),
+    )
 
     assert shown_in(did)["roster-status"] == (
         "Not saved: the row is gone, or you no longer have edit access. Reload the page; if it still fails, "
@@ -223,7 +255,11 @@ def test_with_the_switch_off_an_editor_is_told_how_to_set_drop_offs_up_and_no_fi
     listeners = did["listeners"]
     assert isinstance(listeners, dict)
 
-    assert hidden(did, "drop-zone") and not hidden(did, "tab-page-settings") and shown["drop-body"].startswith("Dropping files isn't set up for this page yet.")
+    assert (
+        hidden(did, "drop-zone")
+        and not hidden(did, "tab-page-settings")
+        and shown["drop-body"].startswith("Dropping files isn't set up for this page yet.")
+    )
     assert sorted(str(op["collection"]) for op in ops(did, "read")) == ["seats", "tools"]
     assert writes(did) == []
     # Nothing listens for a file at all: not the box, not the button, not the page around them.
@@ -244,7 +280,12 @@ def test_a_dropped_export_is_stored_as_its_parts_first_and_its_record_last(page:
     data = record["data"]
     assert isinstance(data, dict)
     assert (data["type"], data["kind"], data["name"], data["parts"], data["state"], data["size"]) == (
-        "drop", "export", EXPORT_FILE["name"], 3, "waiting", 400_025,
+        "drop",
+        "export",
+        EXPORT_FILE["name"],
+        3,
+        "waiting",
+        400_025,
     )
     assert all(stored_in(op)["type"] == "part" for op in stored[:3])
     assert shown_in(did)["drop-status"] == "Stored 1 file."
@@ -273,14 +314,17 @@ def test_a_pdf_in_name_only_is_turned_away(page: Path) -> None:
     assert stored_in(writes(stored)[-1])["kind"] == "invoice"
 
 
-@pytest.mark.parametrize("name, problem", [
-    ("spend-report-2026-02-01-to-2026-02-30.csv", "is named for days that aren't on the calendar."),
-    ("spend-report-2026-13-01-to-2026-13-09.csv", "is named for days that aren't on the calendar."),
-    ("spend-report-2026-11-20-to-2026-11-01.csv", "is named for days that aren't on the calendar."),
-    ("spend-report-2026-11-05-to-2026-11-20.csv", "has to start on a month's 1st and stay within that month."),
-    ("spend-report.csv", "isn't named for the days it covers."),
-    ("notes.txt", "isn't a CSV or a PDF."),
-])
+@pytest.mark.parametrize(
+    "name, problem",
+    [
+        ("spend-report-2026-02-01-to-2026-02-30.csv", "is named for days that aren't on the calendar."),
+        ("spend-report-2026-13-01-to-2026-13-09.csv", "is named for days that aren't on the calendar."),
+        ("spend-report-2026-11-20-to-2026-11-01.csv", "is named for days that aren't on the calendar."),
+        ("spend-report-2026-11-05-to-2026-11-20.csv", "has to start on a month's 1st and stay within that month."),
+        ("spend-report.csv", "isn't named for the days it covers."),
+        ("notes.txt", "isn't a CSV or a PDF."),
+    ],
+)
 @needs_node
 def test_an_export_named_for_days_that_cant_be_is_turned_away(page: Path, name: str, problem: str) -> None:
     did = run_page(page, editor(steps=[{"drop": "drop-zone", "files": [{"name": name, "text": "a,b\n1,2\n"}]}]))
@@ -299,8 +343,13 @@ def test_a_store_the_database_refuses_takes_back_what_it_wrote_and_says_why(page
 
 @needs_node
 def test_removing_a_waiting_file_deletes_its_record_before_its_parts(page: Path) -> None:
-    did = run_page(page, editor(inbox={"drop-1": WAITING_EXPORT, "drop-1.part-001": {"type": "part", "content": "eA=="}},
-                                steps=[{"click": {"within": "drop-body", "text": "Remove"}}]))
+    did = run_page(
+        page,
+        editor(
+            inbox={"drop-1": WAITING_EXPORT, "drop-1.part-001": {"type": "part", "content": "eA=="}},
+            steps=[{"click": {"within": "drop-body", "text": "Remove"}}],
+        ),
+    )
 
     assert [(op["op"], op["path"]) for op in writes(did)] == [("delete", "inbox/drop-1"), ("delete", "inbox/drop-1.part-001")]
     assert shown_in(did)["drop-status"] == "Removed."
@@ -327,11 +376,16 @@ def test_an_editor_sees_each_tool_with_what_was_paid_and_nothing_to_change_until
 
 @needs_node
 def test_changing_a_tool_writes_nothing_until_save_is_pressed(page: Path) -> None:
-    did = run_page(page, editor(steps=[
-        {"click": "tools-edit"},
-        {"tick": "tool-included-tool-granola", "on": False},
-        {"set": "tool-billing-tool-cursor", "value": "yearly", "fire": "change"},
-    ]))
+    did = run_page(
+        page,
+        editor(
+            steps=[
+                {"click": "tools-edit"},
+                {"tick": "tool-included-tool-granola", "on": False},
+                {"set": "tool-billing-tool-cursor", "value": "yearly", "fire": "change"},
+            ]
+        ),
+    )
 
     assert writes(did) == []
     assert "tool-included-tool-granola" in open_fields(did) and "tool-billing-tool-cursor" in open_fields(did)
@@ -340,12 +394,17 @@ def test_changing_a_tool_writes_nothing_until_save_is_pressed(page: Path) -> Non
 
 @needs_node
 def test_saving_writes_only_the_tools_that_changed_with_their_name_and_two_choices(page: Path) -> None:
-    did = run_page(page, editor(steps=[
-        {"click": "tools-edit"},
-        {"tick": "tool-included-tool-granola", "on": False},
-        {"set": "tool-billing-tool-cursor", "value": "yearly", "fire": "change"},
-        {"click": "tools-save"},
-    ]))
+    did = run_page(
+        page,
+        editor(
+            steps=[
+                {"click": "tools-edit"},
+                {"tick": "tool-included-tool-granola", "on": False},
+                {"set": "tool-billing-tool-cursor", "value": "yearly", "fire": "change"},
+                {"click": "tools-save"},
+            ]
+        ),
+    )
     shown = shown_in(did)
 
     assert [(op["op"], op["path"], op["data"]) for op in writes(did)] == [
@@ -364,12 +423,17 @@ def test_saving_writes_only_the_tools_that_changed_with_their_name_and_two_choic
 
 @needs_node
 def test_a_choice_put_back_to_what_it_was_is_not_a_change(page: Path) -> None:
-    did = run_page(page, editor(steps=[
-        {"click": "tools-edit"},
-        {"tick": "tool-included-tool-granola", "on": False},
-        {"tick": "tool-included-tool-granola", "on": True},
-        {"click": "tools-save"},
-    ]))
+    did = run_page(
+        page,
+        editor(
+            steps=[
+                {"click": "tools-edit"},
+                {"tick": "tool-included-tool-granola", "on": False},
+                {"tick": "tool-included-tool-granola", "on": True},
+                {"click": "tools-save"},
+            ]
+        ),
+    )
 
     assert writes(did) == [] and shown_in(did)["tools-undo"] == "Done"
 
@@ -384,12 +448,18 @@ def test_stored_tool_rows_that_arent_one_of_the_choices_are_ignored_and_never_sh
         "tool-granola": {"vendor": "Granola", "included": False, "billing": "yearly", "note": HOSTILE},
         "junk": "not a row at all",
     }
-    did = run_page(page, editor(tools=stored, steps=[
-        {"click": "tools-edit"},
-        # A field made to hold something that isn't offered changes nothing.
-        {"set": "tool-billing-tool-cursor", "value": HOSTILE, "fire": "change"},
-        {"click": "tools-save"},
-    ]))
+    did = run_page(
+        page,
+        editor(
+            tools=stored,
+            steps=[
+                {"click": "tools-edit"},
+                # A field made to hold something that isn't offered changes nothing.
+                {"set": "tool-billing-tool-cursor", "value": HOSTILE, "fire": "change"},
+                {"click": "tools-save"},
+            ],
+        ),
+    )
     shown = shown_in(did)
 
     assert did["markup"] == [] and "onerror" not in "\n".join(shown.values())
@@ -401,11 +471,17 @@ def test_stored_tool_rows_that_arent_one_of_the_choices_are_ignored_and_never_sh
 
 @needs_node
 def test_a_refused_tool_save_says_what_to_do_and_keeps_the_change_on_screen(page: Path) -> None:
-    did = run_page(page, editor(refuse_writes=True, steps=[
-        {"click": "tools-edit"},
-        {"tick": "tool-included-tool-cursor", "on": False},
-        {"click": "tools-save"},
-    ]))
+    did = run_page(
+        page,
+        editor(
+            refuse_writes=True,
+            steps=[
+                {"click": "tools-edit"},
+                {"tick": "tool-included-tool-cursor", "on": False},
+                {"click": "tools-save"},
+            ],
+        ),
+    )
 
     assert shown_in(did)["tools-status"] == (
         "Not saved: you no longer have edit access. Reload the page; if it still fails, ask whoever shared it for edit access."
@@ -440,19 +516,34 @@ def with_tools(acme: Json, rows: list[Json]) -> Json:
 
 
 def tool_row(vendor: str, identifier: object, **more: object) -> Json:
-    return {"vendor": vendor, "id": identifier, "included": True, "billing": "monthly", "paid_this_month_cents": 100,
-            "last_paid_cents": 100, "last_paid_month": "2026-11", "yearly_charge_cents": None, "later": None, **more}
+    return {
+        "vendor": vendor,
+        "id": identifier,
+        "included": True,
+        "billing": "monthly",
+        "paid_this_month_cents": 100,
+        "last_paid_cents": 100,
+        "last_paid_month": "2026-11",
+        "yearly_charge_cents": None,
+        "later": None,
+        **more,
+    }
 
 
 @needs_node
 def test_a_tool_is_saved_to_the_document_the_engine_named_even_when_its_name_was_cut_short(acme: Json, tmp_path: Path) -> None:
     shown_name = "Northwind Assistant Platform Platform Platform Platform Platform Platform Pla…"
     data = with_tools(acme, [tool_row(shown_name, "tool-northwind-assistant-platform")])
-    did = run_page(page_of(tmp_path, data, drop_offs=True), editor(steps=[
-        {"click": "tools-edit"},
-        {"tick": "tool-included-tool-northwind-assistant-platform", "on": False},
-        {"click": "tools-save"},
-    ]))
+    did = run_page(
+        page_of(tmp_path, data, drop_offs=True),
+        editor(
+            steps=[
+                {"click": "tools-edit"},
+                {"tick": "tool-included-tool-northwind-assistant-platform", "on": False},
+                {"click": "tools-save"},
+            ]
+        ),
+    )
 
     assert [(op["path"], op["data"]) for op in writes(did)] == [
         ("tools/tool-northwind-assistant-platform", {"vendor": shown_name, "included": False, "billing": "monthly"}),
@@ -461,13 +552,16 @@ def test_a_tool_is_saved_to_the_document_the_engine_named_even_when_its_name_was
 
 @needs_node
 def test_a_tool_row_without_a_plain_document_name_of_its_own_is_left_out(acme: Json, tmp_path: Path) -> None:
-    data = with_tools(acme, [
-        tool_row("Cursor", "tool-cursor"),
-        tool_row("Granola", "tool-cursor"),  # another tool's document
-        tool_row("Perplexity", "tools/../workspace/index"),
-        tool_row("Wispr", "tool-" + "w" * 90),
-        tool_row("Unnamed", None),
-    ])
+    data = with_tools(
+        acme,
+        [
+            tool_row("Cursor", "tool-cursor"),
+            tool_row("Granola", "tool-cursor"),  # another tool's document
+            tool_row("Perplexity", "tools/../workspace/index"),
+            tool_row("Wispr", "tool-" + "w" * 90),
+            tool_row("Unnamed", None),
+        ],
+    )
     did = run_page(page_of(tmp_path, data, drop_offs=True), editor(steps=[{"click": "tools-edit"}]))
 
     lines = shown_in(did)["tools-body"].splitlines()[1:]
@@ -477,7 +571,12 @@ def test_a_tool_row_without_a_plain_document_name_of_its_own_is_left_out(acme: J
 
 @needs_node
 def test_a_choice_recorded_for_next_month_is_said_and_is_not_pending(acme: Json, tmp_path: Path) -> None:
-    later: Json = {"included": False, "billing": "monthly", "from": "2026-12", "text": "From December: left out of the analysis and billed monthly."}
+    later: Json = {
+        "included": False,
+        "billing": "monthly",
+        "from": "2026-12",
+        "text": "From December: left out of the analysis and billed monthly.",
+    }
     data = with_tools(acme, [tool_row("Granola", "tool-granola", later=later)])
     did = run_page(page_of(tmp_path, data, drop_offs=True), editor(steps=[{"click": "tools-edit"}]))
     shown = shown_in(did)

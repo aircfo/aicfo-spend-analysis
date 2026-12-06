@@ -1,4 +1,5 @@
 """The engine launcher: the source beside the skill, or else the pinned release, downloaded once."""
+
 from __future__ import annotations
 
 import hashlib
@@ -6,21 +7,18 @@ import io
 import json
 import os
 import tempfile
-import urllib.error
 import unittest
+import urllib.error
 import zipfile
 from pathlib import Path
 from unittest import mock
 
-import aicfo_spend
 import run_engine
 
+import aicfo_spend
+
 # A stand-in engine: it records the command line it was given, so a test can see it ran.
-FAKE_MAIN = (
-    "import json, sys\n"
-    "from pathlib import Path\n"
-    "Path(sys.argv[2], 'ran.json').write_text(json.dumps(sys.argv[1:]))\n"
-)
+FAKE_MAIN = "import json, sys\nfrom pathlib import Path\nPath(sys.argv[2], 'ran.json').write_text(json.dumps(sys.argv[1:]))\n"
 
 
 def fake_wheel() -> bytes:
@@ -106,7 +104,6 @@ class CopiedSkillTest(unittest.TestCase):
 
         self.assertIn("couldn't download engine", str(refused.exception))
         self.assertIn("no route to host", str(refused.exception))
-
 
 
 class BundledSourceTest(unittest.TestCase):

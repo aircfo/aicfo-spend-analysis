@@ -199,7 +199,9 @@ def unpack(documents: Path, folder: Path, file: Path | None) -> int:
         )
     fingerprints = (index.get("sha256"), index.get("file_sha256"))
     if not all(isinstance(fingerprint, str) and SHA256.fullmatch(fingerprint) for fingerprint in fingerprints):
-        raise InputError(f"{index_path} doesn't carry the two fingerprints pack writes. {NOTHING_REBUILT} Read the index from the database again")
+        raise InputError(
+            f"{index_path} doesn't carry the two fingerprints pack writes. {NOTHING_REBUILT} Read the index from the database again"
+        )
     counts = (index.get("characters"), index.get("files"))
     # True == 1 in Python, so a bool would pass for a count of one.
     if any(isinstance(count, bool) or not isinstance(count, int) or count < 1 for count in counts):
@@ -222,7 +224,9 @@ def unpack(documents: Path, folder: Path, file: Path | None) -> int:
     try:
         archive = base64.b64decode(text, validate=True)
     except ValueError:
-        raise InputError(f"The file given with --file isn't what pack wrote. {NOTHING_REBUILT} Read the index and fetch the file again") from None
+        raise InputError(
+            f"The file given with --file isn't what pack wrote. {NOTHING_REBUILT} Read the index and fetch the file again"
+        ) from None
     if hashlib.sha256(archive).hexdigest() != index.get("sha256"):
         raise InputError(
             f"The copy in the file given with --file doesn't match {index_path}, so it isn't the copy that was stored. "
@@ -233,8 +237,7 @@ def unpack(documents: Path, folder: Path, file: Path | None) -> int:
     repo = git_repo_containing(target)
     if repo is not None:
         raise InputError(
-            f"{target} is inside the git repo at {repo}. A workspace holds a company's spend data, "
-            "so it has to live outside any repo."
+            f"{target} is inside the git repo at {repo}. A workspace holds a company's spend data, so it has to live outside any repo."
         )
     if target.exists() and (not target.is_dir() or any(path.name != ENGINE_FOLDER for path in target.iterdir())):
         raise InputError(f"{target} already has something in it; unpack into a new or empty folder")
@@ -467,7 +470,9 @@ def _write_document(path: Path, document: dict[str, object]) -> Path:
 
 def _read_document(path: Path) -> dict[str, object]:
     if not path.is_file():
-        raise InputError(f"{path} is missing. {NOTHING_REBUILT} Read the `{COLLECTION}` collection's index from the database into that folder and unpack again")
+        raise InputError(
+            f"{path} is missing. {NOTHING_REBUILT} Read the `{COLLECTION}` collection's index from the database into that folder and unpack again"
+        )
     try:
         document: object = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
