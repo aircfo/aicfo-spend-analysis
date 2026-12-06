@@ -12,6 +12,10 @@ The design doc became `context/architecture.md` and the release steps became `co
 
 `scripts/check.sh` runs Ruff, ty, mypy and the tests, and development is pinned to Python 3.10. **Why:** Ruff and ty are the airCFO standard for Python; 3.10 is the oldest Python the engine supports, so a check on it catches anything newer slipping in. mypy stays for now because it is the tool that refuses an explicit `Any`; whether to drop it later is open. **Turned down:** developing on 3.13.
 
+## 2026-12-06: The v0.3.0 scripts in `legacy/` are deleted
+
+**Why:** they were kept until a real month had been checked against them, and that check is done. Git history and the tag `v1.0.0` keep them.
+
 ## 2026-12-03: The company's folder is stored as one packed file and an index
 
 The folder is published with the dashboard page as one file, and the page's database holds only a small index naming it. **Why:** the copy never passes through Claude. The owner accepted that anyone the page is shared with may be able to read the file, since person-level AI spend is not sensitive inside a team. **Turned down:** storing the folder as parts in the page's database (the choice made the day before).

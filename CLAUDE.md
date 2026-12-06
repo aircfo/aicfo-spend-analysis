@@ -6,7 +6,7 @@ Open-source AI spend analysis built on Ramp: the engine in `src/aicfo_spend/` an
 
 `scripts/check.sh` runs everything CI runs: Ruff (lint and format), ty, mypy and the tests. Run it before saying you're done and report the result honestly, including failures. CI runs the same in its `Check` job on Python 3.10 (the version in `.python-version`, the oldest supported), and the tests and mypy again on 3.13. `scripts/check.sh --quick` leaves out the tests and is what the pre-commit hook in `.githooks/` runs; turn the hook on once per clone with `git config core.hooksPath .githooks`.
 
-`uv run ruff format .` and `uv run ruff check --fix .` fix most of what Ruff reports. `legacy/` is left out.
+`uv run ruff format .` and `uv run ruff check --fix .` fix most of what Ruff reports.
 
 ## How changes ship
 
@@ -26,7 +26,6 @@ Changes to the paths in `.github/CODEOWNERS` (CI config, dependencies and `uv.to
 - **Type-hint everything.** ty and mypy both run; mypy runs strict and is what refuses an explicit `Any`: take `object` and narrow it.
 - **Errors people see are plain words** that say what to fix, raised as `SettingsError` or `WorkspaceError` and printed by the CLI.
 - **Tests are named as sentences.**
-- **`legacy/` holds the v0.3.0 scripts.** Port from it; don't edit it. It's deleted at the cut-over.
 
 ## Where things live
 
