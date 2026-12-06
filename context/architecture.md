@@ -446,6 +446,188 @@ There are no parts and no five-part limit any more. The limit is now on the one 
 
 **The skill's job** is to set up a company's folder and keep it with the page, save the Ramp data and spend export into `raw/`, run the tool, and show the results and drafts. It runs the tool it shipped with, and runs no other.
 
+## Wrapped (working name; not built yet)
+
+**Status:** contract drafted 2026-12-06, before any code, and waiting on the owner's review of the work tags, archetypes, styles and the open questions at the end. "Wrapped" is a working label: the public name is undecided, and the command, skill folder and file names below change with it.
+
+A year-in-review of how a company, and each person in it, used Claude: shareable cards, built from numbers the company or the person already has. It is a second skill in this plugin and a second group of engine commands. It needs no Ramp, no workspace folder and no dashboard, and it shows no dollar amounts.
+
+There are two analyses, run by different people in different places:
+
+| | Company card | Personal card |
+| --- | --- | --- |
+| Who runs it | An Owner of the Claude Team plan | Each person, for themselves |
+| Where | The Owner's computer | Wherever that person's work is kept: their computer, their claude.ai account, or both |
+| Reads | claude.ai usage exports the Owner downloaded | That person's own sessions, read by their own Claude; optionally one file from the Owner |
+| Names people | Never | Only the person running it |
+
+A personal card answers two questions the company card can't: what the person used Claude for, and how they work with it. Both come from the person's own sessions, so both are worked out by the person's own Claude and nobody else's.
+
+### Where a person's sessions are
+
+| Where the work happened | Where its history is kept | What can be read |
+| --- | --- | --- |
+| Claude Code | The person's computer: session logs under `~/.claude/projects/`, deleted after 30 days unless `cleanupPeriodDays` was changed; running totals in `~/.claude/stats-cache.json` and every typed prompt with its time in `~/.claude/history.jsonl`, both kept until deleted | Everything: each session's requests, tools, times and length |
+| Cowork in the desktop app | The person's computer, in the Claude app's own folder: one record per session with its title, first request, the connectors and skills switched on, whether it was scheduled, and its transcript | Everything, where the records exist. The folder is not documented by Anthropic, so the engine says plainly when it finds none |
+| Chat and Cowork on claude.ai | The person's claude.ai account | From inside claude.ai, Claude's past-chats tool lists every conversation's title and date, 20 at a time, for any date range back through the year. Tried on 2026-12-06: it reached January; for about a third of conversations it gave the title only; conversations filed in a Project are left out |
+
+A member of a Team plan has no other way to get their own claude.ai numbers: the usage page shows only current limits, and the yearly recap is not offered on Team plans (checked against Anthropic's help pages on 2026-12-06).
+
+### Inputs
+
+- **Usage exports** (company card). The same claude.ai export the spend analysis reads, parsed by the same reader (`vendors/anthropic/spend_export.py`). An export holds totals for the days it covers and no dates inside, so each file's name must end in the days it covers, `<start>-to-<end>.csv` or `<start>_to_<end>.csv`, as claude.ai names it. A file named any other way is refused in plain words.
+- **Exports are never added twice.** Two exports that share a day can't be summed. The engine uses the set of files that covers the most days with no day shared (between two sets that cover the same days, the one with fewer files, then the one whose files start earliest), says which files it left out, and counts the days no file covers. The card prints the days it covers and how many are missing. An export reaches back about 90 days, so a company that never saved one gets about the last three months.
+- **A person's sessions** (personal card), from the places in the table above.
+- **A file from the Owner** (personal card, optional). The company run can write one small file per person holding that person's own request and token totals, every product included: for the whole period and for each export file used. The Owner hands each person their own file. It gives a personal card exact totals across products; without it the card counts sessions and, for Claude Code, requests. It exists only where an Owner has been saving exports, so the company run writes these files only when asked.
+- **Extras** (company card, optional). A hand-made `extras.json` with up to four lines, each a short label and a number, for facts the exports don't hold. Nothing in this repo fetches them.
+
+### How a person's sessions are read
+
+A person's own Claude reads their own sessions, where they are kept, and sorts each one into a fixed list of work tags. Only the tags and counts leave that reading. The owner approved this on 2026-12-06; the first draft read no session text at all.
+
+1. **On the computer**, the engine writes a digest, `sessions.json`: one row per session with an id, its date, where it ran, its title, the start of its first request (300 characters at most), which built-in tools it used and how long it ran. The digest stays in the run's folder on the person's computer.
+2. **The person's Claude reads the digest** and writes `tags.json`: one work tag per session id, from the fixed list below. At most 300 sessions are tagged, spread evenly over the period; the rest are counted and not tagged.
+3. **On claude.ai**, where the engine can't see, the skill has Claude list the person's conversations with its past-chats tool, a month at a time, and write a `tags.json` of the same shape, holding each conversation's date and tag and nothing else. The person saves that file and gives it to the engine.
+4. **The engine checks every row**: an id it didn't write, or a tag not on the list, is dropped and counted as untagged. Then it counts.
+
+What this guarantees:
+
+- **The card file holds no text from any session**: no titles, prompts, replies, file names, folder names, project names, connector names or skill names. It holds tag counts and numbers.
+- **Nothing a session says can put words on a card.** Session text is read as data, and the only thing the reading can produce is a tag from the list.
+- **Nobody reads anyone else's sessions.** The Owner's run never opens a session, and no personal file is sent anywhere by the tool.
+- **A tag is a judgment.** Two runs can tag a borderline session differently, so the card presents an archetype as a portrait, not a measurement.
+
+### What a number means, and which source wins
+
+- **A session** is one Claude Code session, one Cowork task or one claude.ai conversation.
+- **A request** is one call to a model. From an export it is `total_requests`. From Claude Code's session logs it is one distinct request id among the model's replies; on the one computer compared, a month of logs held 83% of the requests the export gave that person for Claude Code, the rest having run elsewhere. Claude Code's running totals count messages, not requests, so they are used for days, hours and streaks and never added to requests.
+- **Tokens** are everything a model read or wrote: fresh input, cache reads, cache writes and output.
+- **Requests and tokens are never added across sources.** With the Owner's file, they and the product and model shares come from that file alone. Without it, the card shows sessions for every source and requests and tokens for Claude Code only, and says so.
+- **A session is counted once.** A Cowork task found both on the computer and on claude.ai is matched by its date and counted from the computer's record.
+
+### Commands
+
+| Command | What it does |
+| --- | --- |
+| `aicfo-spend wrapped company <folder> [--name <company>] [--people-files]` | Reads `<folder>/exports/*.csv` and `<folder>/extras.json` if present; writes `<folder>/out/company-card.json`, and with `--people-files`, `<folder>/out/people/<email>.json` |
+| `aicfo-spend wrapped sessions <folder> [--claude-home <path>]` | Reads the person's Claude Code logs and Cowork records; writes `<folder>/sessions.json`, the digest for their Claude to tag |
+| `aicfo-spend wrapped me <folder> [--name <first name>] [--owner-file <path>] [--tags <path> ...]` | Reads the digest, every tags file given and the Owner's file if given; writes `<folder>/out/my-card.json` |
+
+The skill's page builder then turns a card file into `company-card.html` or `my-card.html` beside it.
+
+### The card file
+
+One JSON shape for both cards, written only by the engine. It holds numbers and labels from fixed tables; the one piece of text from outside is the name on the card, which must pass the engine's short-plain-name rule.
+
+| Field | Holds |
+| --- | --- |
+| `format` | `1` |
+| `kind` | `company` or `person` |
+| `name` | The company's name or the person's first name, as given with `--name`; may be empty |
+| `period` | `start`, `end`, `days_covered`, `days_missing`, and `sources`: which of `usage export`, `owner file`, `Claude Code`, `Cowork on this computer`, `claude.ai` it was built from |
+| `totals` | `sessions`, `requests`, `tokens` where known; company: `people_active`; person: `active_days` |
+| `products` | Up to five rows of `name`, `requests`, `share`, largest first; names outside the engine's fixed table read `Other` |
+| `models` | Rows of `family` (Fable, Opus, Sonnet, Haiku, Other), `requests`, `share` |
+| `work` | Person: rows of `tag`, `sessions`, `share`, largest first, with `tagged` and `untagged` counts |
+| `archetype` | Person: `id`, `name`, `line` |
+| `style` | Person: `id`, `name`, `line` |
+| `product_mix` | Company: rows of `id`, `name`, `people`, each person placed by the product they used most; a row under 3 people is folded into `Other` |
+| `badges` | Up to three rows of `id`, `name`, `line` |
+| `highlights` | Rows of `id`, `label`, `value` from a fixed list: busiest month, busiest day, longest streak, peak hour, longest session, built-in tools used, subagents launched, scheduled tasks, skills run, connectors used, projects worked in |
+| `extras` | Company: the operator's lines from `extras.json` |
+| `notes` | Fixed sentences about coverage, such as days missing, sessions not tagged and what a source couldn't see |
+
+No dollar amount appears anywhere in the file.
+
+### Work tags
+
+What a session was for. One tag per session, from this list and no other.
+
+| Tag | A session that is mostly |
+| --- | --- |
+| Building software | Writing, changing or debugging code, apps, scripts or tools |
+| Working with numbers | Analysing data, models, spreadsheets, reports or the books |
+| Writing | Drafting or editing emails, posts, documents or decks |
+| Research | Looking things up, reading sources, learning a subject |
+| Meetings and people | Preparing for or following up on meetings, calls, hiring and feedback |
+| Planning | Strategy, priorities, plans and decisions |
+| Automating | Setting up or running something that repeats: skills, scheduled tasks, connectors, workflows |
+| Reviewing | Checking, critiquing or testing someone's work, including Claude's |
+| Design | Layouts, visuals, slides and interfaces |
+| Everything else | Personal questions, and whatever fits none of the above |
+
+### Archetypes
+
+One per person, from their share of tagged sessions by work tag. The first rule that fits wins. Nobody is ranked against anybody: there is no "top 10%".
+
+| Order | Archetype | Rule |
+| --- | --- | --- |
+| 1 | Just Getting Started | Fewer than 20 tagged sessions |
+| 2 | The Generalist | No tag holds 35% or more |
+| 3 | The Builder | Building software holds the most |
+| 4 | The Analyst | Working with numbers holds the most |
+| 5 | The Wordsmith | Writing holds the most |
+| 6 | The Researcher | Research holds the most |
+| 7 | The Chief of Staff | Meetings and people holds the most |
+| 8 | The Strategist | Planning holds the most |
+| 9 | The Automator | Automating holds the most |
+| 10 | The Editor | Reviewing holds the most |
+| 11 | The Designer | Design holds the most |
+| 12 | The Free Spirit | Everything else holds the most |
+
+A person who tags nothing gets no archetype, and a card built from the Owner's file alone says which product they used most instead.
+
+### Styles
+
+How a person works with Claude, from counting alone: no text is read for this. One per person; the first rule that fits wins. The thresholds are first guesses, to be set against real use in the first trial.
+
+| Order | Style | Rule | Needs |
+| --- | --- | --- | --- |
+| 1 | The Orchestrator | 50 or more subagents launched or scheduled tasks run | Claude Code or Cowork on the computer |
+| 2 | The Architect | Plan mode used in 20% or more of sessions | Claude Code |
+| 3 | The Marathoner | Half or more of sessions run 40 requests or longer | Claude Code or Cowork on the computer |
+| 4 | The Sprinter | Five or more sessions on a typical active day | Any source |
+| 5 | The Regular | Active on 60% or more of weekdays in the period | Any source |
+| 6 | The Occasional | None of the above | Any source |
+
+### Badges
+
+Up to three, in this order, each by a fixed rule.
+
+| Badge | Rule | Needs |
+| --- | --- | --- |
+| Daily Driver | 100 or more requests per day covered, on average | Export or Owner's file |
+| Model Mixer | Three or more model families each hold at least 5% of requests | Export or Owner's file |
+| One True Model | One model family holds at least 95% | Export or Owner's file |
+| Full Toolbox | Used four or more products | Export or Owner's file |
+| Long-Form | 1,000 or more output tokens per request, on average | Export or Owner's file |
+| On a Streak | Active 14 or more days in a row | Any source |
+| Night Owl | 30% or more of activity between 9pm and 5am, the person's own time | Any source |
+| Early Bird | 30% or more of activity between 5am and 8am | Any source |
+| Weekend Warrior | 25% or more of activity on Saturday and Sunday | Any source |
+| Range | Five or more work tags each hold at least 10% | Tagged sessions |
+
+### The card page
+
+A single HTML file with the card data inside it, like the dashboard page. The card is drawn as an SVG, 1080 by 1350, using only fonts every computer has and pictures stored inside the file. A "Save image" button draws that SVG to a PNG in the browser, so no package is needed to make an image. Tried on 2026-12-06 in a Chromium browser from a local page; not yet tried in Safari or inside a published Claude artifact.
+
+### Not yet known
+
+- Whether Cowork tasks appear in the past-chats list on claude.ai, and whether the conversations that come back as a title only are those tasks. A title and a date are enough to tag one.
+- How a person whose work is all on claude.ai runs the engine. The skill can produce their tags file there; turning it into a card needs the engine, on their computer or in claude.ai's own code sandbox. To be tried before the first trial.
+- How conversations filed in a Project get counted, since the past-chats tool leaves them out unless it is run inside that Project.
+- Whether every Team plan can download the usage export. Anthropic's help page describes it as part of usage credits, so a company that never turned those on may have nothing to read.
+- How much history a typical teammate's computer holds, and whether the Cowork records are found on Windows.
+- How each person gets their own file from the Owner without anyone's file landing where others can read it.
+- Whether a card should ever show dollars. The draft shows none.
+- Whether "Save image" works inside a published Claude artifact and in Safari.
+
+### Where the code goes
+
+- `src/aicfo_spend/wrapped/`: `card.py` (the card file's shape, the tag list, the archetype, style and badge rules, and the check that refuses any other shape), `exports.py` (choosing export files and adding them up), `company.py`, `sessions.py` (reading a person's sessions into the digest), `person.py` (building a personal card from the digest, the tags and the Owner's file).
+- `skills/ai-wrapped/`: `SKILL.md`, and `scripts/build_card_page.py` with `card_page.html`. It runs the engine with the launcher in `skills/ai-spend-analysis/scripts/`, so in this version it works from a plugin install or a checkout, not as a skill folder copied on its own.
+- `demo/`: cards for the made-up company Acme, on the demo site.
+
 ## Milestones
 
 Five milestones, each ending at a gate.

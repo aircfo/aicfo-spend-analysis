@@ -4,6 +4,19 @@ Significant choices, newest first: the date, the decision, why, and what was tur
 
 Entries before 2026-12-06 were gathered from dated notes in the design doc.
 
+## 2026-12-06: Wrapped is built in this repo, as two analyses
+
+A year-in-review of Claude use ("Wrapped" is a working name) ships as a second skill in this plugin and a second group of engine commands. A company card is run by an Owner from usage exports and names no one; a personal card is run by each person from their own sessions. The contract is in [architecture.md](architecture.md#wrapped-working-name-not-built-yet).
+
+- **Why this repo:** it reuses the export reader and the page builder's approach, and one plugin install carries both. **Turned down:** a separate repo that depended on this one, and a shared toolkit repo.
+- **Why people run their own card:** only a person's own sessions show what they used Claude for and how, and nobody's card is made for them. **Turned down:** the Owner making personal cards from a list of people who agreed.
+- **A person's own Claude reads their own sessions and sorts each into a fixed list of work tags.** Only tag counts reach the card. **Why:** an archetype built from which product someone opened says little; one built from what they did with it is worth sharing. **Turned down:** reading no session text at all (the first draft), and archetypes by product.
+- **Sessions are read where they are kept:** Claude Code and desktop Cowork on the person's computer, and Chat and Cowork on claude.ai from inside claude.ai, through Claude's past-chats tool. Tried on 2026-12-06, that tool listed conversations back to January.
+- **The Owner can hand each person a file of their own totals**, for exact request and token counts across products. It only exists where an Owner has been saving exports, which most companies won't have, so the company run writes the files only when asked.
+- **Archetypes, styles and badges follow fixed rules**, with no ranking of one person against another. **Turned down:** "top X%" claims.
+- **Drafted, not yet settled:** the work tags, the archetype, style and badge tables, and showing no dollar amounts on a card.
+- **The public name is undecided** until teammates have seen a built version.
+
 ## 2026-12-06: Repo docs follow the airCFO layout
 
 The design doc became `context/architecture.md` and the release steps became `context/deploy-setup.md`, with this log and `context/data-storage.md` added beside them. **Why:** every airCFO repo keeps the same four docs in the same place, so people and Claude know where to look. `docs/adding-a-vendor.md` stays where it is, because it is a guide for outside contributors. **Turned down:** leaving the docs in `docs/` and asking for an exception.
