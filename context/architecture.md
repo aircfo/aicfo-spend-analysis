@@ -503,7 +503,7 @@ What this guarantees:
 - **A request** is one call to a model. From an export it is `total_requests`. From Claude Code's session logs it is one distinct request id among the model's replies; on the one computer compared, a month of logs held 83% of the requests the export gave that person for Claude Code, the rest having run elsewhere. Claude Code's running totals count messages, not requests, so they are used for days, hours and streaks and never added to requests.
 - **Tokens** are everything a model read or wrote: fresh input, cache reads, cache writes and output.
 - **Requests and tokens are never added across sources.** With the Owner's file, they and the product and model shares come from that file alone. Without it, the card shows sessions for every source and requests and tokens for Claude Code only, and says so.
-- **A session is counted once.** A Cowork task found both on the computer and on claude.ai is matched by its date and counted from the computer's record.
+- **A session is counted once.** A Cowork task found both on the computer and on claude.ai is matched by its date and counted from the computer's record. Only a conversation the tags file marks `"cowork": true` is matched this way; a chat is never on the computer and is always counted. (Until 2026-12-07 every conversation was matched by day, which on the first real run left out many real chats.)
 
 ### Commands
 
@@ -630,9 +630,17 @@ Up to three, in this order, each by a fixed rule.
 
 A single HTML file with the card data inside it, like the dashboard page. The card is drawn as an SVG, 1080 by 1350, using only fonts every computer has and pictures stored inside the file. A "Save image" button draws that SVG to a PNG in the browser, so no package is needed to make an image. Tried on 2026-12-06 in a Chromium browser from a local page; not yet tried in Safari or inside a published Claude artifact.
 
+### What the first run on claude.ai showed (2026-12-07)
+
+One person's whole year, run in a claude.ai chat from the skill's steps: the past-chats tool listed every month back to January in a few calls a month, and the tags file it produced was read whole by the engine.
+
+- **Cowork tasks do appear in the list**, as a title only that the tool marks as one it can't read. They start on the date the person's Cowork moved from the desktop app to claude.ai. The tags file now marks them `"cowork": true`.
+- **The tool gives the time a conversation was last active, in UTC**, not when it started. The steps now say to convert to the person's own time.
+- **Personal conversations go to `other`**, and there can be enough of them to make Everything else the largest kind of work on a card. Whether personal conversations belong on a card is the owner's call and still open.
+- Tags chosen from a title alone are sometimes guesses.
+
 ### Not yet known
 
-- Whether Cowork tasks appear in the past-chats list on claude.ai, and whether the conversations that come back as a title only are those tasks. A title and a date are enough to tag one.
 - How a person whose work is all on claude.ai runs the engine. The skill can produce their tags file there; turning it into a card needs the engine, on their computer or in claude.ai's own code sandbox. To be tried before the first trial.
 - How conversations filed in a Project get counted, since the past-chats tool leaves them out unless it is run inside that Project.
 - Whether every Team plan can download the usage export. Anthropic's help page describes it as part of usage credits, so a company that never turned those on may have nothing to read.

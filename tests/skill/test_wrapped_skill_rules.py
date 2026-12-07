@@ -83,16 +83,16 @@ def test_the_tags_file_the_skill_shows_for_claude_ai_is_one_the_engine_reads_who
 
     assert tags.conversations == [
         shapes.Conversation(date(2026, 11, 3), 14, "meetings"),
-        shapes.Conversation(date(2026, 11, 4), None, "writing"),
+        shapes.Conversation(date(2026, 11, 4), None, "writing", cowork=True),
     ]
     assert tags.tag_by_session == {}
     assert tags.dropped == 0
 
 
-def test_a_claude_ai_tags_file_holds_a_date_an_hour_and_a_tag_and_nothing_else() -> None:
+def test_a_claude_ai_tags_file_holds_a_date_an_hour_a_tag_and_a_cowork_mark_and_nothing_else() -> None:
     example = tags_examples(CLAUDE_AI)[0]
 
-    assert set(re.findall(r'"([a-z_]+)":', example)) == {"format", "kind", "conversations", "date", "hour", "tag"}
+    assert set(re.findall(r'"([a-z_]+)":', example)) == {"format", "kind", "conversations", "date", "hour", "tag", "cowork"}
     assert "**No titles, ids, links or any other field go in the file.**" in FLAT_CLAUDE_AI
 
 

@@ -168,3 +168,11 @@ def test_several_tags_files_are_read_together(tmp_path: Path) -> None:
 def test_a_tags_file_that_is_not_two_lists_is_refused(tmp_path: Path) -> None:
     with pytest.raises(InputError):
         read_tags([tags_file(tmp_path, sessions={"s0001": "writing"})], ["s0001"])
+
+
+def test_a_conversation_is_a_cowork_task_only_when_the_tags_file_says_true(tmp_path: Path) -> None:
+    rows = [{"date": "2026-11-03", "tag": "writing", "cowork": True}, {"date": "2026-11-03", "tag": "writing", "cowork": "yes"}]
+    path = tmp_path / "claude-ai-tags.json"
+    path.write_text(json.dumps({"format": 1, "kind": "wrapped-tags", "conversations": rows}), encoding="utf-8")
+
+    assert [conversation.cowork for conversation in read_tags([path], []).conversations] == [True, False]

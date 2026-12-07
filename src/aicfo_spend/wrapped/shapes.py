@@ -263,6 +263,8 @@ class Conversation:
     # The hour it was last active, in the person's own time, where the tags file gives one.
     hour: int | None
     tag: str
+    # True where the tags file says this was a Cowork task and not a chat: only these can also be on the person's computer.
+    cowork: bool = False
 
 
 @dataclass(frozen=True)
@@ -305,7 +307,7 @@ def read_tags(paths: Sequence[Path], session_ids: Sequence[str]) -> Tags:
             hour = row.get("hour") if isinstance(row, dict) else None
             hour_ok = hour is None or (_whole(hour) is not None and isinstance(hour, int) and hour <= 23)
             if day is not None and isinstance(tag, str) and tag in WORK_TAG_IDS and hour_ok:
-                conversations.append(Conversation(day, hour if isinstance(hour, int) else None, tag))
+                conversations.append(Conversation(day, hour if isinstance(hour, int) else None, tag, row.get("cowork") is True))
             else:
                 dropped += 1
     return Tags(tag_by_session, conversations, dropped)

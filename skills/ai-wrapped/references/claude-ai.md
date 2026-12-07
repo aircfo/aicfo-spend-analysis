@@ -43,16 +43,22 @@ their run's folder, and come back to flow B. Do not try to reach claude.ai from 
      file. Use only what the tool returned: never open a conversation, another file or the
      web to decide a tag.
    - When unsure between two tags, pick the one that describes what the person was trying
-     to get done. When it fits none, `other`.
+     to get done. When it fits none, `other`. A conversation that comes back with no title
+     and no content is left out of the file and counted in what was left out.
 3. **Produce one file, `claude-ai-tags.json`**, in exactly this shape:
 
    ```json
-   {"format": 1, "kind": "wrapped-tags", "conversations": [{"date": "2026-11-03", "hour": 14, "tag": "meetings"}, {"date": "2026-11-04", "tag": "writing"}]}
+   {"format": 1, "kind": "wrapped-tags", "conversations": [{"date": "2026-11-03", "hour": 14, "tag": "meetings"}, {"date": "2026-11-04", "tag": "writing", "cowork": true}]}
    ```
 
-   `date` and `hour` (0 to 23) are in the person's own time, as the tool shows them. Leave
-   `hour` out when the tool doesn't show a time; never guess one. **No titles, ids, links or
-   any other field go in the file.** Give it as a file to download where that is possible,
+   `date` and `hour` (0 to 23) are when the conversation was last active, which is the only
+   time the tool gives, **in the person's own time**: the tool shows UTC, so ask the person
+   their time zone once and convert, and use their own month boundaries for the date
+   limits. Leave `hour` out when the tool doesn't show a time; never guess one. Add
+   `"cowork": true` to a conversation the tool returns as a title only and marks as one it
+   can't read: that is a Cowork task, not a chat, and the engine uses the mark to avoid
+   counting a task twice when it is also on the person's computer. **No titles, ids, links
+   or any other field go in the file.** Give it as a file to download where that is possible,
    and otherwise as one code block to save under that name.
 4. **Tell the person what to do with it**: save the file into their run's folder on their
    computer and run flow B there, which passes it with

@@ -12,11 +12,12 @@ Which source wins:
   Without it, requests, tokens and models are Claude Code's from this computer, and no
   product rows are shown. The two are never added.
 - A session is counted once. A Cowork task can be both on this computer and in the claude.ai
-  list, and the two share nothing but a date. So on each day, as many claude.ai
-  conversations as there are Cowork sessions on this computer that day are taken to be those
-  same sessions (the first ones in the tags file) and are left out, tag included; only the
-  conversations beyond that number are counted. This is a known approximation: it can leave
-  out a real Chat conversation that happened to share a day with a Cowork task.
+  list, and the two share nothing but a date. So on each day, as many of the conversations
+  the tags file marks as Cowork tasks as there are Cowork sessions on this computer that day
+  are taken to be those same sessions (the first ones in the tags file) and are left out,
+  tag included. A conversation not marked as a Cowork task is a chat, which is never on the
+  computer, and is always counted: the first run on real data matched chats against Cowork
+  sessions by day alone and left out many real chats.
 - Style needs to know when the person was active, so a card from the Owner's file alone has
   no style, where the rules would otherwise call everyone The Occasional.
 
@@ -49,7 +50,9 @@ NOTE_DROPPED = "{dropped} rows in the tags files were left out: each named a ses
 NOTE_CLAUDE_CODE_ONLY = "Requests and tokens cover Claude Code on this computer only."
 NOTE_PORTRAIT = "The archetype is a portrait drawn from tags a model chose, not a measurement."
 NOTE_DAYS_MISSING = "{days} days in the period are missing from the Owner's exports."
-NOTE_COUNTED_ONCE = "{conversations} claude.ai conversations shared a day with Cowork sessions on this computer and were counted once."
+NOTE_COUNTED_ONCE = (
+    "{conversations} Cowork tasks listed on claude.ai shared a day with Cowork sessions on this computer and were counted once."
+)
 NOTE_HISTORY_DAYS = (
     "{days} days whose session logs are gone come from Claude Code's running history: they count toward active days, not requests."
 )
@@ -75,7 +78,7 @@ def _counted_conversations(conversations: Sequence[Conversation], rows: Sequence
             cowork_left[row.day] = cowork_left.get(row.day, 0) + 1
     counted: list[Conversation] = []
     for conversation in conversations:
-        if cowork_left.get(conversation.day, 0) > 0:
+        if conversation.cowork and cowork_left.get(conversation.day, 0) > 0:
             cowork_left[conversation.day] -= 1
         else:
             counted.append(conversation)

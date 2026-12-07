@@ -179,14 +179,14 @@ def test_the_owners_file_alone_makes_a_card_with_no_sessions_archetype_or_style(
     assert "No style" in summary
 
 
-def test_a_claude_ai_conversation_on_a_day_with_local_cowork_is_counted_once(tmp_path: Path) -> None:
+def test_a_cowork_task_listed_on_claude_ai_on_a_day_with_local_cowork_is_counted_once(tmp_path: Path) -> None:
     second_day = FIRST_DAY + timedelta(days=1)
     rows = [session(1, FIRST_DAY, COWORK), session(2, FIRST_DAY, COWORK), session(3), session(4, second_day)]
     save_sessions(tmp_path, rows)
     conversations = [
-        {"date": FIRST_DAY.isoformat(), "tag": "writing"},
-        {"date": FIRST_DAY.isoformat(), "tag": "writing"},
-        {"date": FIRST_DAY.isoformat(), "hour": 22, "tag": "research"},
+        {"date": FIRST_DAY.isoformat(), "tag": "writing", "cowork": True},
+        {"date": FIRST_DAY.isoformat(), "tag": "writing", "cowork": True},
+        {"date": FIRST_DAY.isoformat(), "hour": 22, "tag": "research", "cowork": True},
         {"date": second_day.isoformat(), "tag": "planning"},
     ]
 
@@ -198,7 +198,7 @@ def test_a_claude_ai_conversation_on_a_day_with_local_cowork_is_counted_once(tmp
     assert (work["tagged"], work["untagged"]) == (3, 3)
     assert [(row["tag"], row["sessions"]) for row in listed(work, "tags")] == [("building", 1), ("research", 1), ("planning", 1)]
     assert part(document, "period")["sources"] == [CODE, COWORK, "claude.ai"]
-    assert "2 claude.ai conversations shared a day with Cowork sessions on this computer and were counted once." in notes(document)
+    assert "2 Cowork tasks listed on claude.ai shared a day with Cowork sessions on this computer and were counted once." in notes(document)
     assert "3 of 6 sessions were not tagged." in notes(document)
     assert not any(note.startswith("Chat on the web and phone") for note in notes(document))
     assert "From claude.ai: 2 conversations counted of 4 listed." in summary
@@ -379,7 +379,7 @@ def test_a_claude_ai_conversation_from_an_earlier_year_is_left_off_the_card(tmp_
 
 def test_a_scheduled_cowork_run_never_stands_in_for_a_claude_ai_conversation(tmp_path: Path) -> None:
     save_sessions(tmp_path, [replace(session(1, FIRST_DAY, COWORK), scheduled=True, to_tag=False)])
-    tags = tags_file(tmp_path, "claude-ai-tags.json", conversations=[{"date": FIRST_DAY.isoformat(), "tag": "writing"}])
+    tags = tags_file(tmp_path, "claude-ai-tags.json", conversations=[{"date": FIRST_DAY.isoformat(), "tag": "writing", "cowork": True}])
 
     run_me(tmp_path, tags=[tags])
 
@@ -442,3 +442,14 @@ def test_one_session_is_too_few_to_call_someone_a_regular_or_a_night_owl(tmp_pat
     document = built_card(tmp_path)
     assert part(document, "style")["id"] == "occasional"
     assert ids(document, "badges") == []
+
+
+def test_a_chat_on_a_day_with_local_cowork_is_always_counted(tmp_path: Path) -> None:
+    save_sessions(tmp_path, [session(1, FIRST_DAY, COWORK)])
+    tags = tags_file(tmp_path, "claude-ai-tags.json", conversations=[{"date": FIRST_DAY.isoformat(), "tag": "writing"}])
+
+    run_me(tmp_path, tags=[tags])
+
+    document = built_card(tmp_path)
+    assert part(document, "totals")["sessions"] == 2
+    assert not any("counted once" in note for note in notes(document))
