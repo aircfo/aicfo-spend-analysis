@@ -52,7 +52,7 @@ WORK_TAGS = (
     Label("automating", "Automating", "Building or setting up something that repeats: skills, scheduled tasks, connectors, workflows"),
     Label("reviewing", "Reviewing", "Checking, critiquing or testing someone's work, including Claude's"),
     Label("design", "Design", "Layouts, visuals, slides and interfaces"),
-    Label("other", "Everything else", "Personal questions, and whatever fits none of the above"),
+    Label("other", "Everything else", "Work that fits none of the above"),
 )
 WORK_TAG_IDS = tuple(tag.id for tag in WORK_TAGS)
 WORK_TAG_NAMES = {tag.id: tag.name for tag in WORK_TAGS}

@@ -16,6 +16,7 @@ A year-in-review of Claude use ("Wrapped" is a working name) ships as a second s
 - **Archetypes, styles and badges follow fixed rules**, with no ranking of one person against another. **Turned down:** "top X%" claims.
 - **The work tags, archetypes and styles were approved by the owner on 2026-12-06.** Changed after that approval, from the first run on real data and an independent review, and approved by the owner on 2026-12-07: Automating now means building or setting up what repeats, not running it; a card is one calendar year; scheduled runs are never tagged; a style or a time-of-day badge needs at least 10 sessions; the connectors and longest-session highlights are left off. **Still open:** whether a card ever shows dollars (it shows none).
 - **The folder comes before the card's name in a command** (`wrapped <folder> company`), because the skill's launcher passes every command that way. **Turned down:** changing the launcher, which every install of the spend skill depends on.
+- **Personal conversations are left off a card** (owner, 2026-12-07). The person's own Claude leaves them out when it tags. **Why:** on the first real run they made "Everything else" the largest kind of work. **Turned down:** counting them under `other`.
 - **The public name is undecided** until teammates have seen a built version.
 
 ## 2026-12-06: Repo docs follow the airCFO layout

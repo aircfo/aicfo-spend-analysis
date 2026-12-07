@@ -193,6 +193,10 @@ work tag id from the list below, by its title and the start of its first request
 - **One row for every `to_tag` session, and none for the others.** Work through the digest
   in batches of about 50 so none is skipped, then check the count of rows against the count
   of `to_tag` sessions. Use the ids exactly as the digest gives them.
+- **A personal session gets no row.** The card is about how someone works, so a session
+  that is plainly personal (health, family, a trip, a purchase, a hobby) is the one kind of
+  `to_tag` session left out of `tags.json`. When it could be either, it is work. Tell the
+  person how many were left out as personal, as a count only.
 - **When unsure between two tags**, pick the one that describes what the person was trying
   to get done. When it fits none, `other`.
 - **The title says what the session was for.** The first request is often a reply partway
@@ -225,7 +229,7 @@ One tag per session or conversation, from this list and no other. The id goes in
 | `automating` | Automating | Building or setting up something that repeats: skills, scheduled tasks, connectors, workflows |
 | `reviewing` | Reviewing | Checking, critiquing or testing someone's work, including Claude's |
 | `design` | Design | Layouts, visuals, slides and interfaces |
-| `other` | Everything else | Personal questions, and whatever fits none of the above |
+| `other` | Everything else | Work that fits none of the above |
 
 ## Hard rules
 

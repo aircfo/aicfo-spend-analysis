@@ -573,7 +573,7 @@ What a session was for. One tag per session, from this list and no other.
 | Automating | Building or setting up something that repeats: skills, scheduled tasks, connectors, workflows |
 | Reviewing | Checking, critiquing or testing someone's work, including Claude's |
 | Design | Layouts, visuals, slides and interfaces |
-| Everything else | Personal questions, and whatever fits none of the above |
+| Everything else | Work that fits none of the above |
 
 ### Archetypes
 
@@ -636,7 +636,7 @@ One person's whole year, run in a claude.ai chat from the skill's steps: the pas
 
 - **Cowork tasks do appear in the list**, as a title only that the tool marks as one it can't read. They start on the date the person's Cowork moved from the desktop app to claude.ai. The tags file now marks them `"cowork": true`.
 - **The tool gives the time a conversation was last active, in UTC**, not when it started. The steps now say to convert to the person's own time.
-- **Personal conversations go to `other`**, and there can be enough of them to make Everything else the largest kind of work on a card. Whether personal conversations belong on a card is the owner's call and still open.
+- **Personal conversations went to `other`**, and there were enough of them to make Everything else the largest kind of work on the card. Decided by the owner on 2026-12-07: a card is about how someone works, so the person's Claude leaves a plainly personal conversation out of the tags file (it is then not counted at all) and gives a personal session on the computer no tag (it still counts as a session, untagged). `other` now means work that fits no other tag.
 - Tags chosen from a title alone are sometimes guesses.
 
 ### Not yet known

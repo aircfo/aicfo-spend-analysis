@@ -45,6 +45,10 @@ their run's folder, and come back to flow B. Do not try to reach claude.ai from 
    - When unsure between two tags, pick the one that describes what the person was trying
      to get done. When it fits none, `other`. A conversation that comes back with no title
      and no content is left out of the file and counted in what was left out.
+   - **A personal conversation is left out of the file.** The card is about how someone
+     works, so a conversation that is plainly personal (health, family, a trip, a
+     purchase, a hobby) gets no row. When it could be either, it is work. Keep a count of
+     those left out as personal.
 3. **Produce one file, `claude-ai-tags.json`**, in exactly this shape:
 
    ```json
@@ -67,4 +71,5 @@ their run's folder, and come back to flow B. Do not try to reach claude.ai from 
    option is flow B on a computer with the plugin installed, with just this file: it works
    with no sessions on that computer. Do not draw a card yourself or make up numbers for one.
 5. **Say what was left out**: Project conversations, if this wasn't run inside a Project,
-   and any month the tool returned nothing for. Say that nothing was sent anywhere.
+   how many conversations were left out as personal (the count only), and any month the
+   tool returned nothing for. Say that nothing was sent anywhere.
