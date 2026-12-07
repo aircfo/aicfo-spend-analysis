@@ -63,7 +63,9 @@ their run's folder, and come back to flow B. Do not try to reach claude.ai from 
    can't read: that is a Cowork task, not a chat, and the engine uses the mark to avoid
    counting a task twice when it is also on the person's computer. **No titles, ids, links
    or any other field go in the file.** Give it as a file to download where that is possible,
-   and otherwise as one code block to save under that name.
+   and otherwise as one code block to save under that name. Give it once, in this chat
+   only: never save a copy into a connected folder, a drive or anywhere else, even when
+   such a place is at hand.
 4. **Tell the person what to do with it**: save the file into their run's folder on their
    computer and run flow B there, which passes it with
    `--tags "$FOLDER/claude-ai-tags.json"`. If no computer run is possible for them, say
