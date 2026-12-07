@@ -34,6 +34,9 @@ from aicfo_spend.spend_table import write_spend_csv
 from aicfo_spend.tool_settings import check_page_was_read, describe_from_page, set_tool, take_from_page, waiting_document
 from aicfo_spend.usage import USAGE_FILE_NAME, build_usage, summarize_usage, write_usage_csv
 from aicfo_spend.workspace import create_workspace
+from aicfo_spend.wrapped.company import run_company
+from aicfo_spend.wrapped.person import run_me
+from aicfo_spend.wrapped.sessions import run_sessions
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -57,6 +60,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "inbox": _run_inbox,
         "inbox-price": _run_inbox_price,
         "inbox-refuse": _run_inbox_refuse,
+        "wrapped": _run_wrapped,
     }
     try:
         return commands[args.command](args)
@@ -222,6 +226,35 @@ def _parser() -> argparse.ArgumentParser:
     refuse.add_argument("folder", help="the workspace folder")
     refuse.add_argument("drop", help="the invoice's drop, as `inbox` named it")
     refuse.add_argument("--reason", required=True, help="why, in a few plain words; the page shows it to people who can edit it")
+
+    # The folder comes before the card's name because the skill's launcher always passes
+    # `<command> <folder> <the rest>`.
+    wrapped = commands.add_parser("wrapped", help="a year-in-review card of how a company, or one person, used Claude")
+    wrapped.add_argument("folder", help="the folder this run's files are kept in, outside any repository")
+    cards = wrapped.add_subparsers(dest="card", required=True, metavar="card")
+
+    company = cards.add_parser("company", help="build the company's card from the usage exports in the folder's exports/")
+    company.add_argument("--name", default="", help="the company's name, to show on the card")
+    company.add_argument(
+        "--people-files",
+        action="store_true",
+        help="also write one file per person holding only that person's totals, for an Owner to hand to them",
+    )
+
+    sessions = cards.add_parser("sessions", help="list this person's own sessions on this computer, for their Claude to tag")
+    sessions.add_argument("--claude-home", help="where Claude Code keeps its files, if not ~/.claude")
+    sessions.add_argument("--claude-app", help="where the Claude desktop app keeps its files, if not the usual place")
+    sessions.add_argument(
+        "--year",
+        type=int,
+        help="the calendar year to cover; left out, it is the year it was a month before the latest session, so a card made in early January covers the year just ended",
+    )
+
+    me = cards.add_parser("me", help="build this person's own card from their sessions, tags and Owner's file")
+    me.add_argument("--name", default="", help="a first name to show on the card")
+    me.add_argument("--owner-file", help="the file an Owner made for this person with `wrapped company --people-files`")
+    me.add_argument("--tags", action="append", default=[], metavar="FILE", help="a tags file; repeat it for each one")
+    me.add_argument("--year", type=int, help="the calendar year to cover, when it isn't the one `wrapped sessions` chose")
     return parser
 
 
@@ -493,3 +526,28 @@ def _run_inbox_price(args: argparse.Namespace) -> int:
 def _run_inbox_refuse(args: argparse.Namespace) -> int:
     print(inbox.refuse(Path(args.folder), args.drop, args.reason))
     return 0
+
+
+def _run_wrapped(args: argparse.Namespace) -> int:
+    folder = Path(args.folder).expanduser()
+    if args.card == "company":
+        print(run_company(folder, args.name, args.people_files))
+    elif args.card == "sessions":
+        print(run_sessions(folder, _optional_path(args.claude_home), _optional_path(args.claude_app), _card_year(args.year)))
+    else:
+        print(
+            run_me(
+                folder, args.name, _optional_path(args.owner_file), [Path(tags).expanduser() for tags in args.tags], _card_year(args.year)
+            )
+        )
+    return 0
+
+
+def _card_year(given: int | None) -> int | None:
+    if given is not None and not 2000 <= given <= 2100:
+        raise InputError(f"--year takes a year like 2026, and {given} isn't one")
+    return given
+
+
+def _optional_path(given: str | None) -> Path | None:
+    return Path(given).expanduser() if given else None

@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page fetches nothing: every script and style is in this file, and the only pictures are the ones it makes itself. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob: data:">
+<title>__TITLE__</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 32px 16px 48px;
+    display: flex; flex-direction: column; align-items: center; gap: 20px;
+    background: #060d11; color: #c9d6d4;
+    font-family: -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif;
+  }
+  #card { width: min(100%, 540px, calc((100vh - 220px) * 0.8)); min-width: 240px; line-height: 0; }
+  #card svg { display: block; width: 100%; height: auto; border-radius: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55); }
+  button {
+    font: inherit; font-size: 17px; font-weight: 600; padding: 12px 28px; border-radius: 999px; cursor: pointer;
+    color: #0c1d24; background: #f4b942; border: 2px solid #f4b942;
+  }
+  button:hover { background: #ffd071; border-color: #ffd071; }
+  button:focus-visible { outline: 3px solid #72d6c0; outline-offset: 3px; }
+  button:disabled { opacity: 0.6; cursor: default; }
+  #save-status { margin: 0; min-height: 1.4em; font-size: 15px; text-align: center; max-width: 540px; }
+  .small-print { margin: 0; padding: 0; max-width: 540px; font-size: 13px; line-height: 1.5; color: #8fa3a2; text-align: center; }
+  ul.small-print { list-style: none; }
+  @media (prefers-reduced-motion: no-preference) { button { transition: background-color 120ms ease; } }
+</style>
+</head>
+<body>
+<main id="card"></main>
+<button type="button" id="save">Save image</button>
+<p id="save-status" role="status" aria-live="polite"></p>
+<p class="small-print" id="small-print">The picture is made in this browser. Nothing on this page is sent anywhere.</p>
+<ul class="small-print" id="notes" hidden></ul>
+<script type="application/json" id="card-data">__CARD_JSON__</script>
+<script>
+// Everything here draws what the engine worked out. No sum or threshold on this page decides
+// what a card says: the numbers, names and labels come from the card's data, and the page only
+// picks which of them to show, shortens them and lays them out. Every word from the data is
+// written as text (textContent), never as markup.
+(function () {
+  "use strict";
+  // The working name, in one place so a rename is one edit.
+  const MADE_WITH = "Made with AI Wrapped";
+  const SVG = "http://www.w3.org/2000/svg";
+  const WIDTH = 1080, HEIGHT = 1350, MARGIN = 84, INNER = WIDTH - 2 * MARGIN;
+  // Twice the card's size, so the saved picture stays sharp on a phone.
+  const IMAGE_WIDTH = 2160, IMAGE_HEIGHT = 2700;
+  // Only fonts every computer has: a font fetched from elsewhere wouldn't be in the saved picture.
+  const SERIF = "Georgia, 'Times New Roman', serif";
+  const SANS = "-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif";
+  const INK = "#0c1d24", INK_DEEP = "#06131a", CREAM = "#f6efdf", MUTED = "#93aaa9", SAFFRON = "#f4b942", MINT = "#72d6c0";
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const MOST_BARS = 3, MOST_PILLS = 3, MOST_FAMILIES = 4, MOST_STATS = 4, FEWEST_STATS = 2;
+
+  // ---- The parts of a card and what each one is. PART_KINDS is the same table as in
+  // build_card_page.py, which refuses a card that doesn't fit before a page is built from it.
+  // A part that doesn't fit here anyway is drawn as if it were empty. ----
+  const PART_KINDS = {
+    shared: {
+      name: "text", period: "part", totals: "part", products: "rows", models: "rows", badges: "rows",
+      highlights: "rows", notes: "list",
+    },
+    person: { work: "part", archetype: "part or nothing", style: "part or nothing" },
+    company: { product_mix: "rows", extras: "rows" },
+  };
+  const isPart = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  function fitsKind(value, kind) {
+    if (kind === "text") return typeof value === "string";
+    if (kind === "list") return Array.isArray(value) && value.every((item) => typeof item === "string");
+    if (kind === "rows") return Array.isArray(value) && value.every(isPart);
+    return isPart(value) || (kind === "part or nothing" && value === null);
+  }
+  const EMPTY = { text: "", list: [], rows: [], part: {}, "part or nothing": null };
+  function partsOf(card, kind) {
+    const kinds = Object.assign({}, PART_KINDS.shared, PART_KINDS[kind]);
+    const parts = {};
+    Object.keys(kinds).forEach((name) => {
+      parts[name] = Object.hasOwn(card, name) && fitsKind(card[name], kinds[name]) ? card[name] : EMPTY[kinds[name]];
+    });
+    return parts;
+  }
+
+  // ---- Reading one value: anything that isn't what's expected reads as nothing ----
+  const words = (value) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "");
+  const count = (value) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
+  const share = (value) => { const number = count(value); return number === null ? null : Math.min(100, Math.round(number)); };
+  const rowsOf = (value) => (Array.isArray(value) ? value.filter(isPart) : []);
+
+  // ---- Numbers: separators or a short form, and never a currency sign ----
+  function whole(number) {
+    return String(Math.round(number)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+  function compact(number) {
+    if (number < 10000) return whole(number);
+    const units = [[1e3, "K"], [1e6, "M"], [1e9, "B"], [1e12, "T"]];
+    let at = 0;
+    while (at < units.length - 1 && number >= units[at + 1][0]) at += 1;
+    let shown = "";
+    for (;;) {
+      const scaled = number / units[at][0];
+      shown = scaled.toFixed(scaled < 99.95 ? 1 : 0);
+      // 999,950 rounds to "1000K", which is 1M.
+      if (Number(shown) >= 1000 && at < units.length - 1) at += 1; else break;
+    }
+    return shown.replace(/\.0$/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",") + units[at][1];
+  }
+  // A value from the card as a card shows it: a number or a string of digits gets the short form.
+  function shownValue(value) {
+    if (count(value) !== null) return compact(value);
+    const text = words(value);
+    // The engine writes a count as digits, with or without separators.
+    return /^(\d{1,15}|\d{1,3}(,\d{3}){1,4})$/.test(text) ? compact(Number(text.replace(/,/g, ""))) : text;
+  }
+  function hourOfDay(value) {
+    const text = typeof value === "number" ? String(value) : words(value);
+    if (!/^\d{1,2}$/.test(text) || Number(text) > 23) return shownValue(value);
+    const hour = Number(text);
+    return (hour % 12 === 0 ? 12 : hour % 12) + (hour < 12 ? "am" : "pm");
+  }
+  const plural = (number, one, many) => whole(number) + " " + (number === 1 ? one : many);
+
+  // ---- Days: read from the text itself, since a Date would shift a day in some time zones ----
+  function dayOf(value) {
+    const found = /^(\d{4})-(\d{2})-(\d{2})$/.exec(words(value));
+    if (!found) return null;
+    const month = Number(found[2]), day = Number(found[3]);
+    return month >= 1 && month <= 12 && day >= 1 && day <= 31 ? { year: Number(found[1]), month, day } : null;
+  }
+  function periodWords(period) {
+    const start = dayOf(period.start), end = dayOf(period.end);
+    const short = (day) => MONTHS[day.month - 1] + " " + day.day;
+    if (start && end) {
+      return start.year === end.year
+        ? short(start) + " – " + short(end) + ", " + end.year
+        : short(start) + ", " + start.year + " – " + short(end) + ", " + end.year;
+    }
+    const only = start || end;
+    return only ? short(only) + ", " + only.year : "";
+  }
+  function headingWords(period) {
+    const start = dayOf(period.start), end = dayOf(period.end) || start;
+    if (!end) return "A year with Claude";
+    const years = start && start.year !== end.year ? start.year + "–" + String(end.year).slice(-2) : String(end.year);
+    return years + " with Claude";
+  }
+
+  // ---- What the card says: one plain object, worked out before anything is drawn ----
+  const STAT_LABELS = {
+    "busiest-month": "busiest month", "busiest-day": "busiest day", "longest-streak": "day streak", "peak-hour": "peak hour",
+    "longest-session": "longest session, min", "tools-used": "built-in tools used", "subagents": "subagents launched",
+    "scheduled-tasks": "scheduled tasks run", "skills-run": "skills run", "connectors-used": "connectors used",
+    "projects": "projects worked in",
+  };
+  const TOTAL_LABELS = { sessions: "sessions", requests: "requests", tokens: "tokens", people_active: "people active", active_days: "active days" };
+
+  function highlightStat(row) {
+    const id = words(row.id);
+    const value = id === "peak-hour" ? hourOfDay(row.value) : shownValue(row.value);
+    const label = Object.hasOwn(STAT_LABELS, id) ? STAT_LABELS[id] : words(row.label).toLowerCase();
+    return value && label ? { id, value, label } : null;
+  }
+  function totalStat(totals, name) {
+    const number = count(totals[name]);
+    return number === null ? null : { id: name, value: compact(number), label: TOTAL_LABELS[name] };
+  }
+  // The first total the card holds, as the hero: a card with no numbers at all gets the heading's years instead.
+  function numberHero(totals, names, heading) {
+    for (const name of names) {
+      const number = count(totals[name]);
+      if (number !== null) return { id: name, numeric: true, eyebrow: "", text: compact(number), unit: TOTAL_LABELS[name], line: "" };
+    }
+    return { id: "none", numeric: false, eyebrow: "", text: heading, unit: "", line: "" };
+  }
+  function barRows(rows, most) {
+    return rows.map((row) => ({ name: words(row.name), share: share(row.share) }))
+      .filter((row) => row.name && row.share !== null).slice(0, most);
+  }
+  function pickStats(candidates, used) {
+    const picked = [];
+    candidates.forEach((stat) => {
+      if (stat && picked.length < MOST_STATS && !used.has(stat.id) && !picked.some((other) => other.id === stat.id)) picked.push(stat);
+    });
+    return picked;
+  }
+
+  function personModel(parts, heading) {
+    const totals = parts.totals;
+    const products = barRows(parts.products, 1);
+    const archetype = parts.archetype && words(parts.archetype.name) ? parts.archetype : null;
+    let hero;
+    if (archetype) {
+      hero = { id: "archetype", numeric: false, eyebrow: "", text: words(archetype.name), unit: "", line: words(archetype.line) };
+    } else if (products.length) {
+      // Nothing was tagged, so the card leads with where the work happened.
+      hero = { id: "product", numeric: false, eyebrow: "Most used", text: products[0].name, unit: "", line: products[0].share + "% of requests" };
+    } else {
+      hero = numberHero(totals, ["sessions", "requests", "active_days"], heading);
+    }
+    const styleName = parts.style ? words(parts.style.name).replace(/^The\s+/, "") : "";
+    const highlights = rowsOf(parts.highlights).map(highlightStat).filter(Boolean);
+    const highlight = (id) => highlights.find((stat) => stat.id === id) || null;
+    const first = [totalStat(totals, "sessions"), totalStat(totals, "active_days"), highlight("longest-streak"), highlight("peak-hour")];
+    let stats = pickStats(first, new Set([hero.id]));
+    if (stats.length < FEWEST_STATS) stats = pickStats([...stats, totalStat(totals, "requests"), ...highlights], new Set([hero.id]));
+    return {
+      hero,
+      style: styleName ? { text: styleName + " style", line: words(parts.style.line) } : null,
+      barsTitle: "What the work was",
+      bars: barRows(rowsOf(parts.work.tags).map((row) => ({ name: words(row.name) || words(row.tag), share: row.share })), MOST_BARS),
+      pills: rowsOf(parts.badges).map((badge) => words(badge.name)).filter(Boolean).slice(0, MOST_PILLS),
+      families: [],
+      stats,
+    };
+  }
+
+  function companyModel(parts, heading) {
+    const totals = parts.totals;
+    const hero = numberHero(totals, ["requests", "people_active", "tokens", "sessions"], heading);
+    const people = count(totals.people_active);
+    if (hero.id === "requests" && people !== null) hero.line = "from " + plural(people, "person", "people") + " active";
+    const highlights = rowsOf(parts.highlights).map(highlightStat).filter(Boolean);
+    const extras = rowsOf(parts.extras).map((row, index) => {
+      const value = shownValue(row.value), label = words(row.label).toLowerCase();
+      return value && label ? { id: "extra-" + index, value, label } : null;
+    });
+    const busiest = highlights.find((stat) => stat.id === "busiest-month") || null;
+    let stats = pickStats([busiest, ...extras], new Set([hero.id]));
+    if (stats.length < FEWEST_STATS) {
+      stats = pickStats([...stats, totalStat(totals, "people_active"), totalStat(totals, "sessions"), totalStat(totals, "tokens"), ...highlights],
+        new Set(hero.line ? [hero.id, "people_active"] : [hero.id]));
+    }
+    const pills = rowsOf(parts.product_mix).map((row) => {
+      const name = words(row.name), number = count(row.people);
+      return name && number !== null ? plural(number, "person", "people") + " mostly in " + name : "";
+    }).filter(Boolean).slice(0, MOST_PILLS);
+    return {
+      hero,
+      style: null,
+      barsTitle: "Where the work happened",
+      bars: barRows(parts.products, MOST_BARS),
+      pills,
+      families: barRows(parts.models.map((row) => ({ name: row.family, share: row.share })), MOST_FAMILIES),
+      stats,
+    };
+  }
+
+  function cardModel(card) {
+    const kind = card.kind === "company" ? "company" : "person";
+    const parts = partsOf(card, kind);
+    const heading = headingWords(parts.period);
+    const model = kind === "company" ? companyModel(parts, heading) : personModel(parts, heading);
+    const missing = count(parts.period.days_missing);
+    model.kind = kind;
+    model.name = words(parts.name);
+    model.heading = heading;
+    model.period = periodWords(parts.period);
+    model.missing = missing ? plural(missing, "day missing", "days missing") : "";
+    model.made = MADE_WITH;
+    model.notes = parts.notes.map(words).filter(Boolean);
+    model.fileName = kind === "company" ? "company-card.png" : "my-card.png";
+    model.summary = summaryOf(model);
+    return model;
+  }
+  // The card in a sentence or two, for anyone who can't see the picture.
+  function summaryOf(model) {
+    const hero = model.hero;
+    const said = [(model.name ? model.name + ": " : "") + model.heading + "."];
+    if (hero.id !== "none") {
+      said.push([hero.eyebrow ? hero.eyebrow + ":" : "", hero.text, hero.unit].filter(Boolean).join(" ") + (hero.line ? ", " + hero.line : "") + ".");
+    }
+    if (model.style) said.push(model.style.text + ".");
+    if (model.bars.length) said.push(model.barsTitle + ": " + model.bars.map((row) => row.name + " " + row.share + "%").join(", ") + ".");
+    if (model.pills.length) said.push(model.pills.join(", ") + ".");
+    if (model.families.length) said.push("Models: " + model.families.map((row) => row.name + " " + row.share + "%").join(", ") + ".");
+    if (model.stats.length) said.push(model.stats.map((stat) => stat.value + " " + stat.label).join(", ") + ".");
+    if (model.period) said.push([model.period, model.missing].filter(Boolean).join(", ") + ".");
+    return said.join(" ");
+  }
+
+  // ---- Fitting words into a width. A font can't be measured before the page is drawn (or at
+  // all, where the tests run), so widths are judged from the letters, a little on the wide side. ----
+  function letterWidth(letter) {
+    if (" .,:;'|!iIjl".includes(letter)) return 0.32;
+    if ("ftr()-–·".includes(letter)) return 0.42;
+    if ("mwMW%@".includes(letter)) return 0.92;
+    if (letter >= "A" && letter <= "Z") return 0.74;
+    if (letter >= "0" && letter <= "9") return 0.62;
+    return letter.codePointAt(0) > 0x2e7f ? 1.05 : 0.57;
+  }
+  function widthOf(text, size, spacing) {
+    let ems = 0;
+    for (const letter of text) ems += letterWidth(letter);
+    return ems * size + (spacing || 0) * Array.from(text).length;
+  }
+  function cutTo(text, size, width, spacing) {
+    if (widthOf(text, size, spacing) <= width) return text;
+    const letters = Array.from(text);
+    while (letters.length > 1 && widthOf(letters.join("") + "…", size, spacing) > width) letters.pop();
+    return letters.join("").trimEnd() + "…";
+  }
+  // The words at the largest size that fits, shrunk as far as `smallest` and then cut short with an ellipsis.
+  function fitted(text, width, largest, smallest, spacing) {
+    let size = largest;
+    while (size > smallest && widthOf(text, size, spacing) > width) size -= 2;
+    return { text: cutTo(text, size, width, spacing), size };
+  }
+  function wrapped(text, size, width, spacing) {
+    const lines = [];
+    text.split(" ").forEach((word) => {
+      const longer = lines.length ? lines[lines.length - 1] + " " + word : word;
+      if (lines.length && widthOf(longer, size, spacing) <= width) lines[lines.length - 1] = longer; else lines.push(word);
+    });
+    return lines;
+  }
+  // The words on one or two lines, as large as they go; at the smallest size, whatever is left over is cut.
+  function twoLines(text, width, largest, smallest, spacing) {
+    for (let size = largest; size >= smallest; size -= 2) {
+      const lines = wrapped(text, size, width, spacing);
+      if (lines.length <= 2 && lines.every((line) => widthOf(line, size, spacing) <= width)) return { lines, size };
+    }
+    const lines = wrapped(text, smallest, width, spacing);
+    const kept = lines.length > 2 ? [lines[0], lines.slice(1).join(" ")] : lines;
+    return { lines: kept.map((line) => cutTo(line, smallest, width, spacing)), size: smallest };
+  }
+
+  // ---- Drawing. Every colour, font and size is an attribute on its element, because a
+  // stylesheet outside the SVG isn't in the saved picture. ----
+  function make(tag, attributes, parent) {
+    const node = document.createElementNS(SVG, tag);
+    Object.keys(attributes || {}).forEach((name) => node.setAttribute(name, String(attributes[name])));
+    if (parent) parent.appendChild(node);
+    return node;
+  }
+  // `width` is the room the words were fitted to; the browser checks it again once it can measure.
+  function write(parent, text, attributes, width) {
+    const node = make("text", attributes, parent);
+    if (width) node.setAttribute("data-room", String(Math.round(width)));
+    node.textContent = text;
+    return node;
+  }
+  const sans = (size, fill, more) => Object.assign({ "font-family": SANS, "font-size": size, fill }, more || {});
+  const serif = (size, fill, more) => Object.assign({ "font-family": SERIF, "font-size": size, fill }, more || {});
+  const label = (size) => sans(size, MUTED, { "font-weight": 600, "letter-spacing": 3 });
+
+  function drawBackdrop(svg) {
+    const defs = make("defs", {}, svg);
+    const fade = make("linearGradient", { id: "backdrop", x1: 0, y1: 0, x2: 0.4, y2: 1 }, defs);
+    make("stop", { offset: 0, "stop-color": "#123641" }, fade);
+    make("stop", { offset: 0.55, "stop-color": INK }, fade);
+    make("stop", { offset: 1, "stop-color": INK_DEEP }, fade);
+    make("rect", { width: WIDTH, height: HEIGHT, fill: INK }, svg);
+    make("rect", { width: WIDTH, height: HEIGHT, fill: "url(#backdrop)" }, svg);
+    const shapes = make("g", { "data-part": "decoration", "aria-hidden": "true" }, svg);
+    // A sun and its rings in the top corner, and an echo of them in the opposite one.
+    make("circle", { cx: WIDTH - 70, cy: 70, r: 46, fill: SAFFRON }, shapes);
+    [110, 180, 250, 320, 390].forEach((radius, index) => {
+      make("circle", { cx: WIDTH - 70, cy: 70, r: radius, fill: "none", stroke: SAFFRON, "stroke-width": 2, "stroke-opacity": 0.5 - index * 0.09 }, shapes);
+    });
+    [90, 150].forEach((radius, index) => {
+      make("circle", { cx: 0, cy: HEIGHT, r: radius, fill: "none", stroke: MINT, "stroke-width": 2, "stroke-opacity": 0.3 - index * 0.12 }, shapes);
+    });
+  }
+
+  // Each section draws itself into a group whose top left is (MARGIN, its place down the card)
+  // and answers how tall it came out.
+  function drawHeader(group, model) {
+    // Short of the sun in the corner.
+    const room = INNER - 160;
+    write(group, model.heading.toUpperCase(), sans(26, SAFFRON, { y: 26, "font-weight": 700, "letter-spacing": 7 }), room);
+    if (!model.name) return 34;
+    const name = fitted(model.name, room, 54, 30);
+    write(group, name.text, serif(name.size, CREAM, { y: 96 }), room);
+    return 104;
+  }
+  function drawHero(group, model) {
+    const hero = model.hero;
+    let down = 0;
+    if (hero.eyebrow) {
+      write(group, hero.eyebrow.toUpperCase(), Object.assign(label(22), { y: 22 }), INNER);
+      down = 44;
+    }
+    if (hero.numeric) {
+      const unitSize = 44;
+      const unitRoom = hero.unit ? widthOf(hero.unit, unitSize) + 28 : 0;
+      const number = fitted(hero.text, INNER - unitRoom, 224, 90);
+      down += Math.round(number.size * 0.78);
+      write(group, number.text, serif(number.size, CREAM, { y: down, "font-weight": 700, "letter-spacing": -3 }), INNER - unitRoom);
+      if (hero.unit) {
+        write(group, hero.unit, sans(unitSize, SAFFRON, { x: Math.round(widthOf(number.text, number.size, -3)) + 24, y: down, "font-weight": 600 }), unitRoom);
+      }
+    } else {
+      // One line while it stays large; a longer name takes two, held to a size that leaves room for the rest.
+      const one = fitted(hero.text, INNER, 148, 100);
+      const fit = one.text === hero.text ? { lines: [one.text], size: one.size } : twoLines(hero.text, INNER, 120, 64);
+      fit.lines.forEach((line, index) => {
+        down += Math.round(fit.size * (index === 0 ? 0.8 : 1.02));
+        write(group, line, serif(fit.size, CREAM, { y: down, "font-weight": 700, "letter-spacing": -1 }), INNER);
+      });
+    }
+    down += 34;
+    make("rect", { x: 0, y: down, width: 132, height: 10, rx: 5, fill: SAFFRON }, group);
+    down += 10;
+    if (hero.line) {
+      const line = fitted(hero.line, INNER, 36, 24);
+      down += 58;
+      write(group, line.text, serif(line.size, CREAM, { y: down, "font-style": "italic", "fill-opacity": 0.86 }), INNER);
+      down += 8;
+    }
+    return down;
+  }
+  function drawStyle(group, model) {
+    make("rect", { x: 4, y: 10, width: 22, height: 22, fill: MINT, transform: "rotate(45 15 21)" }, group);
+    const name = fitted(model.style.text, INNER - 52, 40, 26);
+    write(group, name.text, serif(name.size, CREAM, { x: 52, y: 34, "font-weight": 700 }), INNER - 52);
+    if (!model.style.line) return 44;
+    const line = fitted(model.style.line, INNER - 52, 26, 18);
+    write(group, line.text, sans(line.size, MUTED, { x: 52, y: 74 }), INNER - 52);
+    return 80;
+  }
+  function drawBars(group, model) {
+    write(group, model.barsTitle.toUpperCase(), Object.assign(label(20), { y: 20 }), INNER);
+    const step = 70;
+    model.bars.forEach((row, index) => {
+      const top = 44 + index * step;
+      const line = make("g", { "data-part": "bar", "data-share": row.share, transform: "translate(0 " + top + ")" }, group);
+      const name = fitted(row.name, INNER - 130, 30, 20);
+      write(line, name.text, sans(name.size, CREAM, { y: 28, "font-weight": 600 }), INNER - 130);
+      write(line, row.share + "%", serif(34, CREAM, { x: INNER, y: 30, "text-anchor": "end", "font-weight": 700 }), 120);
+      make("rect", { x: 0, y: 44, width: INNER, height: 14, rx: 7, fill: CREAM, "fill-opacity": 0.12 }, line);
+      // A sliver stays for a share of nothing, so the row still reads as a bar.
+      make("rect", { x: 0, y: 44, width: Math.max(14, Math.round(INNER * row.share / 100)), height: 14, rx: 7, fill: index === 0 ? SAFFRON : MINT }, line);
+    });
+    return 44 + model.bars.length * step - 16;
+  }
+  function drawPills(group, model) {
+    const tall = 58, pad = 26, gap = 14;
+    // Where each pill goes at this size of letters, filling a row before starting the next.
+    const placed = (size) => {
+      let across = 0, row = 0;
+      return model.pills.map((text) => {
+        const shown = cutTo(text, size, INNER - 2 * pad);
+        const wide = Math.round(widthOf(shown, size)) + 2 * pad;
+        if (across > 0 && across + wide > INNER) { across = 0; row += 1; }
+        const pill = { shown, wide, across, row, size };
+        across += wide + gap;
+        return pill;
+      });
+    };
+    // Smaller letters before a third row, which would push something else off the card.
+    const pills = [26, 24, 22, 20].map(placed).find((tried, index) => index === 3 || tried[tried.length - 1].row < 2);
+    pills.forEach((each) => {
+      const pill = make("g", { "data-part": "pill", transform: "translate(" + each.across + " " + each.row * (tall + gap) + ")" }, group);
+      make("rect", { width: each.wide, height: tall, rx: tall / 2, fill: MINT, "fill-opacity": 0.12, stroke: MINT, "stroke-width": 2, "stroke-opacity": 0.8 }, pill);
+      write(pill, each.shown, sans(each.size, CREAM, { x: each.wide / 2, y: 29 + Math.round(each.size * 0.35), "text-anchor": "middle", "font-weight": 600 }), each.wide - 2 * pad + 16);
+    });
+    return pills[pills.length - 1].row * (tall + gap) + tall;
+  }
+  function drawFamilies(group, model) {
+    const shades = [[SAFFRON, 1], [MINT, 1], [CREAM, 0.75], [MUTED, 0.8]];
+    make("rect", { x: 0, y: 0, width: INNER, height: 16, rx: 8, fill: CREAM, "fill-opacity": 0.12 }, group);
+    const whole = Math.max(100, model.families.reduce((sum, row) => sum + row.share, 0));
+    let across = 0, legend = 0;
+    model.families.forEach((row, index) => {
+      const wide = INNER * row.share / whole;
+      const family = make("g", { "data-part": "family", "data-share": row.share }, group);
+      if (wide >= 1) make("rect", { x: Math.round(across), y: 0, width: Math.max(2, Math.round(wide) - 3), height: 16, rx: 4, fill: shades[index][0], "fill-opacity": shades[index][1] }, family);
+      across += wide;
+      const text = row.name + " " + row.share + "%";
+      const shown = cutTo(text, 26, INNER / 2);
+      make("rect", { x: legend, y: 36, width: 16, height: 16, rx: 4, fill: shades[index][0], "fill-opacity": shades[index][1] }, family);
+      write(family, shown, sans(26, CREAM, { x: legend + 26, y: 52 }), INNER / 2);
+      legend += 26 + Math.round(widthOf(shown, 26)) + 34;
+    });
+    return 58;
+  }
+  function drawStats(group, model) {
+    const column = INNER / model.stats.length, room = column - 46;
+    let deepest = 1;
+    model.stats.forEach((stat, index) => {
+      const cell = make("g", { "data-part": "stat", transform: "translate(" + Math.round(index * column) + " 0)" }, group);
+      if (index > 0) make("rect", { x: -24, y: 4, width: 2, height: 104, fill: CREAM, "fill-opacity": 0.16 }, cell);
+      const value = fitted(stat.value, room, 68, 30);
+      write(cell, value.text, serif(value.size, CREAM, { y: 62, "font-weight": 700 }), room);
+      const name = twoLines(stat.label.toUpperCase(), room, 19, 15, 2);
+      name.lines.forEach((line, row) => {
+        write(cell, line, sans(name.size, MUTED, { y: 102 + row * 24, "font-weight": 600, "letter-spacing": 2 }), room);
+      });
+      deepest = Math.max(deepest, name.lines.length);
+    });
+    return 110 + (deepest - 1) * 24;
+  }
+  function drawFooter(svg, model) {
+    const group = make("g", { "data-part": "footer", transform: "translate(" + MARGIN + " " + (HEIGHT - 118) + ")" }, svg);
+    make("rect", { x: 0, y: 0, width: INNER, height: 2, fill: CREAM, "fill-opacity": 0.18 }, group);
+    const madeRoom = Math.round(widthOf(model.made, 24)) + 10;
+    const covers = [model.period, model.missing].filter(Boolean).join("  ·  ");
+    if (covers) {
+      const left = fitted(covers, INNER - madeRoom - 30, 24, 16);
+      write(group, left.text, sans(left.size, MUTED, { y: 46 }), INNER - madeRoom - 30);
+    }
+    write(group, model.made, sans(24, CREAM, { x: INNER, y: 46, "text-anchor": "end", "fill-opacity": 0.8, "font-weight": 600 }), madeRoom);
+  }
+
+  function drawCard(model) {
+    const svg = make("svg", { width: WIDTH, height: HEIGHT, viewBox: "0 0 " + WIDTH + " " + HEIGHT, role: "img", "aria-label": model.summary });
+    drawBackdrop(svg);
+    // In the order they go down the card; `keep` says which goes last when there isn't room for all.
+    const sections = [
+      { part: "header", keep: 9, draw: drawHeader, there: true },
+      { part: "hero", keep: 9, draw: drawHero, there: true },
+      { part: "style", keep: 3, draw: drawStyle, there: Boolean(model.style) },
+      { part: "bars", keep: 6, draw: drawBars, there: model.bars.length > 0 },
+      { part: "pills", keep: model.kind === "company" ? 4 : 2, draw: drawPills, there: model.pills.length > 0 },
+      { part: "families", keep: 1, draw: drawFamilies, there: model.families.length > 0 },
+      { part: "stats", keep: 5, draw: drawStats, there: model.stats.length > 0 },
+    ].filter((section) => section.there);
+    sections.forEach((section) => {
+      section.group = make("g", { "data-part": section.part });
+      section.tall = section.draw(section.group, model);
+    });
+    const top = MARGIN, room = HEIGHT - 118 - 44 - top, tightest = 30, widest = 76;
+    const gapFor = (list) => (list.length > 1 ? (room - list.reduce((sum, section) => sum + section.tall, 0)) / (list.length - 1) : widest);
+    let shown = sections;
+    while (shown.length > 2 && gapFor(shown) < tightest) {
+      const least = shown.reduce((lowest, section) => (section.keep < lowest.keep ? section : lowest));
+      shown = shown.filter((section) => section !== least);
+    }
+    const gap = Math.max(0, Math.min(widest, gapFor(shown)));
+    let down = top;
+    shown.forEach((section) => {
+      section.group.setAttribute("transform", "translate(" + MARGIN + " " + Math.round(down) + ")");
+      svg.appendChild(section.group);
+      down += section.tall + gap;
+    });
+    drawFooter(svg, model);
+    return svg;
+  }
+
+  // Once the browser can measure, any words still wider than their room are squeezed into it,
+  // so a font wider than expected never runs off the card.
+  function squeeze(svg) {
+    svg.querySelectorAll("text[data-room]").forEach((node) => {
+      const room = Number(node.getAttribute("data-room"));
+      if (room > 0 && typeof node.getComputedTextLength === "function" && node.getComputedTextLength() > room) {
+        node.setAttribute("textLength", String(room));
+        node.setAttribute("lengthAdjust", "spacingAndGlyphs");
+      }
+    });
+  }
+
+  // ---- Saving the picture: the SVG is drawn onto a canvas in this browser and offered as a download ----
+  const CANT_SAVE = "This browser couldn't save the picture. Take a screenshot of the card instead.";
+  function saveImage(svg, fileName, say, done) {
+    let settled = false;
+    const finish = (message) => { if (!settled) { settled = true; say(message); done(); } };
+    try {
+      const source = new XMLSerializer().serializeToString(svg);
+      const address = URL.createObjectURL(new Blob([source], { type: "image/svg+xml;charset=utf-8" }));
+      const image = new Image();
+      image.onerror = () => { URL.revokeObjectURL(address); finish(CANT_SAVE); };
+      image.onload = () => {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = IMAGE_WIDTH;
+          canvas.height = IMAGE_HEIGHT;
+          canvas.getContext("2d").drawImage(image, 0, 0, IMAGE_WIDTH, IMAGE_HEIGHT);
+          URL.revokeObjectURL(address);
+          canvas.toBlob((picture) => {
+            if (!picture) { finish(CANT_SAVE); return; }
+            try {
+              const link = document.createElement("a");
+              link.href = URL.createObjectURL(picture);
+              link.download = fileName;
+              document.body.appendChild(link);
+              link.click();
+              link.remove();
+              finish("Saved as " + fileName + ". If no file appeared, take a screenshot of the card instead.");
+            } catch (error) { finish(CANT_SAVE); }
+          }, "image/png");
+        } catch (error) { finish(CANT_SAVE); }
+      };
+      image.src = address;
+    } catch (error) { finish(CANT_SAVE); }
+  }
+
+  const status = document.getElementById("save-status");
+  const button = document.getElementById("save");
+  let card = null;
+  try {
+    const loaded = JSON.parse(document.getElementById("card-data").textContent);
+    card = isPart(loaded) ? loaded : null;
+  } catch (error) { card = null; }
+  if (!card) {
+    status.textContent = "This card couldn't be drawn from its data. Ask Claude to build the card again.";
+    button.hidden = true;
+    return;
+  }
+  const model = cardModel(card);
+  const svg = drawCard(model);
+  document.getElementById("card").appendChild(svg);
+  try { squeeze(svg); } catch (error) { /* The card is already drawn; it only goes unchecked. */ }
+  const notes = document.getElementById("notes");
+  model.notes.forEach((note) => { notes.appendChild(document.createElement("li")).textContent = note; });
+  notes.hidden = model.notes.length === 0;
+  button.addEventListener("click", () => {
+    button.disabled = true;
+    status.textContent = "Making the picture…";
+    saveImage(svg, model.fileName, (message) => { status.textContent = message; }, () => { button.disabled = false; });
+  });
+})();
+</script>
+</body>
+</html>

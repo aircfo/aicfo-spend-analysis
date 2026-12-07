@@ -1,6 +1,6 @@
 # Evals
 
-Behavior tests for the `ai-spend-analysis` skill, run with `claude plugin eval`.
+Behavior tests for the plugin's two skills, `ai-spend-analysis` and `ai-wrapped` (the cases named `wrapped-…`), run with `claude plugin eval`.
 Each case is one decision point where a wrong answer would hurt a real
 operator: accepting a key pasted in chat, typing a password into claude.ai,
 sharing a page that names each person and their spend without saying so. Add a case whenever a real install

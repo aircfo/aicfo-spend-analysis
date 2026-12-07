@@ -41,7 +41,11 @@ The page is a Claude artifact. The workspace is stored with it as one packed fil
 - **Ramp** holds the Admin keys and the AI spend. Claude fetches it through the Ramp connector; the engine only reads the files `save` filed under `raw/`.
 - **claude.ai** holds the spend export. It reaches back 90 days, so it is saved at least monthly.
 
-## 4. This repository
+## 4. Wrapped (working name)
+
+A separate folder per run, holding no workspace: `exports/` (usage exports the Owner saved), `extras.json`, and `out/` with the card files (`company-card.json`, `my-card.json`, and the `.html` page built from each). With `--people-files` the Owner's run also writes `out/people/<email>.json`, one person's own request and token totals in each and no dollars; each goes to its own person only. A personal run reads that person's own Claude sessions and keeps two working files in its folder on their computer: `sessions.json`, a digest with each session's title and the start of its first request, and `tags.json`, one work tag per session. A third, `session-counts.json`, holds numbers only. None is sent anywhere, and no text from them reaches a card. A tags file made on claude.ai (`claude-ai-tags.json`) holds a date, an hour and a tag per conversation, and no title. The shapes are in [architecture.md](architecture.md#wrapped-working-name) and `src/aicfo_spend/wrapped/shapes.py`.
+
+## 5. This repository
 
 - `tests/` holds made-up data only.
 - GitHub Releases holds each version's wheel; the launcher pins its fingerprint ([deploy-setup.md](deploy-setup.md)).

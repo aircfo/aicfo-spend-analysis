@@ -24,13 +24,14 @@ Changes to the paths in `.github/CODEOWNERS` (CI config, dependencies and `uv.to
 - **One version.** `.claude-plugin/plugin.json`, `src/aicfo_spend/__init__.py`, `ENGINE_VERSION` in the skill's `scripts/run_engine.py` and the release tag in `.claude-plugin/marketplace.json` always match, and tests check it. A release also pins the uploaded wheel's SHA-256 in `run_engine.py`.
 - **`uv.toml` holds the 5-day package age limit.** An exception to it needs a code owner's approval.
 - **Type-hint everything.** ty and mypy both run; mypy runs strict and is what refuses an explicit `Any`: take `object` and narrow it.
-- **Errors people see are plain words** that say what to fix, raised as `SettingsError` or `WorkspaceError` and printed by the CLI.
+- **Errors people see are plain words** that say what to fix, raised as a `UserError` (`SettingsError`, `WorkspaceError`, `InputError`) and printed by the CLI.
 - **Tests are named as sentences.**
 
 ## Where things live
 
 - `src/aicfo_spend/`: the engine. `cli.py` declares the `aicfo-spend` command, which is the tool's whole interface.
 - `skills/ai-spend-analysis/`: the Claude skill (`SKILL.md`) and its scripts, including the launcher `run_engine.py`.
+- `src/aicfo_spend/wrapped/` and `skills/ai-wrapped/`: Wrapped (a working name), a year-in-review card of Claude use. Its skill runs the engine through the spend skill's launcher.
 - `.claude-plugin/`: the plugin and its one-plugin marketplace.
 - `tests/`: the tests, on made-up data. `evals/`: behavior tests for the skill.
 - `demo/`: builds the public demo page for a made-up company.

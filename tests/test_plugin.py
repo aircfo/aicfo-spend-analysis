@@ -1,4 +1,4 @@
-"""The repo installs as one Claude plugin: the engine and the skill, released together."""
+"""The repo installs as one Claude plugin: the engine and its skills, released together."""
 
 from __future__ import annotations
 
@@ -6,10 +6,13 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 import aicfo_spend
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills" / "ai-spend-analysis"
+SKILLS = sorted(path for path in (ROOT / "skills").iterdir() if path.is_dir())
 
 
 def manifest(name: str) -> dict[str, object]:
@@ -43,19 +46,31 @@ def test_an_install_gets_the_release_of_that_version_not_the_default_branch() ->
     }
 
 
-def test_the_skill_is_named_for_the_plugin_and_its_folder() -> None:
-    front_matter = (SKILL / "SKILL.md").read_text(encoding="utf-8").split("---")[1]
-
+def skill_name(skill: Path) -> str:
+    front_matter = (skill / "SKILL.md").read_text(encoding="utf-8").split("---")[1]
     name = re.search(r"^name:\s*(\S+)$", front_matter, re.MULTILINE)
-
     assert name is not None
-    assert name.group(1) == SKILL.name == manifest("plugin.json")["name"]
+    return name.group(1)
 
 
-def test_every_file_the_skill_lists_ships_with_it() -> None:
-    files_table = (SKILL / "SKILL.md").read_text(encoding="utf-8").split("## Files", 1)[1]
+def test_the_plugin_ships_the_spend_skill_and_the_wrapped_skill() -> None:
+    assert [skill.name for skill in SKILLS] == ["ai-spend-analysis", "ai-wrapped"]
+
+
+def test_the_plugin_is_named_for_its_first_skill() -> None:
+    assert skill_name(SKILL) == SKILL.name == manifest("plugin.json")["name"]
+
+
+@pytest.mark.parametrize("skill", SKILLS, ids=lambda skill: skill.name)
+def test_every_skill_is_named_for_its_folder(skill: Path) -> None:
+    assert skill_name(skill) == skill.name
+
+
+@pytest.mark.parametrize("skill", SKILLS, ids=lambda skill: skill.name)
+def test_every_file_a_skill_lists_ships_with_it(skill: Path) -> None:
+    files_table = (skill / "SKILL.md").read_text(encoding="utf-8").split("## Files", 1)[1]
 
     listed = re.findall(r"^\| `([^`]+)` \|", files_table, re.MULTILINE)
 
     assert listed
-    assert [path for path in listed if not (SKILL / path).is_file()] == []
+    assert [path for path in listed if not (skill / path).is_file()] == []
