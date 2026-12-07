@@ -137,3 +137,9 @@ def test_the_skills_launcher_and_page_builder_turn_exports_into_a_card_page(tmp_
     assert (engine.returncode, engine.stderr) == (0, "")
     assert (page.returncode, page.stderr) == (0, "")
     assert "Acme" in (folder / "out" / "company-card.html").read_text(encoding="utf-8")
+
+
+def test_a_year_that_is_not_a_year_exits_1_with_a_plain_message(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["wrapped", str(tmp_path), "sessions", "--year", "26"]) == 1
+
+    assert "a year like 2026" in capsys.readouterr().err

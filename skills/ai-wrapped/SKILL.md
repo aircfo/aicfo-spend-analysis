@@ -173,6 +173,11 @@ session. If the folder, the sessions or the request belong to someone else, see 
 person who keeps their own Claude Code folder or the Claude app's folder somewhere unusual.
 Never point either at another person's folder.
 
+**The card covers one calendar year.** The engine picks it: the year it was a month before
+the person's latest session, so a card made in early January is last year's card. Only when
+the person asks for a different year, add `--year <year>` to `wrapped sessions` and the same
+to `wrapped me`.
+
 ## Tagging
 
 Read `$FOLDER/sessions.json`. For each session with `"to_tag": true`, choose exactly one

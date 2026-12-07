@@ -453,3 +453,37 @@ def test_a_chat_on_a_day_with_local_cowork_is_always_counted(tmp_path: Path) -> 
     document = built_card(tmp_path)
     assert part(document, "totals")["sessions"] == 2
     assert not any("counted once" in note for note in notes(document))
+
+
+def test_january_conversations_beside_a_december_list_stay_off_last_years_card(tmp_path: Path) -> None:
+    save_sessions(tmp_path, [session(1, date(2025, 12, 18))])
+    conversations = [{"date": "2025-12-20", "tag": "writing"}, {"date": "2026-01-02", "tag": "writing"}]
+
+    run_me(tmp_path, tags=[tags_file(tmp_path, "claude-ai-tags.json", conversations=conversations)])
+
+    document = built_card(tmp_path)
+    assert part(document, "totals")["sessions"] == 2
+    assert part(document, "period")["end"] == "2025-12-20"
+
+
+def test_claude_ai_tags_alone_that_end_in_early_january_make_last_years_card(tmp_path: Path) -> None:
+    conversations = [{"date": "2025-12-20", "tag": "writing"}, {"date": "2026-01-02", "tag": "writing"}]
+
+    run_me(tmp_path, tags=[tags_file(tmp_path, "claude-ai-tags.json", conversations=conversations)])
+
+    assert part(built_card(tmp_path), "period")["end"] == "2025-12-20"
+
+
+def test_a_year_that_is_asked_for_is_the_year_the_card_covers(tmp_path: Path) -> None:
+    conversations = [{"date": "2025-12-20", "tag": "writing"}, {"date": "2026-01-02", "tag": "writing"}]
+
+    run_me(tmp_path, tags=[tags_file(tmp_path, "claude-ai-tags.json", conversations=conversations)], year=2026)
+
+    assert part(built_card(tmp_path), "period")["start"] == "2026-01-02"
+
+
+def test_a_year_that_differs_from_the_list_of_sessions_says_to_list_that_year_first(tmp_path: Path) -> None:
+    save_sessions(tmp_path, [session(1)])
+
+    with pytest.raises(InputError, match="sessions --year 2025"):
+        run_me(tmp_path, year=2025)

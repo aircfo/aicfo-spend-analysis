@@ -277,3 +277,10 @@ def test_a_company_card_refuses_an_extra_whose_label_is_not_a_short_plain_name()
 
 def test_a_card_may_carry_no_name() -> None:
     assert card_document(replace(BASE_CARD, name=""))["name"] == ""
+
+
+def test_a_card_covers_the_year_it_was_a_month_before_its_latest_day_unless_one_is_asked_for() -> None:
+    assert rules.card_year(date(2027, 1, 2)) == 2026
+    assert rules.card_year(date(2027, 1, 31)) == 2026
+    assert rules.card_year(date(2027, 2, 1)) == 2027
+    assert rules.card_year(date(2027, 1, 2), 2027) == 2027

@@ -64,6 +64,11 @@ TAGS_OLDER_THAN_SESSIONS = (
 )
 NOTE_OTHER_YEARS = "{conversations} claude.ai conversations dated in another year, or after today, were left off."
 
+OTHER_YEAR = (
+    "the list of sessions in this folder is for {listed}, not {asked}. "
+    "Run `aicfo-spend wrapped <folder> sessions --year {asked}` first, tag those sessions, then run this again"
+)
+
 NOTHING_TO_READ = (
     "there is nothing to build a card from yet. Run `aicfo-spend wrapped <folder> sessions` first to list the sessions on this computer, "
     "or give a tags file from claude.ai with --tags, or the file from your plan's Owner with --owner-file"
@@ -230,7 +235,7 @@ def _summary(built: Card, path: Path, by_source: Mapping[str, str]) -> str:
     return "\n".join(lines)
 
 
-def run_me(folder: Path, name: str = "", owner_file: Path | None = None, tags: Sequence[Path] = ()) -> str:
+def run_me(folder: Path, name: str = "", owner_file: Path | None = None, tags: Sequence[Path] = (), year: int | None = None) -> str:
     """Reads `<folder>/sessions.json` if present, the tags files and the Owner's file; writes `<folder>/out/my-card.json`; returns the summary."""
     digest_path = folder / DIGEST_FILE_NAME
     rows = read_digest(digest_path) if digest_path.is_file() else []
@@ -247,11 +252,17 @@ def run_me(folder: Path, name: str = "", owner_file: Path | None = None, tags: S
     read = read_tags(list(tags), to_tag) if tags else Tags({}, (), 0)
     owner = read_owner_file(owner_file) if owner_file is not None else None
 
-    # A card is one calendar year, the year of the latest thing on it: a conversation listed from an earlier year is left out.
+    # A card is one calendar year: a conversation listed from any other year is left out.
     # A date after today is a mistake in the tags file, and must not pick the year for everything else.
     listed = [found for found in read.conversations if found.day <= date.today()]
-    latest = [row.day for row in rows] + [conversation.day for conversation in listed] + ([owner.end] if owner else [])
-    this_year = max(latest).year if latest else None
+    latest = [conversation.day for conversation in listed] + ([owner.end] if owner else [])
+    if rows:
+        # The list of sessions was already cut to one year, and the rest of the card follows it.
+        this_year: int | None = rows[-1].day.year
+        if year is not None and year != this_year:
+            raise InputError(OTHER_YEAR.format(asked=year, listed=this_year))
+    else:
+        this_year = card.card_year(max(latest), year) if latest else year
     in_year = [found for found in listed if found.day.year == this_year]
     conversations = _counted_conversations(in_year, rows)
     activity = _activity(rows, conversations, counts)

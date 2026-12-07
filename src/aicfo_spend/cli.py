@@ -244,11 +244,17 @@ def _parser() -> argparse.ArgumentParser:
     sessions = cards.add_parser("sessions", help="list this person's own sessions on this computer, for their Claude to tag")
     sessions.add_argument("--claude-home", help="where Claude Code keeps its files, if not ~/.claude")
     sessions.add_argument("--claude-app", help="where the Claude desktop app keeps its files, if not the usual place")
+    sessions.add_argument(
+        "--year",
+        type=int,
+        help="the calendar year to cover; left out, it is the year it was a month before the latest session, so a card made in early January covers the year just ended",
+    )
 
     me = cards.add_parser("me", help="build this person's own card from their sessions, tags and Owner's file")
     me.add_argument("--name", default="", help="a first name to show on the card")
     me.add_argument("--owner-file", help="the file an Owner made for this person with `wrapped company --people-files`")
     me.add_argument("--tags", action="append", default=[], metavar="FILE", help="a tags file; repeat it for each one")
+    me.add_argument("--year", type=int, help="the calendar year to cover, when it isn't the one `wrapped sessions` chose")
     return parser
 
 
@@ -527,10 +533,20 @@ def _run_wrapped(args: argparse.Namespace) -> int:
     if args.card == "company":
         print(run_company(folder, args.name, args.people_files))
     elif args.card == "sessions":
-        print(run_sessions(folder, _optional_path(args.claude_home), _optional_path(args.claude_app)))
+        print(run_sessions(folder, _optional_path(args.claude_home), _optional_path(args.claude_app), _card_year(args.year)))
     else:
-        print(run_me(folder, args.name, _optional_path(args.owner_file), [Path(tags).expanduser() for tags in args.tags]))
+        print(
+            run_me(
+                folder, args.name, _optional_path(args.owner_file), [Path(tags).expanduser() for tags in args.tags], _card_year(args.year)
+            )
+        )
     return 0
+
+
+def _card_year(given: int | None) -> int | None:
+    if given is not None and not 2000 <= given <= 2100:
+        raise InputError(f"--year takes a year like 2026, and {given} isn't one")
+    return given
 
 
 def _optional_path(given: str | None) -> Path | None:

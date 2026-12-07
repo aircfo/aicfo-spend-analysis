@@ -166,6 +166,18 @@ MOST_NOTES = 8
 MOST_EXTRAS = 4
 
 
+# A card made in the first weeks of January is last year's card.
+YEAR_END_GRACE_DAYS = 31
+
+
+def card_year(latest: date, asked: int | None = None) -> int:
+    """The calendar year a card covers: the one asked for, or else the year it was a month before the latest day on it.
+
+    So a card made on January 2 covers the year that just ended, not two days of the new one.
+    """
+    return asked if asked is not None else (latest - timedelta(days=YEAR_END_GRACE_DAYS)).year
+
+
 def percent(part: int, whole: int) -> int:
     """The part as a whole percent of the whole, halves rounded up; 0 when there is no whole."""
     if whole <= 0:

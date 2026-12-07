@@ -8,7 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); ver
 
 - Wrapped (a working name): a year-in-review card of how a company, or one person, used Claude. It is a second skill in the plugin, `ai-wrapped`, and a second group of engine commands. It needs no Ramp and no workspace, and shows no dollar amounts.
   - `aicfo-spend wrapped <folder> company` builds a company card from the claude.ai usage exports in the folder's `exports/`: requests, tokens, people active, and the split by product and model. Exports that share days are never added twice. The card names no person. `--people-files` also writes one file per person with only that person's totals, for an Owner to hand to them.
-  - `aicfo-spend wrapped <folder> sessions` lists a person's own Claude Code and desktop Cowork sessions for their own Claude to sort into ten kinds of work, and `aicfo-spend wrapped <folder> me` builds their card from that: an archetype from the kind of work they do most, a style from how they work, up to three badges, and their totals. Session text stays in the run's folder and never reaches a card.
+  - `aicfo-spend wrapped <folder> sessions` lists a person's own Claude Code and desktop Cowork sessions for their own Claude to sort into ten kinds of work, and `aicfo-spend wrapped <folder> me` builds their card from that: an archetype from the kind of work they do most, a style from how they work, up to three badges, and their totals. Session text stays in the run's folder and never reaches a card. A card covers one calendar year; `--year` names it, and a card made in early January covers the year just ended.
   - The skill's `build_card_page.py` turns a card file into one web page that can save the card as a picture.
 
 ### Changed

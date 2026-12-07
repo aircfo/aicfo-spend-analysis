@@ -55,7 +55,7 @@ from datetime import date, datetime, timezone, tzinfo
 from pathlib import Path
 
 from aicfo_spend.errors import InputError
-from aicfo_spend.wrapped.card import FAMILY_NAMES, SOURCE_CLAUDE_CODE, SOURCE_COWORK_LOCAL, model_family
+from aicfo_spend.wrapped.card import FAMILY_NAMES, SOURCE_CLAUDE_CODE, SOURCE_COWORK_LOCAL, card_year, model_family
 from aicfo_spend.wrapped.shapes import DIGEST_FILE_NAME, DIGEST_SOURCES, MOST_TAGGED_SESSIONS, SHAPES_FORMAT, SessionRow, write_digest
 
 COUNTS_FILE_NAME = "session-counts.json"
@@ -607,17 +607,17 @@ def _plural(count: int, word: str) -> str:
     return f"{count:,} {word}" if count == 1 else f"{count:,} {word}s"
 
 
-def write_sessions(folder: Path, claude_home: Path, claude_app: Path | None, zone: tzinfo | None = None) -> str:
+def write_sessions(folder: Path, claude_home: Path, claude_app: Path | None, zone: tzinfo | None = None, year: int | None = None) -> str:
     """Read both places, write the digest and the counts into `folder`, and return what to tell the person.
 
-    `zone` is the person's time zone; None means the computer's own.
+    `zone` is the person's time zone; None means the computer's own. `year` is the year to cover; None lets `card_year` choose.
     """
     tally = _Tally()
     sessions = _read_claude_code(claude_home, tally)
     sessions += _read_cowork(claude_app, tally) if claude_app is not None else []
     sessions.sort(key=lambda session: (session.started, session.source, session.key))
-    # A card is one calendar year: the year of the latest session. A log kept from an earlier year is left out.
-    this_year = sessions[-1].started.astimezone(zone).year if sessions else None
+    # A card is one calendar year (see `card_year`). A session from any other year is left out.
+    this_year = card_year(sessions[-1].started.astimezone(zone).date(), year) if sessions else year
     sessions = [session for session in sessions if session.started.astimezone(zone).year == this_year]
     marked = _marked_for_tagging(sessions)
     rows: list[SessionRow] = []
@@ -697,10 +697,11 @@ def write_sessions(folder: Path, claude_home: Path, claude_app: Path | None, zon
     return "\n".join(lines)
 
 
-def run_sessions(folder: Path, claude_home: Path | None = None, claude_app: Path | None = None) -> str:
+def run_sessions(folder: Path, claude_home: Path | None = None, claude_app: Path | None = None, year: int | None = None) -> str:
     """Reads the person's Claude Code logs and desktop Cowork records, writes `<folder>/sessions.json` and returns the summary the CLI prints."""
     return write_sessions(
         folder,
         claude_home if claude_home is not None else Path.home() / ".claude",
         claude_app if claude_app is not None else default_claude_app(),
+        year=year,
     )

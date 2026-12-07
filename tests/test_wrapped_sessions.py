@@ -466,23 +466,23 @@ def test_a_scheduled_run_is_listed_and_never_marked_for_tagging(tmp_path: Path) 
 def test_only_the_latest_years_sessions_and_history_days_are_taken(tmp_path: Path) -> None:
     home = tmp_path / "home"
     simple_session(home, "old", "2025-12-20")
-    simple_session(home, "new", "2026-01-05")
+    simple_session(home, "new", "2026-02-05")
     write_lines(
-        home / "history.jsonl", [history_line("2025-11-02", "15:00:00", "gone-last-year"), history_line("2026-01-08", "15:00:00", "gone")]
+        home / "history.jsonl", [history_line("2025-11-02", "15:00:00", "gone-last-year"), history_line("2026-02-08", "15:00:00", "gone")]
     )
 
     _, rows = read_sessions(tmp_path)
     counts = read_counts(tmp_path / "run" / COUNTS_FILE_NAME)
 
-    assert [row.day for row in rows] == [date(2026, 1, 5)]
+    assert [row.day for row in rows] == [date(2026, 2, 5)]
     assert counts is not None
-    assert list(counts.history_sessions_by_day) == [date(2026, 1, 8)]
+    assert list(counts.history_sessions_by_day) == [date(2026, 2, 8)]
 
 
 def test_requests_made_in_an_earlier_year_are_left_out_with_their_sessions(tmp_path: Path) -> None:
     home = tmp_path / "home"
     code_session(home, "old", [typed("Close the books", stamp("2025-12-20")), reply("req-old", stamp("2025-12-20", "15:01:00"))])
-    code_session(home, "new", [typed("Open the year", stamp("2026-01-05")), reply("req-new", stamp("2026-01-05", "15:01:00"))])
+    code_session(home, "new", [typed("Open the year", stamp("2026-02-05")), reply("req-new", stamp("2026-02-05", "15:01:00"))])
 
     read_sessions(tmp_path)
     counts = read_counts(tmp_path / "run" / COUNTS_FILE_NAME)
@@ -498,3 +498,23 @@ def test_a_log_line_dated_at_the_edge_of_the_calendar_is_not_a_time(tmp_path: Pa
     _, rows = read_sessions(tmp_path)
 
     assert [row.day for row in rows] == [date(2026, 11, 3)]
+
+
+def test_a_list_made_in_early_january_covers_the_year_that_just_ended(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    simple_session(home, "december", "2026-12-18")
+    simple_session(home, "january", "2027-01-02")
+
+    _, rows = read_sessions(tmp_path)
+
+    assert [row.day for row in rows] == [date(2026, 12, 18)]
+
+
+def test_a_year_that_is_asked_for_is_the_year_listed(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    simple_session(home, "last-year", "2025-06-10")
+    simple_session(home, "this-year", "2026-06-10")
+
+    write_sessions(tmp_path / "run", home, None, CENTRAL, year=2025)
+
+    assert [row.day for row in digest(tmp_path / "run")] == [date(2025, 6, 10)]

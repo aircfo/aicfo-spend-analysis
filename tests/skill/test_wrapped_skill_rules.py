@@ -17,8 +17,8 @@ EVERYTHING = SKILL + "\n" + CLAUDE_AI
 # The engine's commands and the options each takes, as the lead wires them into the CLI.
 OPTIONS_BY_COMMAND = {
     "company": {"--name", "--people-files"},
-    "sessions": {"--claude-home", "--claude-app"},
-    "me": {"--name", "--owner-file", "--tags"},
+    "sessions": {"--claude-home", "--claude-app", "--year"},
+    "me": {"--name", "--owner-file", "--tags", "--year"},
 }
 ENGINE_COMMAND_START = ["python3", "$LAUNCHER", "$FOLDER", "wrapped"]
 
